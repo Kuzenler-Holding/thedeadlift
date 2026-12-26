@@ -12,11 +12,55 @@ const itemValidator = v.union(
 const phaseValidator = v.union(
   v.literal("LOBBY"),
   v.literal("CHAPTER_CARD"),
+  v.literal("PRE_DROP"),
   v.literal("DROP"),
   v.literal("LOCKDOWN"),
   v.literal("PURGE"),
   v.literal("ENDED")
 );
+
+const roleValidator = v.union(
+  v.literal("INMATE"),
+  v.literal("SMUGGLER"),
+  v.literal("GLUTTON"),
+  v.literal("KEEPER")
+);
+
+const plateIdValidator = v.union(
+  v.literal("IRON_SKILLET"),
+  v.literal("BONE_BROTH"),
+  v.literal("SALT_PORK"),
+  v.literal("RICE_MASH"),
+  v.literal("HARD_BISCUIT"),
+  v.literal("TINNED_FIG"),
+  v.literal("CANNED_PEAR"),
+  v.literal("SPICED_STEW"),
+  v.literal("CHARRED_ROAST"),
+  v.literal("COLD_LENTILS")
+);
+
+const manifestItemValidator = v.object({
+  slot: v.number(),
+  plateId: plateIdValidator,
+  ownerId: v.optional(v.id("players")),
+  ownerLabel: v.string(),
+  status: v.union(
+    v.literal("ON_SLAB"),
+    v.literal("TAKEN"),
+    v.literal("GHOST")
+  ),
+  takenOnFloor: v.optional(v.number()),
+});
+
+const playerStatsValidator = v.object({
+  daysSurvived: v.number(),
+  damageDealt: v.number(),
+  rationsShared: v.number(),
+  hoardsTriggered: v.number(),
+  traysBreached: v.number(),
+  scrapsTaken: v.number(),
+  cctvScans: v.number(),
+});
 
 export default defineSchema({
   rooms: defineTable({
@@ -42,11 +86,28 @@ export default defineSchema({
       v.union(
         v.literal("SURVIVORS"),
         v.literal("LAST_ALIVE"),
-        v.literal("SMUGGLER")
+        v.literal("SMUGGLER"),
+        v.literal("ALL_DEAD"),
+        v.literal("GLUTTON_DOMINANT")
       )
     ),
     winnerSummary: v.optional(v.string()),
     createdAt: v.number(),
+    // Additive V2.0 optional fields (safe migration for live rows)
+    lobbyPreset: v.optional(
+      v.union(v.literal("PURIST"), v.literal("HYBRID"))
+    ),
+    commsMode: v.optional(
+      v.union(v.literal("OPEN_DISCORD"), v.literal("STRICT_SHAFT"))
+    ),
+    thermalEndsAt: v.optional(v.number()),
+    lockdownOriginalEndsAt: v.optional(v.number()),
+    scrapedFloor: v.optional(v.number()),
+    hoistLockedFloor: v.optional(v.number()),
+    bloodyFloors: v.optional(v.array(v.number())),
+    manifest: v.optional(v.array(manifestItemValidator)),
+    readyPlayerIds: v.optional(v.array(v.id("players"))),
+    winnerTags: v.optional(v.array(v.string())),
   }).index("by_code", ["code"]),
 
   players: defineTable({
@@ -55,7 +116,7 @@ export default defineSchema({
     nickname: v.string(),
     isBot: v.boolean(),
     isHost: v.boolean(),
-    role: v.union(v.literal("INMATE"), v.literal("SMUGGLER")),
+    role: roleValidator,
     alive: v.boolean(),
     floor: v.number(),
     slotIndex: v.number(),
@@ -73,6 +134,25 @@ export default defineSchema({
     lastAction: v.string(),
     deathReason: v.optional(v.string()),
     joinedAt: v.number(),
+    // Additive V2.0 optional fields (safe migration for live rows)
+    chosenPlate: v.optional(plateIdValidator),
+    scar: v.optional(
+      v.union(v.literal("SCORCHED"), v.literal("FROSTBIT"))
+    ),
+    bloodStained: v.optional(v.boolean()),
+    poisonedLingering: v.optional(v.boolean()),
+    codeBroken: v.optional(v.boolean()),
+    gluttonQuota: v.optional(v.number()),
+    weightPenalty: v.optional(v.boolean()),
+    attackedByIdsToday: v.optional(v.array(v.id("players"))),
+    prevFloor: v.optional(v.number()),
+    pendingThermal: v.optional(v.boolean()),
+    shovedUntil: v.optional(v.number()),
+    shoveUsedThisDrop: v.optional(v.boolean()),
+    brawlUsedThisLockdown: v.optional(v.boolean()),
+    lockdownReady: v.optional(v.boolean()),
+    score: v.optional(v.number()),
+    stats: v.optional(playerStatsValidator),
   })
     .index("by_room", ["roomId"])
     .index("by_room_session", ["roomId", "sessionId"])
