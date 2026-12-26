@@ -108,6 +108,10 @@ export default defineSchema({
           eatenBy: v.optional(v.string()),
           eatenFloor: v.optional(v.number()),
           poisoned: v.boolean(),
+          // Additive Wave 3 2D dish ownership & targeted poison fields
+          ownerId: v.optional(v.id("players")),
+          ownerLabel: v.optional(v.string()),
+          poisonedByPlayerId: v.optional(v.id("players")),
         })
       )
     ),
@@ -160,6 +164,7 @@ export default defineSchema({
     joinedAt: v.number(),
     // Additive V2.0 optional fields (safe migration for live rows)
     chosenPlate: v.optional(plateIdValidator),
+    preferredDish: v.optional(v.string()),
     scar: v.optional(
       v.union(v.literal("SCORCHED"), v.literal("FROSTBIT"))
     ),

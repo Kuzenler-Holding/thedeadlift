@@ -15,7 +15,7 @@ export const GAME_CONFIG = {
   CHAPTER_CARD_MS: 4000,
   PRE_DROP_MS: 5000,
   DROP_FLOOR_MS: 12000,
-  DROP_EMPTY_FLOOR_MS: 4000,
+  DROP_EMPTY_FLOOR_MS: 4500,
   BOT_REACTION_GRACE_MS: 1800,
   LOCKDOWN_MS: 22000,
   LOCKDOWN_READY_SKIP_MS: 1500,
@@ -313,7 +313,17 @@ export const SLAB_DISH_CATALOG: readonly DishDef[] = [
   { kind: "CANNED_HASH", label: "RATION TIN", hungerGain: 38, hpGain: 0, panicDelta: 0 },
 ] as const;
 
-export interface GeneratedTableDish {
+export function getDishDef(kind: DishKind): DishDef {
+  return SLAB_DISH_CATALOG.find((d) => d.kind === kind) ?? SLAB_DISH_CATALOG[0];
+}
+
+export interface TableDishOwner<TOwnerId extends string = string> {
+  id: TOwnerId;
+  label: string;
+  dishKind: DishKind;
+}
+
+export interface GeneratedTableDish<TOwnerId extends string = string> {
   id: string;
   kind: DishKind;
   label: string;
@@ -326,6 +336,8 @@ export interface GeneratedTableDish {
   eatenBy?: string;
   eatenFloor?: number;
   poisoned: boolean;
+  ownerId?: TOwnerId;
+  ownerLabel?: string;
 }
 
 // Perimeter-accessible slots avoiding (0, 0) center where the sealed CONTRABAND cloche rests
@@ -347,7 +359,17 @@ const TABLE_DISH_SLOTS: readonly { normX: number; normY: number }[] = [
 export function generateDailyTableDishes(
   day: number,
   rationsTotal: number
-): GeneratedTableDish[] {
+): GeneratedTableDish<never>[];
+export function generateDailyTableDishes<TOwnerId extends string = string>(
+  day: number,
+  rationsTotal: number,
+  owners: readonly TableDishOwner<TOwnerId>[]
+): GeneratedTableDish<TOwnerId>[];
+export function generateDailyTableDishes<TOwnerId extends string = string>(
+  day: number,
+  rationsTotal: number,
+  owners?: readonly TableDishOwner<TOwnerId>[]
+): GeneratedTableDish<TOwnerId>[] {
   const count = Math.max(1, Math.min(rationsTotal, TABLE_DISH_SLOTS.length));
   // Shuffle both slots and catalog freshly per day so each banquet spread is distinct
   const slots = [...TABLE_DISH_SLOTS];
@@ -361,9 +383,10 @@ export function generateDailyTableDishes(
     [catalog[i], catalog[j]] = [catalog[j], catalog[i]];
   }
 
-  const dishes: GeneratedTableDish[] = [];
+  const dishes: GeneratedTableDish<TOwnerId>[] = [];
   for (let i = 0; i < count; i++) {
-    const def = catalog[i % catalog.length];
+    const owner = owners && i < owners.length ? owners[i] : undefined;
+    const def = owner ? getDishDef(owner.dishKind) : catalog[i % catalog.length];
     const slot = slots[i];
     const jitterX = (Math.random() - 0.5) * 0.08;
     const jitterY = (Math.random() - 0.5) * 0.08;
@@ -378,6 +401,7 @@ export function generateDailyTableDishes(
       panicDelta: def.panicDelta,
       eaten: false,
       poisoned: false,
+      ...(owner ? { ownerId: owner.id, ownerLabel: owner.label } : {}),
     });
   }
   return dishes;

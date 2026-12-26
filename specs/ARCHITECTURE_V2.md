@@ -115,3 +115,14 @@ flowchart LR
   - **Track C:** `src/lib/audio.ts` (new procedural cues: `thermalScorch`, `cryoFreeze`, `shoveThud`, `brawlImpact`, `scrapeGrate`, `readyLatch`, `flatlineBeep`) + `src/components/icons/` (10 dish icons, `SCORCHED`/`FROSTBIT`/`BLOOD-STAINED` marks, `SHOVE`/`BRAWL`/`SCRAPE`/`PASS` SVGs; zero cyan/biohazard).
 - **Wave 3 — Track B HUD Integration:** Wire `PRE_DROP`, Manifest burn-down, `10s` Thermal dilemma buttons, `SCRAPE TRAY`, `PASS RATION DOWN`, `READY [X/Y]`, `SHOVE`/`BRAWL`, `WINCH_SNAG`/`WINCH_LOCK`, 4 Quick Pings, `GLUTTON`/`KEEPER` cards, `S`–`F` Rank Dossier. Clean up `@deprecated` `WINCH_DROP` (`CellCenterStage.tsx`) & `SMUGGLER_LATE_DAY_THRESHOLD` (`ChapterCardOverlay.tsx`).
 - **Wave 4 — Gamer QA Live Playtest & Balance Pass:** Verify `4p`, `5p` (Solo Cell), `8p`, `9p` (Solo Cell + `KEEPER`), `10p` (`SMUGGLER` Day-1 block vs Day-2+ shortcut), Ready-Skip `phaseToken` race fuzzing, network-tab secret leak checks, `DEC-001` visual/copy audit, `npm run build`, and live browser playtest.
+
+---
+
+## 5. 2D Concrete Cell Unification (Wave 3 Addendum)
+
+> Unifies V2.0 mechanics onto `@mcig`'s 2D concrete cell (`5679db8`), eliminating split-brain state between `tableDishes` and `manifest`.
+
+- **2D Drop Pacing:** `DROP_FLOOR_MS = 12000` (preserves real-time 2D walking reach around `CELL_WORLD.TABLE_RECT`) and `DROP_EMPTY_FLOOR_MS = 4500` (fast-pass `SCRAPE TRAY` window).
+- **Single Dish Source of Truth (`rooms.tableDishes`):** Each 2D dish carries `CHOSEN PLATE` ownership (`ownerId`, `ownerLabel` via `generateDailyTableDishes(day, count, owners?)`), dish perks (`getDishDef(kind)` -> `hungerGain`, `hpGain`, `panicDelta`), and targeted per-dish lacing (`poisoned`, `poisonedByPlayerId`). Clients receive only `ownerLabel`, `isOwnDish`, and `poisonedBySelf` — **never** raw `poisoned` or `ownerId`.
+- **Player Preference & Compatibility:** `players.preferredDish?: DishKind` (+ `setPreferredDish?`) pairs directly with `SLAB_DISH_CATALOG`; legacy `manifest` / `chosenPlate` remain optional migration shims until Wave 3 retires them.
+- **2D Spatial Melee:** `SHOVE` (`1/Drop`) and `BRAWL` (`1/Lockdown`) resolve on 2D cell coordinates (`posX`, `posY`, `facing`, `pose: "STRIKE"`, knockback clamped via `clampToCellWalkable`), preserving V2.0 Option C recoil, `BLOOD-STAINED`, `bloodyFloors`, and self-defense `codeBroken` rules.

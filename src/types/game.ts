@@ -32,6 +32,10 @@ export interface ClientSlabDishView {
   eaten: boolean;
   eatenBy?: string;
   eatenFloor?: number;
+  // Additive Wave 3 2D unification fields (never expose raw poisoned or ownerId)
+  ownerLabel?: string;
+  isOwnDish?: boolean;
+  poisonedBySelf?: boolean;
 }
 
 export type GamePhase =
@@ -129,6 +133,7 @@ export interface ClientPlayerView {
   lastAction: string;
   // Additive V2.0 optional fields
   chosenPlate?: PlateId;
+  preferredDish?: DishKind;
   scar?: ScarKind | null;
   bloodStained?: boolean;
   lockdownReady?: boolean;
@@ -260,6 +265,7 @@ export interface GameActions {
   setLobbyPreset?: (preset: LobbyPreset) => Promise<void>;
   setCommsMode?: (mode: CommsMode) => Promise<void>;
   setChosenPlate?: (plate: PlateId) => Promise<void>;
+  setPreferredDish?: (kind: DishKind) => Promise<void>;
   scrapeTray?: () => Promise<void>;
   passRationDown?: () => Promise<void>;
   resolveThermal?: (choice: ThermalChoice) => Promise<void>;
