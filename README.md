@@ -1,31 +1,59 @@
-# Unnamed Vertical Prison Survival Game *(Phase 0 Bootstrap)*
+# The Dead Lift
 
-**Status:** **Phase 0 — Decision Gate** (No Next.js/Convex code scaffolded yet per Section 0 of the project brief.)
+Real-time multiplayer vertical concrete prison social deduction game — built on **Next.js (App Router)**, **Convex**, **Tailwind CSS**, **Framer Motion**, and zero-asset procedural **Web Audio API**.
 
-Real-time multiplayer social deduction game with a **copyright-safe *The Platform*-inspired vertical concrete prison theme** (descending ration slab, top-to-bottom scarcity, gas blackout level reshuffles, contraband tray) and a ***Left 4 Dead 2* grindhouse survival HUD visual aesthetic** — built on Next.js, Convex, and zero-asset Web Audio.
-
----
-
-## Action Required: Team Decision Gate
-Coworkers can **tick checkboxes and edit answers directly** on GitHub Issue #1:
-
-- **GitHub Issue #1:** https://github.com/Kuzenler-Holding/cakma_platform/issues/1 *(pick title + Q1–Q6 and sign off)*
-
-Once signed off, we lock `GAME_TITLE`, author `specs/DESIGN_SPEC.md` first, and kick off Phase 1.
+- **Theme (`DEC-001`):** Vertical concrete prison pit, 2 inmates per concrete cell, descending Ration Platform (**The Slab**), top-to-bottom starvation scarcity, Weight-Sensor hoarding alarms, Gas Blackout & Level Reshuffle, `CONTRABAND TRAY` hidden Smuggler objective, and 3-channel vertical shaft intercom.
+- **Visual Style (`DEC-001`):** *Left 4 Dead 2* grindhouse survival HUD aesthetic (`#0C0D0B` / `#161814` wet concrete & steel, `1px solid #2C3028` hairlines, `#E4E0D3` bone ink, `#B8C94A` / `#D4A72C` fluorescent active lock, `#C62828` emergency red, `Anton` + `IBM Plex Mono` `tabular-nums`, film grain, `< 30 HP` bleed-out vignette, `>= 65 PANIC` CRT distortion, bone-white inline SVG silhouettes).
 
 ---
 
-## Repository Docs
-- [`AGENTS.md`](./AGENTS.md) — Root rules automatically loaded by every teammate's Antigravity agent.
-- [`specs/BRIEF.md`](./specs/BRIEF.md) — Baseline project brief (Sections 0–4, aligned with `DEC-001`).
-- [`specs/DECISIONS_LOG.md`](./specs/DECISIONS_LOG.md) — Running log of locked team decisions (`DEC-001`: *Platform* theme vs. *L4D2* HUD visuals; `DEC-002`: auto-push to `main`).
-- [`specs/OPEN_QUESTIONS.md`](./specs/OPEN_QUESTIONS.md) — Version-controlled copy of the interactive Decision Gate questions.
-- [`specs/ROADMAP.md`](./specs/ROADMAP.md) — Phased milestones (Phase 0 → Phase 5) and parallel track ownership.
-- [`specs/AGENT_COLLABORATION.md`](./specs/AGENT_COLLABORATION.md) — How our team's Antigravity agents coordinate via git, schema locks, worktrees, and direct commits/pushes to `main`.
+## Run Locally
+
+### 1. Instant Solo / Bot Playtest (Zero Backend Setup)
+Play immediately against 7 autonomous inmate bots (4 floors × 2 inmates/floor) without configuring Convex:
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. Without `NEXT_PUBLIC_CONVEX_URL`, the app boots in **LOCAL BOT SIM** mode using the exact same rules and state machine.
+
+### 2. Full Real-Time Multiplayer (Convex + Next.js)
+Run Convex in one terminal and Next.js in another:
+
+```bash
+npx convex dev
+```
+
+```bash
+npm run dev
+```
+
+`npx convex dev` automatically writes `NEXT_PUBLIC_CONVEX_URL` to `.env.local`, switching the app into **CONVEX LIVE** multiplayer mode.
 
 ---
 
-## Onboarding (Teammates Using Antigravity)
-1. Clone this repository and open it in Antigravity — `AGENTS.md` is auto-discovered immediately.
-2. Tick and edit your preferences on **Issue #1** (linked above).
-3. Read [`specs/AGENT_COLLABORATION.md`](./specs/AGENT_COLLABORATION.md) before starting a parallel track — when your agent finishes and commits, it must pull/rebase and push directly to `main` (`DEC-002`).
+## Free Production Deployment (Convex + Vercel)
+
+1. **Deploy Convex backend:**
+   ```bash
+   npx convex deploy
+   ```
+   Copy the generated production deployment URL (`https://<your-deployment>.convex.cloud`).
+
+2. **Deploy Next.js frontend to Vercel:**
+   - Import `Kuzenler-Holding/cakma_platform` into Vercel (zero-config Next.js App Router).
+   - Add environment variable:
+     - `NEXT_PUBLIC_CONVEX_URL` = your production Convex URL *(optional for solo bot preview; required for live multiplayer rooms)*.
+   - Deploy. Every push to `main` redeploys automatically.
+
+---
+
+## Repository Docs & Shared Contracts
+- [`AGENTS.md`](./AGENTS.md) — Root rules auto-discovered by every teammate's Antigravity agent.
+- [`specs/DESIGN_SPEC.md`](./specs/DESIGN_SPEC.md) — Authoritative UI tokens, state machine diagram, and balance math.
+- [`specs/DECISIONS_LOG.md`](./specs/DECISIONS_LOG.md) — Locked decisions (`DEC-001`–`DEC-009`).
+- [`specs/ROADMAP.md`](./specs/ROADMAP.md) — Phased milestones and parallel track ownership.
+- [`src/config/game.ts`](./src/config/game.ts) — Single source of truth for `GAME_TITLE` and balance constants.
+- [`convex/schema.ts`](./convex/schema.ts) — Authoritative Convex schema contract.

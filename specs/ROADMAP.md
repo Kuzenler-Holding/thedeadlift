@@ -33,32 +33,32 @@ Phased delivery plan from Decision Gate to free serverless production deployment
 
 ---
 
-## Phase 2 — Authoritative Convex Backend & Bot AI *(Track A)*
-- [ ] Define `convex/schema.ts` (merged early via schema-lock PR): `rooms`, `players`, `floors`, `slab`, `events`, `messages`, `cctvPeeks`, `hallucinations`.
-- [ ] Room & Lobby lifecycle: 4-letter room code + inmate nickname join (no login wall), 4–12 inmates, "Fill with Bots" toggle (default 8 inmates / 4 concrete levels), pre-match loadout picker.
-- [ ] Dynamic Shrinking Tower & Solo Cell allocation (2 inmates/level, odd survivor gets random Solo Cell).
-- [ ] Authoritative `ctx.scheduler.runAfter` state machine:
+## Phase 2 — Authoritative Convex Backend & Bot AI *(Track A — MVP Completed 2026-12-26)*
+- [x] Define `convex/schema.ts` (merged early via schema-lock): `rooms`, `players`, `events`, `messages`, `cctvPeeks`, `hallucinations`.
+- [x] Room & Lobby lifecycle: 4-letter room code + inmate nickname join (no login wall), 4–12 inmates, "Fill with Bots" toggle (default 8 inmates / 4 concrete levels), pre-match loadout picker.
+- [x] Dynamic Shrinking Tower & Solo Cell allocation (2 inmates/level, odd survivor gets random Solo Cell).
+- [x] Authoritative `ctx.scheduler.runAfter` state machine (`convex/game.ts`, mirrored in `src/lib/localEngine.ts` for zero-config Vercel preview):
   - Phase 1: `DROP` (8s per level, Ration Platform descends top-to-bottom).
   - Phase 2: `LOCKDOWN` (25s intercom negotiation & cell actions).
   - Phase 3: `PURGE` — Gas Blackout & Level Reshuffle (5s klaxon, hunger drain, starvation damage, `CONTRABAND TRAY` check, sedation-gas level shuffle).
-- [ ] Gameplay mutations: `takeRation`, `hoardRation` (Weight-Sensor alarm + `-10 HP` oxygen drop), `eatPocketRation`, `crackContrabandTray`, `useItem` (`CROWBAR`, `PILLS`, `TAINTED CAN`, `ZIP-TIES`, `WINCH CABLE`), `sendIntercom`, `peekCctv`.
-- [ ] Dual win conditions (Survivors: 5 Days / last inmate alive; Smuggler: `CONTRABAND TRAY` rule locked in Q3).
-- [ ] Server-authoritative Panic triggers & per-inmate hallucination events (Q4).
-- [ ] `convex/bots.ts`: autonomous scheduled inmate bots (hunger reactions, occasional hoarding, item use, short gritty vertical-class-warfare / feast-or-starve intercom dialogue — zero zombie/quarantine talk).
+- [x] Gameplay mutations: `takeRation`, `hoardRation` (Weight-Sensor alarm + `-10 HP` oxygen drop), `eatPocketRation`, `crackContrabandTray`, `useItem` (`CROWBAR`, `PILLS`, `TAINTED CAN`, `ZIP-TIES`, `WINCH CABLE`), `sendIntercom`, `peekCctv`.
+- [x] Dual win conditions (Survivors: 5 Days / last inmate alive; Smuggler: `CONTRABAND TRAY` rule locked in `DEC-006`).
+- [x] Server-authoritative Panic triggers & per-inmate hallucination events (`DEC-007`).
+- [x] `convex/bots.ts`: autonomous scheduled inmate bots (hunger reactions, occasional hoarding, item use, short gritty vertical-class-warfare / feast-or-starve intercom dialogue — zero zombie/quarantine talk).
 
 **Exit Criteria:** Full 5-day solo match (1 human + 7 bots) runs start-to-finish with zero stuck scheduler states or duplicate ticks.
 
 ---
 
-## Phase 3 — L4D2-Styled 3-Column Tactical Cockpit & Procedural Audio *(Tracks B & C)*
-- [ ] Locked `100dvh` zero-scroll 3-column cockpit (`1px solid #2C3028` hairline grid):
+## Phase 3 — L4D2-Styled 3-Column Tactical Cockpit & Procedural Audio *(Tracks B & C — MVP Completed 2026-12-26)*
+- [x] Locked `100dvh` zero-scroll 3-column cockpit (`1px solid #2C3028` hairline grid):
   - **Left Column:** Vertical Pit Cross-Section Radar (`LVL 01`–`LVL N`), real-time descending Ration Platform (The Slab), dead inmate markers, Weight-Sensor red flash.
-  - **Center Stage:** Concrete Cell, cellmate live status, inmate vitals (`HP`, `HUNGER`, `PANIC`), oversized 8s panic-window triggers (`TAKE RATION`, `HOARD EXTRA`, `CRACK CONTRABAND TRAY`, `USE ITEM`), `CCTV PEEK` 3s grainy readout + optional `REC` tally light.
+  - **Center Stage:** Concrete Cell, cellmate live status, inmate vitals (`HP`, `HUNGER`, `PANIC`), oversized 8s panic-window triggers (`TAKE RATION`, `HOARD EXTRA`, `CRACK CONTRABAND TRAY`, `USE ITEM`), `CCTV PEEK` 3s grainy readout + blinking red `REC` tally light.
   - **Right Column:** 3-Channel Vertical Intercom (`ABOVE [LVL-1]`, `CELL [LOCAL]`, `BELOW [LVL+1]`), strictly isolated (zero global live chat).
-- [ ] L4D2-style full-screen interstitial chapter cards (`DAY 03 // CONCRETE PIT — INMATES ALIVE: 6/10`).
-- [ ] Atmospheric states: film grain (3–4%), corner vignette, Low-HP bleed-out (`< 30 HP` desaturation + pulsing red edges), High-Panic CRT static distortion cue.
-- [ ] Custom inline bone/white SVG silhouette icons (`src/components/icons/`): crowbar, pill bottle, rusted can, zip-ties, winch hook, contraband tray, ration plate.
-- [ ] Zero-asset Web Audio API procedural synthesizer (`src/lib/audio.ts`) with mute toggle: heavy slab/hydraulic clank, muted Weight-Sensor klaxon, mechanical switch clicks, radio static bursts, low-HP heartbeat thump.
+- [x] L4D2-style full-screen interstitial chapter cards (`DAY 03 // CONCRETE PIT — INMATES ALIVE: 6/10`).
+- [x] Atmospheric states: film grain (3–4%), corner vignette, Low-HP bleed-out (`< 30 HP` desaturation + pulsing red edges), High-Panic CRT static distortion cue.
+- [x] Custom inline bone/white SVG silhouette icons (`src/components/icons/PrisonIcons.tsx`): crowbar, pill bottle, rusted can, zip-ties, winch hook, contraband tray, ration plate.
+- [x] Zero-asset Web Audio API procedural synthesizer (`src/lib/audio.ts`) with mute toggle: heavy slab/hydraulic clank, muted Weight-Sensor klaxon, mechanical switch clicks, radio static bursts, low-HP heartbeat thump.
 
 **Exit Criteria:** Playable end-to-end UI passing the anti-slop & theme-separation checklist with zero layout shift (`tabular-nums`) and crisp audio feedback.
 
