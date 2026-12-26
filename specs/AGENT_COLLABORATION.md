@@ -14,7 +14,7 @@ Antigravity automatically discovers and loads root `AGENTS.md` (and optional `.a
 Decisions flow strictly downward:
 
 ```
-specs/BRIEF.md  →  specs/DECISIONS_LOG.md  →  specs/OPEN_QUESTIONS.md  →  specs/DESIGN_SPEC.md  →  specs/ROADMAP.md  →  Code
+specs/BRIEF.md  →  specs/DECISIONS_LOG.md  →  specs/OPEN_QUESTIONS.md  →  specs/DECISION_MENU_V2.md  →  specs/ARCHITECTURE_V2.md  →  specs/DESIGN_SPEC.md  →  specs/ROADMAP.md  →  Code
 ```
 
 - Before prompting your agent to build a feature, reference the exact spec file and section (e.g., *"Implement Phase 2 item mutations per `specs/DESIGN_SPEC.md` §3"*).
@@ -25,10 +25,13 @@ To avoid two Antigravity agents rewriting the same files simultaneously, assign 
 
 | Track | Owned Files / Directories | Do NOT Edit Directly (open a small handoff PR or coordinate) |
 | --- | --- | --- |
-| **Track A (Convex & Bots)** | `convex/**` (excluding unapproved `schema.ts` breaks) | `src/components/**`, `src/lib/audio.ts` |
+| **Game Architect (`game-architect`)** | `specs/ARCHITECTURE_V2.md`, `specs/AGENT_COLLABORATION.md`; **Schema Lock** gatekeeper (`convex/schema.ts`, `src/config/game.ts`, `src/types/game.ts`) during Wave 1 commits only | Track feature implementations (`convex/game.ts`, `src/components/**`, `src/lib/audio.ts`, external UI shell) |
+| **Track A (Convex & Bots)** | `convex/**` (excluding unapproved `schema.ts` breaks), `src/lib/localEngine.ts` | `src/components/**`, `src/lib/audio.ts` |
 | **Track B (HUD & VFX)** | `src/app/**`, `src/components/hud/**`, `src/components/lobby/**` | `convex/**`, `src/lib/audio.ts`, `src/components/icons/**` |
 | **Track C (Audio & Icons)** | `src/lib/audio.ts`, `src/components/icons/**` | `convex/**`, `src/app/**` |
 | **Track D (Specs, QA, Deploy)** | `specs/**`, `README.md`, config/deploy docs | Active feature branch files |
+
+> **Game Architect Authority:** Resolves cross-spec conflicts into `specs/ARCHITECTURE_V2.md`, enforces ruthless V2.0 vs. V2.1 scope cuts, owns standalone **Schema Lock** commits, and guards `ClientRoomState` / `GameActions` compatibility with parallel/external UI agents.
 
 If your agent realizes it must touch another track's file, stop and either:
 1. Note the required interface in the PR handoff block, OR
