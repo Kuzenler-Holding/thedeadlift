@@ -1,4 +1,14 @@
-import type { DishKind, ItemId } from "@/config/game";
+import type {
+  CommsMode,
+  ItemId,
+  LobbyPreset,
+  PlateId,
+  QuickPingText,
+  RankGrade,
+  ScarKind,
+  ThermalMode,
+} from "@/config/game";
+import type { DishKind } from "@/config/game";
 
 export type PlayerFacing = "UP" | "DOWN" | "LEFT" | "RIGHT";
 
@@ -27,16 +37,26 @@ export interface ClientSlabDishView {
 export type GamePhase =
   | "LOBBY"
   | "CHAPTER_CARD"
+  | "PRE_DROP"
   | "DROP"
   | "LOCKDOWN"
   | "PURGE"
   | "ENDED";
 
-export type RoleId = "INMATE" | "SMUGGLER";
+export type RoleId = "INMATE" | "SMUGGLER" | "GLUTTON" | "KEEPER";
 
 export type IntercomChannel = "ABOVE" | "CELL" | "BELOW" | "DEAD";
 
-export type WinnerType = "SURVIVORS" | "LAST_ALIVE" | "SMUGGLER";
+export type WinnerType =
+  | "SURVIVORS"
+  | "LAST_ALIVE"
+  | "SMUGGLER"
+  | "ALL_DEAD"
+  | "GLUTTON_DOMINANT";
+
+export type ThermalChoice = "DUMP" | "FORCE_EAT" | "SEAL";
+
+export type ManifestItemStatus = "ON_SLAB" | "TAKEN" | "GHOST";
 
 export type ItemUseMode =
   | "STRIKE"
@@ -44,8 +64,41 @@ export type ItemUseMode =
   | "CONSUME"
   | "LACE_SLAB"
   | "RESTRAIN"
+  /** @deprecated Wave 0-2 UI compatibility shim; replaced by free passRationDown. Remove in Wave 3. */
   | "WINCH_DROP"
-  | "WINCH_RAID";
+  | "WINCH_RAID"
+  | "WINCH_SNAG"
+  | "WINCH_LOCK";
+
+export interface ClientManifestItem {
+  slot: number;
+  plateId: PlateId;
+  ownerLabel: string;
+  status: ManifestItemStatus;
+  takenOnFloor?: number;
+}
+
+export interface ClientDossierRow {
+  playerId: string;
+  nickname: string;
+  role: RoleId;
+  alive: boolean;
+  isWinner: boolean;
+  rank: RankGrade;
+  score: number;
+  daysSurvived: number;
+  finalHp: number;
+  finalHunger: number;
+  finalPanic: number;
+  damageDealt: number;
+  rationsShared: number;
+  hoardsTriggered: number;
+  traysBreached: number;
+  scrapsTaken: number;
+  cctvScans: number;
+  deathReason?: string;
+  statusLabel: string;
+}
 
 export interface ClientPlayerView {
   id: string;
@@ -60,7 +113,7 @@ export interface ClientPlayerView {
   hunger: number;
   panic: number;
   item: ItemId;
-  itemChargesLeft: number; // 0 or 1; crowbar resets each day
+  itemChargesLeft: number; // 0..2; crowbar resets each day
   pocketRations: number;
   cctvChargesLeft: number;
   cctvUsedThisDrop: boolean;
@@ -74,6 +127,21 @@ export interface ClientPlayerView {
   pose: PlayerPose;
   poseUntil: number;
   lastAction: string;
+  // Additive V2.0 optional fields
+  chosenPlate?: PlateId;
+  scar?: ScarKind | null;
+  bloodStained?: boolean;
+  lockdownReady?: boolean;
+  pendingThermal?: boolean; // isSelf only
+  gluttonQuota?: number; // isSelf or phase === "ENDED"
+  codeBroken?: boolean; // isSelf or phase === "ENDED"
+  poisonedPending?: boolean; // isSelf only
+  poisonedLingering?: boolean; // isSelf only
+  shovedUntil?: number;
+  shoveUsedThisDrop?: boolean;
+  brawlUsedThisLockdown?: boolean;
+  rank?: RankGrade;
+  score?: number;
 }
 
 export interface ClientFloorView {
@@ -82,6 +150,9 @@ export interface ClientFloorView {
   isSoloCell: boolean;
   hasWeightAlarm: boolean;
   isCctvWatched: boolean;
+  // Additive V2.0 optional fields
+  hasBloodDecal?: boolean;
+  isHoistLocked?: boolean;
 }
 
 export interface ClientSlabView {
@@ -94,6 +165,10 @@ export interface ClientSlabView {
   weightAlarmFloor: number | null;
   weightAlarmAt: number | null;
   tableDishes: ClientSlabDishView[];
+  // Additive V2.0 optional fields
+  manifest?: ClientManifestItem[];
+  scrapedThisDrop?: boolean;
+  poisonedBySelf?: boolean;
 }
 
 export interface ClientEventView {
@@ -128,6 +203,8 @@ export interface ClientCctvView {
   }[];
   rationsRemaining: number;
   contrabandIntact: boolean;
+  // Additive V2.0 optional field (KEEPER only)
+  codeStatus?: "CLEAN" | "FLAGGED";
 }
 
 export interface ClientRoomState {
@@ -154,6 +231,14 @@ export interface ClientRoomState {
   events: ClientEventView[];
   messages: Record<IntercomChannel, ClientMessageView[]>;
   activeCctv: ClientCctvView | null;
+  // Additive V2.0 optional fields
+  lobbyPreset?: LobbyPreset;
+  commsMode?: CommsMode;
+  readyCount?: number;
+  readyTotal?: number;
+  thermalMode?: ThermalMode;
+  winnerTags?: string[];
+  dossier?: ClientDossierRow[];
 }
 
 export interface GameActions {
@@ -171,4 +256,16 @@ export interface GameActions {
   sendIntercom: (channel: IntercomChannel, text: string) => Promise<void>;
   resetMatch: () => Promise<void>;
   leaveRoom: () => void;
+  // Additive V2.0 optional actions (required in Wave 3)
+  setLobbyPreset?: (preset: LobbyPreset) => Promise<void>;
+  setCommsMode?: (mode: CommsMode) => Promise<void>;
+  setChosenPlate?: (plate: PlateId) => Promise<void>;
+  scrapeTray?: () => Promise<void>;
+  passRationDown?: () => Promise<void>;
+  resolveThermal?: (choice: ThermalChoice) => Promise<void>;
+  shoveCellmate?: () => Promise<void>;
+  brawlCellmate?: () => Promise<void>;
+  toggleReady?: () => Promise<void>;
+  sendQuickPing?: (ping: QuickPingText) => Promise<void>;
+  spectateFloor?: (floor: number) => Promise<void>;
 }

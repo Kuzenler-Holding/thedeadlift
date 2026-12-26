@@ -64,6 +64,29 @@ Phased delivery plan from Decision Gate to free serverless production deployment
 
 ---
 
+## Phase 3.5 — Core Loop, Roles & Platform-Authenticity Design Lock *(Completed 2026-12-26)*
+
+> Synthesizes V2 pacing, vertical-pit signature mechanics, carryover receipts, `8–10` friend role balance, multi-winner resolution, and open-but-costly PvP before mutating shared backend/gameplay contracts (`src/config/game.ts`, `convex/schema.ts`).
+
+- [x] Author [`specs/PLATFORM_RESEARCH.md`](./PLATFORM_RESEARCH.md) — copyright-safe mechanic translation table & 8–10 friend benchmark takeaways.
+- [x] Author [`specs/DESIGN_LOOP_AND_RESHUFFLE.md`](./DESIGN_LOOP_AND_RESHUFFLE.md) — 5-beat 1-day loop (`PRE_DROP`, `4s` fast-pass, `22s` `LOCKDOWN` + Ready-Skip), Option B carryover receipts, 1-day reshuffle guardrails, `CHOSEN PLATE`, `Thermal Containment Override`, and `RIDE THE SLAB`.
+- [x] Author [`specs/DESIGN_ROLES_WINCON_PVP.md`](./DESIGN_ROLES_WINCON_PVP.md) — Models A/B/C (`HYBRID` recommended), `EXEMPLARY PIT` feat, Day 2+ Smuggler guards, dead `SURVIVOR POOL`, Option C PvP (`SHOVE`/`BRAWL`/`CROWBAR`), `2`/floor grid & `OPEN_DISCORD` dual-layer comms.
+- [x] Author [`specs/GAME_DESIGN_V2.md`](./GAME_DESIGN_V2.md) — rebalanced vitals/items, Daily Pit Protocols, Personal Contracts, `S`–`F` scoring & 13 dossier medals.
+- [x] Publish executive checkbox sheet [`specs/DECISION_MENU_V2.md`](./DECISION_MENU_V2.md) (Q1–Q6) & unified contract [`specs/ARCHITECTURE_V2.md`](./ARCHITECTURE_V2.md).
+- [x] Teammates tick & sign off Q1–Q6 in `specs/DECISION_MENU_V2.md` (all `(Recommended)` accepted).
+- [x] Sync locked choices into `specs/DECISIONS_LOG.md` (`DEC-010`–`DEC-015`), then execute **Wave 1 (Schema Lock)** & **Wave 2 (Track A + Track C)** while keeping **Wave 0 (External UI Shell)** untouched.
+
+**Exit Criteria:** All Q1–Q6 checkboxes signed off in `specs/DECISION_MENU_V2.md`, `DEC-010`–`DEC-015` logged in `specs/DECISIONS_LOG.md`, and `DEC-001` audit passes (zero banned lore/IP, zero cyan/neon).
+
+> [!IMPORTANT]
+> **Parallel UI Track Safe Contract (Wave 0 -> Wave 3)**
+> - **SAFE TO MERGE NOW (Wave 0 — untouched by Wave 1 & Wave 2):** `src/components/hud/**`, `src/components/lobby/**`, `src/app/**`, `public/**` (all existing `ClientRoomState` fields & 12 `GameActions` frozen; `@deprecated` `SMUGGLER_LATE_DAY_THRESHOLD` & `WINCH_DROP` preserved).
+> - **IN PROGRESS (Wave 1–2 — Backend/Audio/Icons Only):** `src/config/game.ts`, `src/types/game.ts`, `convex/**`, `src/lib/localEngine.ts`, `src/lib/useGameSession.ts`, `src/lib/audio.ts`, `src/components/icons/PrisonIcons.tsx`.
+> - **NEXT (Wave 3 — after Wave 0 UI merges):** Wire V2.0 HUD controls (`PRE_DROP`, `CHOSEN PLATE` Manifest, `10s` Thermal dilemma, `SHOVE`/`BRAWL`, `SCRAPE`/`PASS`, `READY [X/Y]`, `WINCH_SNAG`/`WINCH_LOCK`, `GLUTTON`/`KEEPER`, `S`–`F` Rank Dossier) and remove `@deprecated` shims.
+> - **DEFERRED TO V2.1 (`DEC-015`):** `RIDE THE SLAB` intrusion, 6 Daily Pit Protocols, Model B 6-role pool, 6 Personal Contracts, 13 SVG medals, `SURVIVOR POOL`, `EXEMPLARY PIT`, pair matrix.
+
+---
+
 ## Phase 3B — Visual 2D Game World, Character Movement & Daily Food Table Overhaul *(In Progress — `feat/visual-2d-cell-game`)*
 - [ ] Replace text/chip dashboard with full-viewport `100dvh` **2D Concrete Cell Canvas** (`src/components/game/ConcreteCellCanvas.tsx`) matching Screenshot 2's symmetrical high-angle 3/4 perspective (converging wet concrete walls, back bunk bed, right-wall sink/mirror/toilet, warm upper-right grate light, cold overhead shaft beam, dust motes, CCTV `REC` LED).
 - [ ] Build **Smart Room-Anchored Dead-Zone Camera** (`src/components/game/cellPhysics.ts`) that stays centered on the table by default and smoothly pans to reveal corners/walls when moving near edges.
@@ -75,8 +98,7 @@ Phased delivery plan from Decision Gate to free serverless production deployment
 
 ---
 
-## Phase 4 — Playtesting, Hardening & V2 Gameplay Expansion *(Track D + Coworker Agent)*
-- [ ] **TBD — Win Condition Redesign, Escalating Daily Pit Protocols & Dossier Scoring (`specs/GAME_DESIGN_V2.md`)** — *Assigned to Coworker Agent (do not overwrite from visual/2D track; current `SURVIVORS` / `LAST_ALIVE` / `SMUGGLER` rules preserved parameterized by `room.maxDays`).*
+## Phase 4 — Playtesting, Hardening & Balance *(Track D)*
 - [ ] Multi-tab / same-LAN human + bot playtest across 4, 5, 8, and 12 inmate configurations (verify even & odd Solo Cell rounds).
 - [ ] Convex scheduler idempotency & race-condition audit (guard every scheduled tick with `phaseToken` / `expectedVersion`).
 - [ ] Verify `WINCH CABLE` floor-swap invariants, `TAINTED CAN` delayed damage timing, `ZIP-TIES` / `CROWBAR` intimidate lockouts, and Smuggler death handling.
