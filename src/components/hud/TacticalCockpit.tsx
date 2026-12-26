@@ -109,9 +109,18 @@ export function TacticalCockpit({
     room.self.alive &&
     room.self.hp < GAME_CONFIG.LOW_HP_THRESHOLD &&
     room.phase !== "ENDED";
+  const isLowHunger =
+    room.self.alive &&
+    room.self.hunger < 35 &&
+    room.phase !== "ENDED";
   const isHighPanic =
     room.self.alive &&
     room.self.panic >= GAME_CONFIG.HIGH_PANIC_THRESHOLD &&
+    room.phase !== "ENDED";
+  const isElevatedPanic =
+    room.self.alive &&
+    room.self.panic >= 35 &&
+    room.self.panic < GAME_CONFIG.HIGH_PANIC_THRESHOLD &&
     room.phase !== "ENDED";
 
   useEffect(() => {
@@ -153,109 +162,126 @@ export function TacticalCockpit({
         isLowHp ? "pit-desaturate" : ""
       }`}
     >
-      {/* Top Status Strip (44px) */}
-      <header className="h-11 shrink-0 border-b border-pit-border bg-pit-steel px-2.5 sm:px-3.5 flex items-center justify-between gap-2">
-        {/* Left: Brand & Room Code */}
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <span className="font-display text-lg sm:text-xl uppercase tracking-wider text-pit-bone leading-none shrink-0">
-            {GAME_TITLE}
-          </span>
-          <span className="border border-pit-border bg-pit-void px-1.5 py-0.5 text-[10px] font-mono uppercase tabular-nums text-pit-stencil hidden sm:inline">
-            PIT <strong className="text-pit-bone">{room.code}</strong>
-          </span>
-          <span className="border border-pit-border bg-pit-void px-1.5 py-0.5 text-[10px] font-mono uppercase hidden md:flex items-center gap-1.5">
-            <span
-              className={`w-1.5 h-1.5 ${
-                room.mode === "CONVEX" ? "bg-pit-signal" : "bg-pit-amber"
-              }`}
-            />
-            <span className="text-pit-stencil">
-              {room.mode === "CONVEX" ? "CONVEX LIVE" : "LOCAL BOT SIM"}
+      {/* Top Status Strip (44px desktop; compact 2-tier strip on mobile so PIT CODE & ALIVE stay visible) */}
+      <header className="shrink-0 border-b border-pit-border bg-pit-steel">
+        <div className="h-10 sm:h-11 px-2.5 sm:px-3.5 flex items-center justify-between gap-2">
+          {/* Left: Brand & Room Code */}
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+            <span className="font-display text-base sm:text-xl uppercase tracking-wider text-pit-bone leading-none shrink-0">
+              {GAME_TITLE}
             </span>
-          </span>
+            <span className="border border-pit-border bg-pit-void px-1.5 py-0.5 text-[9px] sm:text-[10px] font-mono uppercase tabular-nums text-pit-stencil shrink-0">
+              PIT <strong className="text-pit-bone">{room.code}</strong>
+            </span>
+            <span className="border border-pit-border bg-pit-void px-1.5 py-0.5 text-[10px] font-mono uppercase hidden md:flex items-center gap-1.5">
+              <span
+                className={`w-1.5 h-1.5 ${
+                  room.mode === "CONVEX" ? "bg-pit-signal" : "bg-pit-amber"
+                }`}
+              />
+              <span className="text-pit-stencil">
+                {room.mode === "CONVEX" ? "CONVEX LIVE" : "LOCAL BOT SIM"}
+              </span>
+            </span>
+          </div>
+
+          {/* Center (sm+): Day / Phase / Timer / Alive */}
+          <div className="hidden sm:flex items-center gap-2.5 font-mono text-[11px] tabular-nums">
+            <span className="font-display text-sm uppercase tracking-wider text-pit-bone">
+              {formatDayCode(room.day)}
+              <span className="text-pit-stencil">/0{room.maxDays}</span>
+            </span>
+
+            <span
+              className={`border px-1.5 py-0.5 text-[10px] font-bold uppercase ${phaseBadgeClass}`}
+            >
+              {room.phase === "CHAPTER_CARD" ? "BRIEFING" : room.phase}
+            </span>
+
+            <span
+              className={`font-bold text-xs min-w-[42px] text-right ${
+                room.phase === "DROP" && remainingMs < 2500
+                  ? "text-pit-blood animate-pulse"
+                  : "text-pit-signal"
+              }`}
+            >
+              {room.phase === "ENDED" ? "00:00" : formatCountdown(remainingMs)}
+            </span>
+
+            <span className="border-l border-pit-border pl-2.5 text-pit-stencil">
+              ALIVE{" "}
+              <strong className="text-pit-bone">
+                {room.aliveCount}/{room.totalCount}
+              </strong>
+            </span>
+          </div>
+
+          {/* Right: Audio Mute & Exit */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              className="border border-pit-border bg-pit-void hover:border-pit-signal px-2 py-1 flex items-center gap-1 text-[10px] font-mono uppercase text-pit-stencil hover:text-pit-bone transition-colors"
+              aria-label={muted ? "Unmute audio" : "Mute audio"}
+            >
+              {muted ? (
+                <VolumeOffIcon className="w-3.5 h-3.5 text-pit-blood" />
+              ) : (
+                <VolumeOnIcon className="w-3.5 h-3.5 text-pit-signal" />
+              )}
+              <span className="hidden xl:inline">{muted ? "MUTE" : "SFX"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLeave}
+              className="border border-pit-border bg-pit-void hover:border-pit-blood hover:text-pit-blood px-2 py-1 text-[10px] font-mono uppercase text-pit-stencil transition-colors"
+            >
+              EXIT
+            </button>
+          </div>
         </div>
 
-        {/* Center: Day / Phase / Timer / Alive */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 font-mono text-[11px] tabular-nums">
-          <span className="font-display text-sm uppercase tracking-wider text-pit-bone">
-            {formatDayCode(room.day)}
-            <span className="text-pit-stencil">/0{room.maxDays}</span>
-          </span>
+        {/* Mobile Sub-Strip (< sm): Day / Phase / Countdown / ALIVE X/N */}
+        <div className="sm:hidden h-7 border-t border-pit-border/80 bg-pit-void px-2.5 flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
+          <div className="flex items-center gap-1.5">
+            <span className="font-display text-xs uppercase tracking-wider text-pit-bone">
+              {formatDayCode(room.day)}
+              <span className="text-pit-stencil">/0{room.maxDays}</span>
+            </span>
+            <span
+              className={`border px-1 py-0.25 text-[9px] font-bold uppercase ${phaseBadgeClass}`}
+            >
+              {room.phase === "CHAPTER_CARD" ? "BRIEFING" : room.phase}
+            </span>
+            <span
+              className={`font-bold text-[11px] ${
+                room.phase === "DROP" && remainingMs < 2500
+                  ? "text-pit-blood animate-pulse"
+                  : "text-pit-signal"
+              }`}
+            >
+              {room.phase === "ENDED" ? "00:00" : formatCountdown(remainingMs)}
+            </span>
+          </div>
 
-          <span
-            className={`border px-1.5 py-0.5 text-[10px] font-bold uppercase ${phaseBadgeClass}`}
-          >
-            {room.phase === "CHAPTER_CARD" ? "BRIEFING" : room.phase}
-          </span>
-
-          <span
-            className={`font-bold text-xs min-w-[42px] text-right ${
-              room.phase === "DROP" && remainingMs < 2500
-                ? "text-pit-blood animate-pulse"
-                : "text-pit-signal"
-            }`}
-          >
-            {room.phase === "ENDED" ? "00:00" : formatCountdown(remainingMs)}
-          </span>
-
-          <span className="hidden sm:inline border-l border-pit-border pl-2.5 text-pit-stencil">
+          <span className="text-pit-stencil shrink-0">
             ALIVE{" "}
             <strong className="text-pit-bone">
               {room.aliveCount}/{room.totalCount}
             </strong>
           </span>
         </div>
-
-        {/* Right: Audio Mute & Exit */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleToggleMute}
-            className="border border-pit-border bg-pit-void hover:border-pit-signal px-2 py-1 flex items-center gap-1 text-[10px] font-mono uppercase text-pit-stencil hover:text-pit-bone transition-colors"
-            aria-label={muted ? "Unmute audio" : "Mute audio"}
-          >
-            {muted ? (
-              <VolumeOffIcon className="w-3.5 h-3.5 text-pit-blood" />
-            ) : (
-              <VolumeOnIcon className="w-3.5 h-3.5 text-pit-signal" />
-            )}
-            <span className="hidden xl:inline">{muted ? "MUTE" : "SFX"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleLeave}
-            className="border border-pit-border bg-pit-void hover:border-pit-blood hover:text-pit-blood px-2 py-1 text-[10px] font-mono uppercase text-pit-stencil transition-colors"
-          >
-            EXIT
-          </button>
-        </div>
       </header>
 
-      {/* Desktop 3-Column Locked 100dvh Tactical Cockpit */}
-      <main className="flex-1 min-h-0 hidden lg:grid lg:grid-cols-[270px_1fr_310px] xl:grid-cols-[290px_1fr_330px] overflow-hidden">
-        <div className="border-r border-pit-border min-h-0 overflow-hidden">
-          <PitCrossSection room={room} now={now} />
-        </div>
-        <div className="min-h-0 overflow-hidden">
-          <CellCenterStage
-            room={room}
-            actions={actions}
-            now={now}
-            busy={busy}
-            error={error}
-          />
-        </div>
-        <div className="border-l border-pit-border min-h-0 overflow-hidden">
-          <VerticalIntercom room={room} actions={actions} busy={busy} />
-        </div>
-      </main>
-
-      {/* Mobile / Tablet Tabbed Switcher */}
-      <main className="flex-1 min-h-0 flex flex-col lg:hidden overflow-hidden">
-        <div className="flex-1 min-h-0 overflow-hidden">
-          {mobileTab === "PIT" && <PitCrossSection room={room} now={now} />}
-          {mobileTab === "CELL" && (
+      {/* Single <main> landmark hosting responsive Desktop 3-Column & Mobile Tabbed Cockpit */}
+      <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {/* Desktop 3-Column Locked 100dvh Tactical Cockpit */}
+        <div className="flex-1 min-h-0 hidden lg:grid lg:grid-cols-[270px_1fr_310px] xl:grid-cols-[290px_1fr_330px] overflow-hidden">
+          <div className="border-r border-pit-border min-h-0 overflow-hidden">
+            <PitCrossSection room={room} now={now} />
+          </div>
+          <div className="min-h-0 overflow-hidden">
             <CellCenterStage
               room={room}
               actions={actions}
@@ -263,52 +289,77 @@ export function TacticalCockpit({
               busy={busy}
               error={error}
             />
-          )}
-          {mobileTab === "COMMS" && (
+          </div>
+          <div className="border-l border-pit-border min-h-0 overflow-hidden">
             <VerticalIntercom room={room} actions={actions} busy={busy} />
-          )}
+          </div>
         </div>
 
-        <nav
-          aria-label="Cockpit panels"
-          className="h-12 shrink-0 border-t border-pit-border bg-pit-steel grid grid-cols-3"
-        >
-          <MobileTabButton
-            label="PIT"
-            sublabel={`${room.totalFloors} LVLS`}
-            active={mobileTab === "PIT"}
-            onClick={() => {
-              pitAudio.playClick();
-              setMobileTab("PIT");
-            }}
-          />
-          <MobileTabButton
-            label="CELL"
-            sublabel={
-              room.self.alive && room.self.floor > 0
-                ? formatFloorCode(room.self.floor)
-                : "SPEC"
-            }
-            active={mobileTab === "CELL"}
-            onClick={() => {
-              pitAudio.playClick();
-              setMobileTab("CELL");
-            }}
-          />
-          <MobileTabButton
-            label="COMMS"
-            sublabel="SHAFT"
-            active={mobileTab === "COMMS"}
-            onClick={() => {
-              pitAudio.playClick();
-              setMobileTab("COMMS");
-            }}
-          />
-        </nav>
+        {/* Mobile / Tablet Tabbed Switcher */}
+        <div className="flex-1 min-h-0 flex flex-col lg:hidden overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-hidden">
+            {mobileTab === "PIT" && <PitCrossSection room={room} now={now} />}
+            {mobileTab === "CELL" && (
+              <CellCenterStage
+                room={room}
+                actions={actions}
+                now={now}
+                busy={busy}
+                error={error}
+              />
+            )}
+            {mobileTab === "COMMS" && (
+              <VerticalIntercom room={room} actions={actions} busy={busy} />
+            )}
+          </div>
+
+          <nav
+            aria-label="Cockpit panels"
+            className="h-12 shrink-0 border-t border-pit-border bg-pit-steel grid grid-cols-3"
+          >
+            <MobileTabButton
+              label="PIT"
+              sublabel={`${room.totalFloors} LVLS`}
+              active={mobileTab === "PIT"}
+              onClick={() => {
+                pitAudio.playClick();
+                setMobileTab("PIT");
+              }}
+            />
+            <MobileTabButton
+              label="CELL"
+              sublabel={
+                room.self.alive && room.self.floor > 0
+                  ? formatFloorCode(room.self.floor)
+                  : "SPEC"
+              }
+              active={mobileTab === "CELL"}
+              onClick={() => {
+                pitAudio.playClick();
+                setMobileTab("CELL");
+              }}
+            />
+            <MobileTabButton
+              label="COMMS"
+              sublabel="SHAFT"
+              active={mobileTab === "COMMS"}
+              onClick={() => {
+                pitAudio.playClick();
+                setMobileTab("COMMS");
+              }}
+            />
+          </nav>
+        </div>
       </main>
 
-      {/* L4D2 Grindhouse Vital & Panic Overlays */}
+      {/* L4D2 Grindhouse Progressive Vital & Panic Overlays */}
+      {isLowHunger && !isLowHp && (
+        <div className="pit-hunger-warn" aria-hidden="true" />
+      )}
       {isLowHp && <div className="pit-bleedout" aria-hidden="true" />}
+      {isElevatedPanic && (
+        <div className="pit-panic-crt-mild" aria-hidden="true" />
+      )}
       {isHighPanic && <div className="pit-panic-crt" aria-hidden="true" />}
 
       {/* Chapter Card / Gas Blackout / Post-Match Dossier */}

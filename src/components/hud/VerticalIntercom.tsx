@@ -129,16 +129,24 @@ export function VerticalIntercom({
     return Math.max(0, total - (seenCounts[ch] ?? 0));
   };
 
+  const formatShaftPair = (upper: number, lower: number) =>
+    `LVL ${String(upper).padStart(2, "0")}↔${String(lower).padStart(2, "0")}`;
+
+  const aboveShaftPair = canAbove
+    ? formatShaftPair(room.self.floor - 1, room.self.floor)
+    : null;
+  const belowShaftPair = canBelow
+    ? formatShaftPair(room.self.floor, room.self.floor + 1)
+    : null;
+
   const channelTargetLabel =
     channel === "DEAD"
       ? "DEAD [SPECTATOR]"
-      : channel === "ABOVE"
-        ? `ABOVE [${formatFloorCode(Math.max(1, room.self.floor - 1))}]`
-        : channel === "BELOW"
-          ? `BELOW [${formatFloorCode(
-              Math.min(room.totalFloors, room.self.floor + 1)
-            )}]`
-          : `CELL [LOCAL ${formatFloorCode(room.self.floor)}]`;
+      : channel === "ABOVE" && aboveShaftPair
+        ? `SHAFT ${aboveShaftPair}`
+        : channel === "BELOW" && belowShaftPair
+          ? `SHAFT ${belowShaftPair}`
+          : `CELL [${formatFloorCode(room.self.floor)} LOCAL]`;
 
   return (
     <aside className="h-full flex flex-col bg-pit-steel min-h-0 overflow-hidden">
@@ -150,8 +158,8 @@ export function VerticalIntercom({
             <h2 className="font-display text-sm uppercase tracking-wider text-pit-bone leading-none">
               VERTICAL INTERCOM
             </h2>
-            <div className="text-[10px] font-mono text-pit-stencil mt-0.5 truncate">
-              ISOLATED SHAFT COMMS // NO GLOBAL CHAT
+            <div className="text-[10px] font-mono text-pit-stencil mt-0.5 whitespace-nowrap">
+              SHAFT RADIO // ADJACENT ONLY
             </div>
           </div>
         </div>
@@ -165,7 +173,7 @@ export function VerticalIntercom({
         <div className="shrink-0 grid grid-cols-3 border-b border-pit-border bg-pit-void">
           <ChannelTabButton
             label="ABOVE"
-            sublabel={canAbove ? formatFloorCode(room.self.floor - 1) : "SEALED"}
+            sublabel={aboveShaftPair ?? "SEALED"}
             active={channel === "ABOVE"}
             disabled={!canAbove}
             unread={getUnread("ABOVE")}
@@ -173,7 +181,7 @@ export function VerticalIntercom({
           />
           <ChannelTabButton
             label="CELL"
-            sublabel="LOCAL"
+            sublabel={formatFloorCode(room.self.floor)}
             active={channel === "CELL"}
             disabled={false}
             unread={getUnread("CELL")}
@@ -181,9 +189,7 @@ export function VerticalIntercom({
           />
           <ChannelTabButton
             label="BELOW"
-            sublabel={
-              canBelow ? formatFloorCode(room.self.floor + 1) : "PIT FLOOR"
-            }
+            sublabel={belowShaftPair ?? "PIT FLOOR"}
             active={channel === "BELOW"}
             disabled={!canBelow}
             unread={getUnread("BELOW")}
@@ -203,9 +209,11 @@ export function VerticalIntercom({
       )}
 
       {/* Active Frequency Strip */}
-      <div className="shrink-0 px-3 py-1 border-b border-pit-border bg-pit-slab text-[10px] font-mono uppercase text-pit-stencil flex items-center justify-between">
-        <span>LINK: {channelTargetLabel}</span>
-        <span className="tabular-nums">{activeMessages.length} MSG</span>
+      <div className="shrink-0 px-3 py-1 border-b border-pit-border bg-pit-slab text-[10px] font-mono uppercase text-pit-stencil flex items-center justify-between gap-2">
+        <span className="tabular-nums truncate">
+          LINK: <strong className="text-pit-bone">{channelTargetLabel}</strong>
+        </span>
+        <span className="tabular-nums shrink-0">{activeMessages.length} MSG</span>
       </div>
 
       {/* Scrollable Isolated Message Feed */}
@@ -223,7 +231,7 @@ export function VerticalIntercom({
                 ? "Speak directly with your cellmate."
                 : channel === "DEAD"
                   ? "Dead inmates observe the pit in isolation."
-                  : `Shout through the central concrete hole to ${channelTargetLabel}.`}
+                  : `Two-way shout through central hole (${channelTargetLabel}).`}
             </span>
           </div>
         ) : (
@@ -297,7 +305,13 @@ export function VerticalIntercom({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           maxLength={140}
-          placeholder={`TRANSMIT TO ${channel}...`}
+          placeholder={
+            channel === "ABOVE" && aboveShaftPair
+              ? `TRANSMIT ${aboveShaftPair}...`
+              : channel === "BELOW" && belowShaftPair
+                ? `TRANSMIT ${belowShaftPair}...`
+                : `TRANSMIT TO ${channel}...`
+          }
           aria-label={`Intercom message to ${channel}`}
           className="flex-1 min-w-0 bg-pit-steel border border-pit-border focus:border-pit-signal focus:outline-none px-2.5 py-1.5 text-xs font-mono text-pit-bone placeholder:text-pit-stencil/60"
         />

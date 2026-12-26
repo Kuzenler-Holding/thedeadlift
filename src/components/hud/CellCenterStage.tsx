@@ -587,107 +587,181 @@ export function CellCenterStage({
                   </button>
                 )}
 
-                {/* Context-Valid Drop Item Triggers */}
-                {self.itemChargesLeft > 0 && self.item === "CROWBAR" && (
-                  <div className="grid grid-cols-2 gap-1.5">
+                {/* Context-Valid Drop Item Triggers (always visible; disabled when spent) */}
+                {self.item === "CROWBAR" &&
+                  (self.itemChargesLeft > 0 ? (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!cellmateAlive || busy}
+                        onClick={() => handleUseItem("STRIKE")}
+                        className="min-h-[56px] border border-pit-blood bg-pit-void hover:bg-pit-blood/20 disabled:opacity-35 px-2 py-1.5 text-left transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-display text-sm uppercase text-pit-blood leading-none">
+                            STRIKE
+                          </span>
+                          <CrowbarIcon className="w-4 h-4 text-pit-blood shrink-0" />
+                        </div>
+                        <div className="text-[9px] font-mono text-pit-stencil mt-1 tabular-nums">
+                          -{GAME_CONFIG.CROWBAR_DAMAGE} HP CM
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!cellmateAlive || busy}
+                        onClick={() => handleUseItem("INTIMIDATE")}
+                        className="min-h-[56px] border border-pit-amber bg-pit-void hover:bg-pit-amber/15 disabled:opacity-35 px-2 py-1.5 text-left transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-display text-sm uppercase text-pit-amber leading-none">
+                            INTIMIDATE
+                          </span>
+                          <CrowbarIcon className="w-4 h-4 text-pit-amber shrink-0" />
+                        </div>
+                        <div className="text-[9px] font-mono text-pit-stencil mt-1 tabular-nums">
+                          BLOCK CM 4s
+                        </div>
+                      </button>
+                    </div>
+                  ) : (
                     <button
                       type="button"
-                      disabled={!cellmateAlive || busy}
-                      onClick={() => handleUseItem("STRIKE")}
-                      className="min-h-[56px] border border-pit-blood bg-pit-void hover:bg-pit-blood/20 disabled:opacity-35 px-2 py-1.5 text-left transition-colors"
+                      disabled
+                      className="min-h-[56px] border border-pit-border bg-pit-void opacity-40 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-not-allowed"
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-display text-sm uppercase text-pit-blood leading-none">
-                          STRIKE
-                        </span>
-                        <CrowbarIcon className="w-4 h-4 text-pit-blood shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-display text-base uppercase tracking-wider text-pit-stencil leading-none">
+                          CROWBAR // USED TODAY
+                        </div>
+                        <div className="text-[10px] font-mono text-pit-stencil mt-1">
+                          RESETS NEXT DAY
+                        </div>
                       </div>
-                      <div className="text-[9px] font-mono text-pit-stencil mt-1 tabular-nums">
-                        -{GAME_CONFIG.CROWBAR_DAMAGE} HP CM
-                      </div>
+                      <CrowbarIcon className="w-6 h-6 text-pit-stencil shrink-0" />
                     </button>
-                    <button
-                      type="button"
-                      disabled={!cellmateAlive || busy}
-                      onClick={() => handleUseItem("INTIMIDATE")}
-                      className="min-h-[56px] border border-pit-amber bg-pit-void hover:bg-pit-amber/15 disabled:opacity-35 px-2 py-1.5 text-left transition-colors"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-display text-sm uppercase text-pit-amber leading-none">
-                          INTIMIDATE
-                        </span>
-                        <CrowbarIcon className="w-4 h-4 text-pit-amber shrink-0" />
-                      </div>
-                      <div className="text-[9px] font-mono text-pit-stencil mt-1 tabular-nums">
-                        BLOCK CM 4s
-                      </div>
-                    </button>
-                  </div>
-                )}
+                  ))}
 
-                {self.itemChargesLeft > 0 && self.item === "PILLS" && (
+                {self.item === "PILLS" && (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={self.itemChargesLeft <= 0 || busy}
                     onClick={() => handleUseItem("CONSUME")}
-                    className="min-h-[56px] border border-pit-signal bg-pit-void hover:bg-pit-signal/15 disabled:opacity-35 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors"
+                    className="min-h-[56px] border border-pit-signal bg-pit-void hover:bg-pit-signal/15 disabled:opacity-35 disabled:border-pit-border px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-display text-base uppercase tracking-wider text-pit-signal leading-none">
-                        USE PILLS
+                        {self.itemChargesLeft > 0
+                          ? "USE PILLS"
+                          : "PILLS // DEPLETED"}
                       </div>
                       <div className="text-[10px] font-mono text-pit-stencil mt-1 tabular-nums">
-                        0 PANIC // +{GAME_CONFIG.PILLS_HP_GAIN} TEMP HP
+                        {self.itemChargesLeft > 0
+                          ? `0 PANIC // +${GAME_CONFIG.PILLS_HP_GAIN} TEMP HP`
+                          : "ITEM DEPLETED"}
                       </div>
                     </div>
                     <PillsIcon className="w-6 h-6 text-pit-signal shrink-0" />
                   </button>
                 )}
 
-                {self.itemChargesLeft > 0 && self.item === "TAINTED_CAN" && (
+                {self.item === "TAINTED_CAN" && (
                   <button
                     type="button"
                     disabled={
-                      slabBlocked || room.slab.rationsRemaining <= 0 || busy
+                      self.itemChargesLeft <= 0 ||
+                      slabBlocked ||
+                      room.slab.rationsRemaining <= 0 ||
+                      busy
                     }
                     onClick={() => handleUseItem("LACE_SLAB")}
-                    className="min-h-[56px] border border-pit-blood bg-pit-void hover:bg-pit-blood/20 disabled:opacity-35 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors"
+                    className="min-h-[56px] border border-pit-blood bg-pit-void hover:bg-pit-blood/20 disabled:opacity-35 disabled:border-pit-border px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-display text-base uppercase tracking-wider text-pit-blood leading-none">
-                        LACE SLAB RATION
+                        {self.itemChargesLeft > 0
+                          ? "LACE SLAB RATION"
+                          : "TAINTED CAN // DEPLETED"}
                       </div>
                       <div className="text-[10px] font-mono text-pit-stencil mt-1 tabular-nums">
-                        SECRET -{GAME_CONFIG.TAINTED_CAN_DAMAGE} HP NEXT TAKER
+                        {self.itemChargesLeft > 0
+                          ? `SECRET -${GAME_CONFIG.TAINTED_CAN_DAMAGE} HP NEXT TAKER`
+                          : "ITEM DEPLETED"}
                       </div>
                     </div>
                     <TaintedCanIcon className="w-6 h-6 text-pit-blood shrink-0" />
                   </button>
                 )}
 
-                {self.itemChargesLeft > 0 && self.item === "ZIP_TIES" && (
+                {self.item === "ZIP_TIES" && (
                   <button
                     type="button"
-                    disabled={!cellmateAlive || busy}
+                    disabled={self.itemChargesLeft <= 0 || !cellmateAlive || busy}
                     onClick={() => handleUseItem("RESTRAIN")}
-                    className="min-h-[56px] border border-pit-amber bg-pit-void hover:bg-pit-amber/15 disabled:opacity-35 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors"
+                    className="min-h-[56px] border border-pit-amber bg-pit-void hover:bg-pit-amber/15 disabled:opacity-35 disabled:border-pit-border px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-display text-base uppercase tracking-wider text-pit-amber leading-none">
-                        ZIP-TIE CELLMATE
+                        {self.itemChargesLeft > 0
+                          ? "ZIP-TIE CELLMATE"
+                          : "ZIP-TIES // DEPLETED"}
                       </div>
                       <div className="text-[10px] font-mono text-pit-stencil mt-1">
-                        BLOCK CELLMATE FULL 8s STOP
+                        {self.itemChargesLeft > 0
+                          ? "BLOCK CELLMATE FULL 8s STOP"
+                          : "ITEM DEPLETED"}
                       </div>
                     </div>
                     <ZipTiesIcon className="w-6 h-6 text-pit-amber shrink-0" />
                   </button>
                 )}
+
+                {self.item === "WINCH_CABLE" && (
+                  <button
+                    type="button"
+                    disabled
+                    className="min-h-[56px] border border-pit-border bg-pit-void opacity-40 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-not-allowed"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-display text-base uppercase tracking-wider text-pit-stencil leading-none">
+                        {self.itemChargesLeft > 0
+                          ? "WINCH CABLE"
+                          : "WINCH CABLE // DEPLETED"}
+                      </div>
+                      <div className="text-[10px] font-mono text-pit-stencil mt-1">
+                        {self.itemChargesLeft > 0
+                          ? "LOCKDOWN PHASE ONLY"
+                          : "ITEM DEPLETED"}
+                      </div>
+                    </div>
+                    <WinchCableIcon className="w-6 h-6 text-pit-stencil shrink-0" />
+                  </button>
+                )}
               </div>
+
+              {/* Compact Secondary Pocket Ration Trigger During Slab Stop */}
+              {self.pocketRations > 0 && (
+                <button
+                  type="button"
+                  disabled={!canEatPocket}
+                  onClick={handleEatPocket}
+                  className="w-full min-h-[38px] border border-pit-border bg-pit-void hover:border-pit-signal disabled:opacity-35 px-3 py-1.5 flex items-center justify-between gap-2 text-left transition-colors"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <RationPlateIcon className="w-4 h-4 text-pit-signal shrink-0" />
+                    <span className="font-display text-sm uppercase tracking-wider text-pit-bone leading-none tabular-nums">
+                      EAT POCKET RATION ({self.pocketRations})
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono text-pit-stencil uppercase tabular-nums shrink-0">
+                    +{GAME_CONFIG.RATION_HUNGER_GAIN} HUNGER // NO SLAB
+                  </span>
+                </button>
+              )}
             </div>
           ) : (
             /* Waiting during DROP or LOCKDOWN Utility Deck */
-            <div className="shrink-0 border-b border-pit-border bg-pit-steel/80 p-3 space-y-2.5">
+            <div className="shrink-0 border-b border-pit-border bg-pit-steel/80 p-2.5 sm:p-3 space-y-2">
               {/* Active 3-Second CCTV Surveillance Readout */}
               {cctvActive && room.activeCctv && (
                 <div className="pit-cctv-scanlines border border-pit-signal bg-pit-void p-2.5 space-y-2">
@@ -746,94 +820,168 @@ export function CellCenterStage({
                 </div>
               )}
 
-              {/* Utility Buttons Row */}
-              <div className="flex flex-wrap items-stretch gap-2">
-                {/* CCTV Peek Trigger */}
+              {/* Locked 3-Column Utility Action Bar (clean single row at 1024x768) */}
+              <div className="grid grid-cols-3 gap-1.5 items-stretch">
+                {/* Col 1: CCTV Peek Trigger */}
                 <button
                   type="button"
                   disabled={!canPeekCctv}
                   onClick={handlePeekCctv}
-                  className="min-h-[44px] border border-pit-signal/80 bg-pit-void hover:bg-pit-signal/15 disabled:opacity-35 disabled:border-pit-border px-3 py-1.5 flex items-center gap-2 text-left transition-colors"
+                  className="min-h-[44px] border border-pit-signal/80 bg-pit-void hover:bg-pit-signal/15 disabled:opacity-35 disabled:border-pit-border px-2 py-1.5 flex items-center gap-1.5 text-left transition-colors min-w-0"
                 >
                   <CctvLensIcon className="w-4 h-4 text-pit-signal shrink-0" />
-                  <div>
-                    <div className="font-display text-sm uppercase tracking-wider text-pit-bone leading-none">
-                      CCTV PEEK ({self.cctvChargesLeft}/
-                      {GAME_CONFIG.CCTV_MAX_CHARGES})
+                  <div className="min-w-0">
+                    <div className="font-display text-xs sm:text-sm uppercase tracking-wide text-pit-bone leading-none truncate tabular-nums">
+                      CCTV ({self.cctvChargesLeft}/{GAME_CONFIG.CCTV_MAX_CHARGES})
                     </div>
-                    <div className="text-[9px] font-mono text-pit-stencil mt-0.5 uppercase">
+                    <div className="text-[9px] font-mono text-pit-stencil mt-0.5 uppercase truncate tabular-nums">
                       {room.phase !== "DROP"
-                        ? "DROP PHASE ONLY"
+                        ? "DROP ONLY"
                         : self.cctvUsedThisDrop
-                          ? "USED THIS DROP"
-                          : `3s FEED ON ${formatFloorCode(
-                              room.slab.currentFloor
-                            )}`}
+                          ? "USED DROP"
+                          : `PEEK ${formatFloorCode(room.slab.currentFloor)}`}
                     </div>
                   </div>
                 </button>
 
-                {/* Eat Pocket Ration */}
+                {/* Col 2: Eat Pocket Ration */}
                 <button
                   type="button"
                   disabled={!canEatPocket}
                   onClick={handleEatPocket}
-                  className="min-h-[44px] border border-pit-border bg-pit-slab hover:border-pit-signal disabled:opacity-35 px-3 py-1.5 flex items-center gap-2 text-left transition-colors"
+                  className="min-h-[44px] border border-pit-border bg-pit-slab hover:border-pit-signal disabled:opacity-35 px-2 py-1.5 flex items-center gap-1.5 text-left transition-colors min-w-0"
                 >
                   <RationPlateIcon className="w-4 h-4 text-pit-signal shrink-0" />
-                  <div>
-                    <div className="font-display text-sm uppercase tracking-wider text-pit-bone leading-none tabular-nums">
-                      EAT POCKET RATION ({self.pocketRations})
+                  <div className="min-w-0">
+                    <div className="font-display text-xs sm:text-sm uppercase tracking-wide text-pit-bone leading-none truncate tabular-nums">
+                      EAT POCKET ({self.pocketRations})
                     </div>
-                    <div className="text-[9px] font-mono text-pit-stencil mt-0.5 tabular-nums">
+                    <div className="text-[9px] font-mono text-pit-stencil mt-0.5 truncate tabular-nums">
                       +{GAME_CONFIG.RATION_HUNGER_GAIN} HUNGER
                     </div>
                   </div>
                 </button>
 
-                {/* Lockdown / Waiting Item Actions */}
-                {self.itemChargesLeft > 0 && self.item === "CROWBAR" && (
+                {/* Col 3: Equipped Item Slot (always visible, disabled when spent/inactive) */}
+                {self.item === "CROWBAR" && (
                   <button
                     type="button"
-                    disabled={!cellmateAlive || busy}
+                    disabled={self.itemChargesLeft <= 0 || !cellmateAlive || busy}
                     onClick={() => handleUseItem("STRIKE")}
-                    className="min-h-[44px] border border-pit-blood bg-pit-void hover:bg-pit-blood/20 disabled:opacity-35 px-3 py-1.5 flex items-center gap-2 text-left transition-colors"
+                    className={`min-h-[44px] border px-2 py-1.5 flex items-center gap-1.5 text-left transition-colors min-w-0 ${
+                      self.itemChargesLeft > 0
+                        ? "border-pit-blood bg-pit-void hover:bg-pit-blood/20 disabled:opacity-35"
+                        : "border-pit-border bg-pit-void opacity-40 cursor-not-allowed"
+                    }`}
                   >
-                    <CrowbarIcon className="w-4 h-4 text-pit-blood shrink-0" />
-                    <div>
-                      <div className="font-display text-sm uppercase tracking-wider text-pit-blood leading-none">
-                        CROWBAR STRIKE
+                    <CrowbarIcon
+                      className={`w-4 h-4 shrink-0 ${
+                        self.itemChargesLeft > 0
+                          ? "text-pit-blood"
+                          : "text-pit-stencil"
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div
+                        className={`font-display text-xs sm:text-sm uppercase tracking-wide leading-none truncate ${
+                          self.itemChargesLeft > 0
+                            ? "text-pit-blood"
+                            : "text-pit-stencil"
+                        }`}
+                      >
+                        {self.itemChargesLeft > 0
+                          ? "CROWBAR STRIKE"
+                          : "CROWBAR"}
                       </div>
-                      <div className="text-[9px] font-mono text-pit-stencil mt-0.5 tabular-nums">
-                        -{GAME_CONFIG.CROWBAR_DAMAGE} HP CELLMATE
+                      <div className="text-[9px] font-mono text-pit-stencil mt-0.5 truncate tabular-nums">
+                        {self.itemChargesLeft > 0
+                          ? `-${GAME_CONFIG.CROWBAR_DAMAGE} HP CM`
+                          : "USED TODAY"}
                       </div>
                     </div>
                   </button>
                 )}
 
-                {self.itemChargesLeft > 0 && self.item === "PILLS" && (
+                {self.item === "PILLS" && (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={self.itemChargesLeft <= 0 || busy}
                     onClick={() => handleUseItem("CONSUME")}
-                    className="min-h-[44px] border border-pit-signal bg-pit-void hover:bg-pit-signal/15 disabled:opacity-35 px-3 py-1.5 flex items-center gap-2 text-left transition-colors"
+                    className={`min-h-[44px] border px-2 py-1.5 flex items-center gap-1.5 text-left transition-colors min-w-0 ${
+                      self.itemChargesLeft > 0
+                        ? "border-pit-signal bg-pit-void hover:bg-pit-signal/15 disabled:opacity-35"
+                        : "border-pit-border bg-pit-void opacity-40 cursor-not-allowed"
+                    }`}
                   >
-                    <PillsIcon className="w-4 h-4 text-pit-signal shrink-0" />
-                    <div>
-                      <div className="font-display text-sm uppercase tracking-wider text-pit-signal leading-none">
-                        TAKE PILLS
+                    <PillsIcon
+                      className={`w-4 h-4 shrink-0 ${
+                        self.itemChargesLeft > 0
+                          ? "text-pit-signal"
+                          : "text-pit-stencil"
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div
+                        className={`font-display text-xs sm:text-sm uppercase tracking-wide leading-none truncate ${
+                          self.itemChargesLeft > 0
+                            ? "text-pit-signal"
+                            : "text-pit-stencil"
+                        }`}
+                      >
+                        {self.itemChargesLeft > 0 ? "TAKE PILLS" : "PILLS"}
                       </div>
-                      <div className="text-[9px] font-mono text-pit-stencil mt-0.5 tabular-nums">
-                        0 PANIC // +{GAME_CONFIG.PILLS_HP_GAIN} HP
+                      <div className="text-[9px] font-mono text-pit-stencil mt-0.5 truncate tabular-nums">
+                        {self.itemChargesLeft > 0
+                          ? `0 PANIC +${GAME_CONFIG.PILLS_HP_GAIN} HP`
+                          : "ITEM DEPLETED"}
                       </div>
                     </div>
                   </button>
                 )}
 
-                {self.itemChargesLeft > 0 &&
-                  self.item === "WINCH_CABLE" &&
-                  room.phase === "LOCKDOWN" && (
-                    <>
+                {self.item === "TAINTED_CAN" && (
+                  <button
+                    type="button"
+                    disabled
+                    className="min-h-[44px] border border-pit-border bg-pit-void opacity-40 px-2 py-1.5 flex items-center gap-1.5 text-left cursor-not-allowed min-w-0"
+                  >
+                    <TaintedCanIcon className="w-4 h-4 text-pit-stencil shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-display text-xs sm:text-sm uppercase tracking-wide text-pit-stencil leading-none truncate">
+                        TAINTED CAN
+                      </div>
+                      <div className="text-[9px] font-mono text-pit-stencil mt-0.5 truncate">
+                        {self.itemChargesLeft > 0
+                          ? "SLAB STOP ONLY"
+                          : "ITEM DEPLETED"}
+                      </div>
+                    </div>
+                  </button>
+                )}
+
+                {self.item === "ZIP_TIES" && (
+                  <button
+                    type="button"
+                    disabled
+                    className="min-h-[44px] border border-pit-border bg-pit-void opacity-40 px-2 py-1.5 flex items-center gap-1.5 text-left cursor-not-allowed min-w-0"
+                  >
+                    <ZipTiesIcon className="w-4 h-4 text-pit-stencil shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-display text-xs sm:text-sm uppercase tracking-wide text-pit-stencil leading-none truncate">
+                        ZIP-TIES
+                      </div>
+                      <div className="text-[9px] font-mono text-pit-stencil mt-0.5 truncate">
+                        {self.itemChargesLeft > 0
+                          ? "SLAB STOP ONLY"
+                          : "ITEM DEPLETED"}
+                      </div>
+                    </div>
+                  </button>
+                )}
+
+                {self.item === "WINCH_CABLE" &&
+                  (self.itemChargesLeft > 0 && room.phase === "LOCKDOWN" ? (
+                    <div className="grid grid-cols-2 gap-1 min-w-0">
                       <button
                         type="button"
                         disabled={
@@ -842,19 +990,20 @@ export function CellCenterStage({
                           busy
                         }
                         onClick={() => handleUseItem("WINCH_DROP")}
-                        className="min-h-[44px] border border-pit-signal bg-pit-void hover:bg-pit-signal/15 disabled:opacity-35 px-3 py-1.5 flex items-center gap-2 text-left transition-colors"
+                        title={`Send 1 pocket ration to ${
+                          self.floor < room.totalFloors
+                            ? formatFloorCode(self.floor + 1)
+                            : "N/A"
+                        }`}
+                        className="min-h-[44px] border border-pit-signal bg-pit-void hover:bg-pit-signal/15 disabled:opacity-35 px-1.5 py-1 text-left transition-colors min-w-0"
                       >
-                        <WinchCableIcon className="w-4 h-4 text-pit-signal shrink-0" />
-                        <div>
-                          <div className="font-display text-sm uppercase tracking-wider text-pit-bone leading-none">
-                            WINCH: DROP RATION
-                          </div>
-                          <div className="text-[9px] font-mono text-pit-stencil mt-0.5">
-                            SEND 1 POCKET TO{" "}
-                            {self.floor < room.totalFloors
-                              ? formatFloorCode(self.floor + 1)
-                              : "N/A"}
-                          </div>
+                        <div className="font-display text-xs uppercase text-pit-bone leading-none truncate">
+                          DROP
+                        </div>
+                        <div className="text-[8px] font-mono text-pit-stencil mt-0.5 truncate tabular-nums">
+                          {self.floor < room.totalFloors
+                            ? formatFloorCode(self.floor + 1)
+                            : "N/A"}
                         </div>
                       </button>
 
@@ -862,23 +1011,42 @@ export function CellCenterStage({
                         type="button"
                         disabled={self.floor <= 1 || busy}
                         onClick={() => handleUseItem("WINCH_RAID")}
-                        className="min-h-[44px] border border-pit-amber bg-pit-void hover:bg-pit-amber/15 disabled:opacity-35 px-3 py-1.5 flex items-center gap-2 text-left transition-colors"
+                        title={`Force floor swap with ${
+                          self.floor > 1
+                            ? formatFloorCode(self.floor - 1)
+                            : "N/A"
+                        }`}
+                        className="min-h-[44px] border border-pit-amber bg-pit-void hover:bg-pit-amber/15 disabled:opacity-35 px-1.5 py-1 text-left transition-colors min-w-0"
                       >
-                        <WinchCableIcon className="w-4 h-4 text-pit-amber shrink-0" />
-                        <div>
-                          <div className="font-display text-sm uppercase tracking-wider text-pit-amber leading-none">
-                            WINCH: RAID SWAP
-                          </div>
-                          <div className="text-[9px] font-mono text-pit-stencil mt-0.5">
-                            FORCE FLOOR SWAP WITH{" "}
-                            {self.floor > 1
-                              ? formatFloorCode(self.floor - 1)
-                              : "LVL 01 N/A"}
-                          </div>
+                        <div className="font-display text-xs uppercase text-pit-amber leading-none truncate">
+                          RAID
+                        </div>
+                        <div className="text-[8px] font-mono text-pit-stencil mt-0.5 truncate tabular-nums">
+                          {self.floor > 1
+                            ? `↔${String(self.floor - 1).padStart(2, "0")}`
+                            : "N/A"}
                         </div>
                       </button>
-                    </>
-                  )}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="min-h-[44px] border border-pit-border bg-pit-void opacity-40 px-2 py-1.5 flex items-center gap-1.5 text-left cursor-not-allowed min-w-0"
+                    >
+                      <WinchCableIcon className="w-4 h-4 text-pit-stencil shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-display text-xs sm:text-sm uppercase tracking-wide text-pit-stencil leading-none truncate">
+                          WINCH CABLE
+                        </div>
+                        <div className="text-[9px] font-mono text-pit-stencil mt-0.5 truncate">
+                          {self.itemChargesLeft > 0
+                            ? "LOCKDOWN ONLY"
+                            : "ITEM DEPLETED"}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
               </div>
             </div>
           )}

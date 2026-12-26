@@ -78,23 +78,68 @@ body {
   filter: saturate(0.45) contrast(1.08);
 }
 
+/* Low-Hunger amber warning edge pulse (< 35 HUNGER) */
+@keyframes hungerAmberPulse {
+  0%,
+  100% {
+    box-shadow: inset 0 0 46px rgba(212, 167, 44, 0.2);
+  }
+  50% {
+    box-shadow: inset 0 0 78px rgba(212, 167, 44, 0.38);
+  }
+}
+
+.pit-hunger-warn {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 53;
+  animation: hungerAmberPulse 2.4s ease-in-out infinite;
+}
+
+/* Elevated-Panic subtle CRT scanlines (35 - 64 PANIC) */
+@keyframes crtFlickerMild {
+  0%,
+  100% {
+    opacity: 0.06;
+  }
+  50% {
+    opacity: 0.11;
+  }
+}
+
+.pit-panic-crt-mild {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 54;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(228, 224, 211, 0.05) 0px,
+    rgba(228, 224, 211, 0.05) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  animation: crtFlickerMild 0.75s steps(2) infinite;
+}
+
 /* High-Panic CRT static scanline cue (>= 65 PANIC) */
 @keyframes crtFlicker {
   0%,
   100% {
-    opacity: 0.14;
+    opacity: 0.16;
     transform: translateY(0);
   }
   25% {
-    opacity: 0.22;
+    opacity: 0.25;
     transform: translateY(1px);
   }
   50% {
-    opacity: 0.1;
+    opacity: 0.12;
     transform: translateY(-1px);
   }
   75% {
-    opacity: 0.24;
+    opacity: 0.28;
     transform: translateY(0);
   }
 }
@@ -106,8 +151,8 @@ body {
   z-index: 54;
   background: repeating-linear-gradient(
     0deg,
-    rgba(228, 224, 211, 0.08) 0px,
-    rgba(228, 224, 211, 0.08) 1px,
+    rgba(228, 224, 211, 0.1) 0px,
+    rgba(228, 224, 211, 0.1) 1px,
     transparent 1px,
     transparent 3px
   );

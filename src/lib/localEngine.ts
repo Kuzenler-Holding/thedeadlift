@@ -130,6 +130,22 @@ interface LocalRoomData {
 }
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+const HUMAN_FLOOR_BOT_GRACE_MS = 1800;
+
+function getDropBotTickDelays(hasLiveHumanOnFloor: boolean): [number, number] {
+  if (!hasLiveHumanOnFloor) {
+    return [1500, 4600];
+  }
+  const firstDelay = Math.min(
+    1500 + HUMAN_FLOOR_BOT_GRACE_MS,
+    Math.max(HUMAN_FLOOR_BOT_GRACE_MS, GAME_CONFIG.DROP_FLOOR_MS - 2500)
+  );
+  const secondDelay = Math.min(
+    5800,
+    Math.max(firstDelay + 1200, GAME_CONFIG.DROP_FLOOR_MS - 1400)
+  );
+  return [firstDelay, secondDelay];
+}
 
 const HALLUCINATION_ALARMS = [
   "WEIGHT-SENSOR OVERRIDE // OXYGEN VENT SEALED ON YOUR LEVEL.",
@@ -362,7 +378,12 @@ function projectClientRoomState(
   const clientPlayers = sortedPlayers.map(toClientPlayer);
   const selfView = clientPlayers.find((p) => p.isSelf)!;
 
-  const activePeeks = room.cctvPeeks.filter((peek) => peek.expiresAt > now);
+  const activePeeks = room.cctvPeeks.filter(
+    (peek) =>
+      room.phase === "DROP" &&
+      peek.targetFloor === room.slabFloor &&
+      peek.expiresAt > now
+  );
   const watchedFloors = new Set(activePeeks.map((peek) => peek.targetFloor));
 
   const floors: ClientFloorView[] = [];
@@ -437,6 +458,8 @@ function projectClientRoomState(
       }
       continue;
     }
+
+    if (m.day !== room.day) continue;
 
     const myFloor = selfDoc.floor;
     if (m.senderFloor === myFloor && m.floor === myFloor) {
@@ -619,7 +642,7 @@ export function useLocalGameSession(): UseGameSessionResult {
   }, [clearScheduledTimers]);
 
   const runBotTick = useCallback(
-    (expectedToken: number) => {
+    (expectedToken: number, isFollowUp = false) => {
       const room = roomRef.current;
       if (!room || room.phaseToken !== expectedToken) return;
       if (room.phase !== "DROP" && room.phase !== "LOCKDOWN") return;
@@ -679,14 +702,27 @@ export function useLocalGameSession(): UseGameSessionResult {
           });
         }
 
-        const floorBots = room.players.filter(
-          (p) =>
-            p.isBot &&
-            p.alive &&
-            p.floor === room.slabFloor &&
-            now >= p.restrainedUntil &&
-            now >= p.intimidatedUntil
+        const hasLiveHumanOnSlabFloor = room.players.some(
+          (p) => !p.isBot && p.alive && p.floor === room.slabFloor
         );
+        const floorElapsedMs =
+          now - (room.phaseEndsAt - GAME_CONFIG.DROP_FLOOR_MS);
+        const allowBotSlabActions =
+          !hasLiveHumanOnSlabFloor ||
+          floorElapsedMs >= HUMAN_FLOOR_BOT_GRACE_MS;
+
+        const floorBots = allowBotSlabActions
+          ? room.players.filter(
+              (p) =>
+                p.isBot &&
+                p.alive &&
+                p.floor === room.slabFloor &&
+                now >= p.restrainedUntil &&
+                now >= p.intimidatedUntil &&
+                (!isFollowUp ||
+                  (p.intimidatedUntil > 0 && p.lastAction === "INTIMIDATED"))
+            )
+          : [];
 
         for (const bot of floorBots) {
           if (ended || !bot.alive) break;
@@ -771,7 +807,9 @@ export function useLocalGameSession(): UseGameSessionResult {
           }
 
           // Ration decision
-          if (room.rationsRemaining > 0 && bot.hunger <= 75) {
+          const wantsRation =
+            bot.hunger < 75 || (bot.hunger < 90 && Math.random() < 0.35);
+          if (room.rationsRemaining > 0 && wantsRation) {
             room.rationsRemaining -= 1;
             if (room.poisonedNextRation) {
               room.poisonedNextRation = false;
@@ -784,10 +822,10 @@ export function useLocalGameSession(): UseGameSessionResult {
             );
             bot.lastAction = "ATE RATION";
           } else if (
-            room.rationsRemaining > 0 &&
-            bot.pocketRations < 1 &&
+            room.rationsRemaining > 1 &&
+            bot.pocketRations === 0 &&
             bot.hp > 25 &&
-            Math.random() < 0.24
+            Math.random() < 0.16
           ) {
             room.rationsRemaining -= 1;
             if (room.poisonedNextRation) {
@@ -850,13 +888,13 @@ export function useLocalGameSession(): UseGameSessionResult {
           }
 
           // Contraband Tray (non-Smugglers only)
+          const contrabandBreachChance =
+            bot.hp < 70 || bot.hunger < 40 ? 0.4 : 0.2;
           if (
             room.contrabandIntact &&
             bot.alive &&
             bot.role !== "SMUGGLER" &&
-            (bot.hp < 70 ||
-              (room.day >= 3 && Math.random() < 0.38) ||
-              (bot.floor >= 2 && Math.random() < 0.22))
+            Math.random() < contrabandBreachChance
           ) {
             room.contrabandIntact = false;
             room.contrabandBreachedFloor = bot.floor;
@@ -1059,7 +1097,6 @@ export function useLocalGameSession(): UseGameSessionResult {
           p.cctvUsedThisDrop = false;
           p.restrainedUntil = 0;
           p.intimidatedUntil = 0;
-          if (p.item === "CROWBAR") p.itemChargesLeft = 1;
         }
 
         room.phase = "DROP";
@@ -1083,8 +1120,11 @@ export function useLocalGameSession(): UseGameSessionResult {
           createdAt: now,
         });
 
-        scheduleTimeout(() => runBotTick(nextToken), 1500);
-        scheduleTimeout(() => runBotTick(nextToken), 4600);
+        const hasHumanOnFloor1 = alive.some((p) => !p.isBot && p.floor === 1);
+        const [firstTickMs, secondTickMs] =
+          getDropBotTickDelays(hasHumanOnFloor1);
+        scheduleTimeout(() => runBotTick(nextToken, false), firstTickMs);
+        scheduleTimeout(() => runBotTick(nextToken, true), secondTickMs);
         scheduleTimeout(
           () => advancePhaseRef.current(nextToken),
           GAME_CONFIG.DROP_FLOOR_MS
@@ -1094,13 +1134,22 @@ export function useLocalGameSession(): UseGameSessionResult {
       }
 
       if (room.phase === "DROP") {
+        // Expire stale CCTV peeks whenever The Slab leaves the current floor or transitions to LOCKDOWN
+        room.cctvPeeks = [];
+
         if (room.slabFloor < room.totalFloors) {
+          const nextFloor = room.slabFloor + 1;
           room.phaseToken = nextToken;
-          room.slabFloor += 1;
+          room.slabFloor = nextFloor;
           room.phaseEndsAt = now + GAME_CONFIG.DROP_FLOOR_MS;
 
-          scheduleTimeout(() => runBotTick(nextToken), 1500);
-          scheduleTimeout(() => runBotTick(nextToken), 4600);
+          const hasHumanOnNextFloor = room.players.some(
+            (p) => !p.isBot && p.alive && p.floor === nextFloor
+          );
+          const [firstTickMs, secondTickMs] =
+            getDropBotTickDelays(hasHumanOnNextFloor);
+          scheduleTimeout(() => runBotTick(nextToken, false), firstTickMs);
+          scheduleTimeout(() => runBotTick(nextToken, true), secondTickMs);
           scheduleTimeout(
             () => advancePhaseRef.current(nextToken),
             GAME_CONFIG.DROP_FLOOR_MS
@@ -1325,6 +1374,11 @@ export function useLocalGameSession(): UseGameSessionResult {
 
         room.day += 1;
         room.totalFloors = assignFloorsInPlace(room);
+        for (const p of alive) {
+          if (p.item === "CROWBAR" && p.itemChargesLeft < 1) {
+            p.itemChargesLeft = 1;
+          }
+        }
         const rations = calcRationsForDay(alive.length);
         room.phase = "CHAPTER_CARD";
         room.phaseToken = nextToken;

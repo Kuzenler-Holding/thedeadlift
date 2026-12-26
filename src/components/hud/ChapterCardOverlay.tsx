@@ -283,7 +283,7 @@ export function ChapterCardOverlay({
             return (
               <div
                 key={player.id}
-                className={`border px-3 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs ${
+                className={`border px-3 py-2 flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-3 font-mono text-xs ${
                   isSmuggler
                     ? "border-pit-amber bg-pit-void"
                     : player.alive
@@ -291,7 +291,7 @@ export function ChapterCardOverlay({
                       : "border-pit-border/60 bg-pit-void/60 opacity-75"
                 }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 shrink-0">
                   {player.alive ? (
                     <span className="w-2 h-2 bg-pit-signal shrink-0" />
                   ) : (
@@ -301,41 +301,41 @@ export function ChapterCardOverlay({
                     {player.nickname}
                   </span>
                   {player.isSelf && (
-                    <span className="bg-pit-signal text-pit-void text-[9px] px-1 font-bold">
+                    <span className="bg-pit-signal text-pit-void text-[9px] px-1 font-bold shrink-0">
                       YOU
                     </span>
                   )}
                   {isSmuggler && (
-                    <span className="border border-pit-amber text-pit-amber text-[9px] px-1 font-bold uppercase">
+                    <span className="border border-pit-amber text-pit-amber text-[9px] px-1 font-bold uppercase shrink-0">
                       SMUGGLER
                     </span>
                   )}
                   {player.isBot && (
-                    <span className="border border-pit-border text-pit-stencil text-[9px] px-1 uppercase">
+                    <span className="border border-pit-border text-pit-stencil text-[9px] px-1 uppercase shrink-0">
                       BOT
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-3 text-[11px] tabular-nums">
-                  <span className="flex items-center gap-1 text-pit-stencil">
+                <div className="flex flex-wrap sm:flex-nowrap items-baseline sm:items-start sm:justify-end gap-x-3 gap-y-1 text-[11px] tabular-nums min-w-0">
+                  <span className="flex items-center gap-1 text-pit-stencil shrink-0">
                     <ItemIcon
                       item={player.item}
-                      className="w-3.5 h-3.5 text-pit-bone"
+                      className="w-3.5 h-3.5 text-pit-bone shrink-0"
                     />
                     <span className="hidden sm:inline">
                       {player.item.replace("_", " ")}
                     </span>
                   </span>
-                  <span className="text-pit-stencil">
+                  <span className="text-pit-stencil shrink-0">
                     {player.floor > 0 ? formatFloorCode(player.floor) : "--"}
                   </span>
                   {player.alive ? (
-                    <span className="text-pit-signal font-semibold">
+                    <span className="text-pit-signal font-semibold shrink-0">
                       SURVIVED ({player.hp} HP)
                     </span>
                   ) : (
-                    <span className="text-pit-blood truncate max-w-[180px]">
+                    <span className="text-pit-blood whitespace-normal break-words sm:text-right leading-snug">
                       {player.deathReason ?? "DECEASED"}
                     </span>
                   )}

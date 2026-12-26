@@ -131,10 +131,13 @@ async function postBotIntercom(
   });
 }
 
+const HUMAN_FLOOR_BOT_GRACE_MS = 1800;
+
 export const runBotTick = internalMutation({
   args: {
     roomId: v.id("rooms"),
     expectedToken: v.number(),
+    isFollowUp: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
@@ -146,6 +149,7 @@ export const runBotTick = internalMutation({
     }
 
     const now = Date.now();
+    const isFollowUp = args.isFollowUp ?? false;
     const players = await ctx.db
       .query("players")
       .withIndex("by_room", (q) => q.eq("roomId", room._id))
@@ -182,14 +186,26 @@ export const runBotTick = internalMutation({
         });
       }
 
-      const floorBots = players.filter(
-        (p) =>
-          p.isBot &&
-          p.alive &&
-          p.floor === room.slabFloor &&
-          now >= p.restrainedUntil &&
-          now >= p.intimidatedUntil
+      const hasLiveHumanOnSlabFloor = players.some(
+        (p) => !p.isBot && p.alive && p.floor === room.slabFloor
       );
+      const floorElapsedMs =
+        now - (room.phaseEndsAt - GAME_CONFIG.DROP_FLOOR_MS);
+      const allowBotSlabActions =
+        !hasLiveHumanOnSlabFloor || floorElapsedMs >= HUMAN_FLOOR_BOT_GRACE_MS;
+
+      const floorBots = allowBotSlabActions
+        ? players.filter(
+            (p) =>
+              p.isBot &&
+              p.alive &&
+              p.floor === room.slabFloor &&
+              now >= p.restrainedUntil &&
+              now >= p.intimidatedUntil &&
+              (!isFollowUp ||
+                (p.intimidatedUntil > 0 && p.lastAction === "INTIMIDATED"))
+          )
+        : [];
 
       for (const bot of floorBots) {
         if (matchEnded || !bot.alive) break;
@@ -311,7 +327,9 @@ export const runBotTick = internalMutation({
         }
 
         // 2. Ration consumption / hoarding decision
-        if (rationsRemaining > 0 && bot.hunger <= 75) {
+        const wantsRation =
+          bot.hunger < 75 || (bot.hunger < 90 && Math.random() < 0.35);
+        if (rationsRemaining > 0 && wantsRation) {
           const poisoned = poisonedNextRation;
           rationsRemaining -= 1;
           if (poisoned) {
@@ -337,10 +355,10 @@ export const runBotTick = internalMutation({
             lastAction: bot.lastAction,
           });
         } else if (
-          rationsRemaining > 0 &&
-          bot.pocketRations < 1 &&
+          rationsRemaining > 1 &&
+          bot.pocketRations === 0 &&
           bot.hp > 25 &&
-          Math.random() < 0.24
+          Math.random() < 0.16
         ) {
           // Hoard extra -> Weight-Sensor Alarm!
           const poisoned = poisonedNextRation;
@@ -418,13 +436,13 @@ export const runBotTick = internalMutation({
         }
 
         // 3. Contraband Tray decision (non-Smugglers only!)
+        const contrabandBreachChance =
+          bot.hp < 70 || bot.hunger < 40 ? 0.4 : 0.2;
         if (
           contrabandIntact &&
           bot.alive &&
           bot.role !== "SMUGGLER" &&
-          (bot.hp < 70 ||
-            (room.day >= 3 && Math.random() < 0.38) ||
-            (bot.floor >= 2 && Math.random() < 0.22))
+          Math.random() < contrabandBreachChance
         ) {
           contrabandIntact = false;
           const healedHp =

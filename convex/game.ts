@@ -61,9 +61,26 @@ const advancePhaseRef = makeFunctionReference<
 
 const runBotTickRef = makeFunctionReference<
   "mutation",
-  { roomId: RoomId; expectedToken: number },
+  { roomId: RoomId; expectedToken: number; isFollowUp?: boolean },
   null
 >("bots:runBotTick");
+
+const HUMAN_FLOOR_BOT_GRACE_MS = 1800;
+
+function getDropBotTickDelays(hasLiveHumanOnFloor: boolean): [number, number] {
+  if (!hasLiveHumanOnFloor) {
+    return [1500, 4600];
+  }
+  const firstDelay = Math.min(
+    1500 + HUMAN_FLOOR_BOT_GRACE_MS,
+    Math.max(HUMAN_FLOOR_BOT_GRACE_MS, GAME_CONFIG.DROP_FLOOR_MS - 2500)
+  );
+  const secondDelay = Math.min(
+    5800,
+    Math.max(firstDelay + 1200, GAME_CONFIG.DROP_FLOOR_MS - 1400)
+  );
+  return [firstDelay, secondDelay];
+}
 
 const itemValidator = v.union(
   v.literal("CROWBAR"),
@@ -716,7 +733,6 @@ export const advancePhase = internalMutation({
           cctvUsedThisDrop: false,
           restrainedUntil: 0,
           intimidatedUntil: 0,
-          itemChargesLeft: p.item === "CROWBAR" ? 1 : p.itemChargesLeft,
         });
       }
 
@@ -745,13 +761,18 @@ export const advancePhase = internalMutation({
         createdAt: now,
       });
 
-      await ctx.scheduler.runAfter(1500, runBotTickRef, {
+      const hasHumanOnFloor1 = alive.some((p) => !p.isBot && p.floor === 1);
+      const [firstTickMs, secondTickMs] =
+        getDropBotTickDelays(hasHumanOnFloor1);
+      await ctx.scheduler.runAfter(firstTickMs, runBotTickRef, {
         roomId: room._id,
         expectedToken: nextToken,
+        isFollowUp: false,
       });
-      await ctx.scheduler.runAfter(4600, runBotTickRef, {
+      await ctx.scheduler.runAfter(secondTickMs, runBotTickRef, {
         roomId: room._id,
         expectedToken: nextToken,
+        isFollowUp: true,
       });
       await ctx.scheduler.runAfter(GAME_CONFIG.DROP_FLOOR_MS, advancePhaseRef, {
         roomId: room._id,
@@ -761,6 +782,15 @@ export const advancePhase = internalMutation({
     }
 
     if (room.phase === "DROP") {
+      // Expire stale CCTV peeks whenever The Slab leaves the current floor or transitions to LOCKDOWN
+      const stalePeeks = await ctx.db
+        .query("cctvPeeks")
+        .withIndex("by_room", (q) => q.eq("roomId", room._id))
+        .collect();
+      for (const peek of stalePeeks) {
+        await ctx.db.delete(peek._id);
+      }
+
       if (room.slabFloor < room.totalFloors) {
         const nextFloor = room.slabFloor + 1;
         await ctx.db.patch(room._id, {
@@ -769,13 +799,20 @@ export const advancePhase = internalMutation({
           phaseEndsAt: now + GAME_CONFIG.DROP_FLOOR_MS,
         });
 
-        await ctx.scheduler.runAfter(1500, runBotTickRef, {
+        const hasHumanOnNextFloor = players.some(
+          (p) => !p.isBot && p.alive && p.floor === nextFloor
+        );
+        const [firstTickMs, secondTickMs] =
+          getDropBotTickDelays(hasHumanOnNextFloor);
+        await ctx.scheduler.runAfter(firstTickMs, runBotTickRef, {
           roomId: room._id,
           expectedToken: nextToken,
+          isFollowUp: false,
         });
-        await ctx.scheduler.runAfter(4600, runBotTickRef, {
+        await ctx.scheduler.runAfter(secondTickMs, runBotTickRef, {
           roomId: room._id,
           expectedToken: nextToken,
+          isFollowUp: true,
         });
         await ctx.scheduler.runAfter(
           GAME_CONFIG.DROP_FLOOR_MS,
@@ -1056,6 +1093,11 @@ export const advancePhase = internalMutation({
 
       const nextDay = room.day + 1;
       const nextTotalFloors = await assignFloorsForAlive(ctx, players);
+      for (const p of alive) {
+        if (p.item === "CROWBAR" && p.itemChargesLeft < 1) {
+          await ctx.db.patch(p._id, { itemChargesLeft: 1 });
+        }
+      }
       const nextRations = calcRationsForDay(alive.length);
 
       await ctx.db.patch(room._id, {
@@ -1851,7 +1893,12 @@ export const getRoomState = query({
       .query("cctvPeeks")
       .withIndex("by_room", (q) => q.eq("roomId", room._id))
       .collect()) as CctvPeekDoc[];
-    const activePeeks = cctvPeeks.filter((peek) => peek.expiresAt > now);
+    const activePeeks = cctvPeeks.filter(
+      (peek) =>
+        room.phase === "DROP" &&
+        peek.targetFloor === room.slabFloor &&
+        peek.expiresAt > now
+    );
     const watchedFloors = new Set(activePeeks.map((peek) => peek.targetFloor));
 
     const floors = [];
@@ -1965,6 +2012,8 @@ export const getRoomState = query({
         }
         continue;
       }
+
+      if (m.day !== room.day) continue;
 
       const myFloor = selfDoc.floor;
       if (m.senderFloor === myFloor && m.floor === myFloor) {
