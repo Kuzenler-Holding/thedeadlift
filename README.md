@@ -9,6 +9,8 @@ Real-time multiplayer vertical concrete prison social deduction game — built o
 
 ## Run Locally
 
+Copy [`.env.example`](./.env.example) to `.env.local` if you want to configure optional or planned Phase 4–5 variables (`cp .env.example .env.local`).
+
 ### 1. Instant Solo / Bot Playtest (Zero Backend Setup)
 Play immediately against 7 autonomous inmate bots (4 floors × 2 inmates/floor) without configuring Convex:
 
@@ -44,8 +46,10 @@ npm run dev
 
 2. **Deploy Next.js frontend to Vercel:**
    - Import `Kuzenler-Holding/cakma_platform` into Vercel (zero-config Next.js App Router).
-   - Add environment variable:
+   - Add environment variables (see [`.env.example`](./.env.example)):
      - `NEXT_PUBLIC_CONVEX_URL` = your production Convex URL *(optional for solo bot preview; required for live multiplayer rooms)*.
+     - `CONVEX_DEPLOY_KEY` = Convex deploy key *(optional, for automated `npx convex deploy --cmd 'npm run build'` builds in Vercel/CI)*.
+     - `NEXT_PUBLIC_APP_URL` = canonical site origin for your custom domain / OpenGraph metadata & invite links.
    - Deploy. Every push to `main` redeploys automatically.
 
 ---
@@ -57,3 +61,4 @@ npm run dev
 - [`specs/ROADMAP.md`](./specs/ROADMAP.md) — Phased milestones and parallel track ownership.
 - [`src/config/game.ts`](./src/config/game.ts) — Single source of truth for `GAME_TITLE` and balance constants.
 - [`convex/schema.ts`](./convex/schema.ts) — Authoritative Convex schema contract.
+- [`.env.example`](./.env.example) — Sample environment variables for local dev, Phase 4 QA flags, and Phase 5 Vercel/Convex deploy.
