@@ -64,6 +64,27 @@ Phased delivery plan from Decision Gate to free serverless production deployment
 
 ---
 
+## Phase 3.5 — Core Loop, Roles & Platform-Authenticity Design Lock *(Pending Sign-Off)*
+
+> Synthesizes V2 pacing, vertical-pit signature mechanics, carryover receipts, `8–10` friend role balance, multi-winner resolution, and open-but-costly PvP before mutating shared backend/gameplay contracts (`src/config/game.ts`, `convex/schema.ts`).
+
+- [x] Author [`specs/PLATFORM_RESEARCH.md`](./PLATFORM_RESEARCH.md) — copyright-safe mechanic translation table & 8–10 friend benchmark takeaways.
+- [x] Author [`specs/DESIGN_LOOP_AND_RESHUFFLE.md`](./DESIGN_LOOP_AND_RESHUFFLE.md) — 5-beat 1-day loop (`PRE_DROP`, `4s` fast-pass, `22s` `LOCKDOWN` + Ready-Skip), Option B carryover receipts, 1-day reshuffle guardrails, `CHOSEN PLATE`, `Thermal Containment Override`, and `RIDE THE SLAB`.
+- [x] Author [`specs/DESIGN_ROLES_WINCON_PVP.md`](./DESIGN_ROLES_WINCON_PVP.md) — Models A/B/C (`HYBRID` recommended), `EXEMPLARY PIT` feat, Day 2+ Smuggler guards, dead `SURVIVOR POOL`, Option C PvP (`SHOVE`/`BRAWL`/`CROWBAR`), `2`/floor grid & `OPEN_DISCORD` dual-layer comms.
+- [x] Author [`specs/GAME_DESIGN_V2.md`](./GAME_DESIGN_V2.md) — rebalanced vitals/items, Daily Pit Protocols, Personal Contracts, `S`–`F` scoring & 13 dossier medals.
+- [x] Publish executive checkbox sheet [`specs/DECISION_MENU_V2.md`](./DECISION_MENU_V2.md) (Q1–Q6).
+- [ ] Teammates tick & sign off Q1–Q6 in `specs/DECISION_MENU_V2.md`.
+- [ ] Sync locked choices into `specs/DECISIONS_LOG.md` (`DEC-010+`), then update `src/config/game.ts` and `convex/schema.ts` as standalone schema-lock commits.
+
+**Exit Criteria:** All Q1–Q6 checkboxes signed off in `specs/DECISION_MENU_V2.md`, `DEC-010+` logged in `specs/DECISIONS_LOG.md`, and `DEC-001` audit passes (zero banned lore/IP, zero cyan/neon).
+
+> [!IMPORTANT]
+> **Parallel UI Track Safe Contract**
+> - **SAFE TO BUILD NOW:** 3-column `100dvh` layout, wet-concrete *L4D2*-styled HUD & typography, cell cutaway (`2`/floor), Slab visual fill states (`FULL -> PARTIAL -> EMPTY`), vitals/status bar slots, intercom frame, chapter cards, post-match dossier frame.
+> - **AWAITING DECISION LOCK (Hold Until Phase 3.5 Sign-Off):** Role badges (`GLUTTON` / `KEEPER`), `THERMAL SCORCH` / `CRYO-FREEZE` VFX, `CHOSEN PLATE` dish icons, `BLOOD-STAINED` / Floor Blood Decal / `PRIOR ALLY|THREAT` tags, `SHOVE` / `BRAWL` buttons, `RIDE THE SLAB` intrusion slot.
+
+---
+
 ## Phase 4 — Playtesting, Hardening & Balance *(Track D)*
 - [ ] Multi-tab / same-LAN human + bot playtest across 4, 5, 8, and 12 inmate configurations (verify even & odd Solo Cell rounds).
 - [ ] Convex scheduler idempotency & race-condition audit (guard every scheduled tick with `phaseToken` / `expectedVersion`).
