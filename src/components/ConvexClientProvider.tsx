@@ -5,13 +5,23 @@ import { useMemo, type ReactNode } from "react";
 
 const CONVEX_URL = process.env.NEXT_PUBLIC_CONVEX_URL?.trim() || "";
 
+function isValidAbsoluteUrl(value: string): boolean {
+  if (!value) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function isConvexConfigured(): boolean {
-  return CONVEX_URL.length > 0;
+  return isValidAbsoluteUrl(CONVEX_URL);
 }
 
 export function ConvexClientProvider({ children }: { children: ReactNode }) {
   const client = useMemo(() => {
-    if (!CONVEX_URL) return null;
+    if (!isValidAbsoluteUrl(CONVEX_URL)) return null;
     return new ConvexReactClient(CONVEX_URL);
   }, []);
 

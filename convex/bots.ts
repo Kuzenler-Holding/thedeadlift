@@ -8,6 +8,9 @@ import { v } from "convex/values";
 import type schema from "./schema";
 import {
   BOT_REACTION_GRACE_MS,
+  CELL_WORLD,
+  clampToCellWalkable,
+  getTablePerimeterSpot,
   formatFloorCode,
   GAME_CONFIG,
   type QuickPingText,
@@ -121,6 +124,52 @@ async function postBotIntercom(
     text: pick(chosen.lines),
     createdAt: now,
   });
+}
+
+
+function pickBotMeleeSpot(target: PlayerDoc): {
+  x: number;
+  y: number;
+  facing: "LEFT" | "RIGHT";
+} {
+  const tx = target.posX ?? CELL_WORLD.SPAWN_SLOTS[0].x;
+  const ty = target.posY ?? CELL_WORLD.SPAWN_SLOTS[0].y;
+  const side = tx >= 0 ? -34 : 34;
+  const clamped = clampToCellWalkable(tx + side, ty);
+  return { x: clamped.x, y: clamped.y, facing: side < 0 ? "RIGHT" : "LEFT" };
+}
+
+function consumeBotTableDish(
+  room: RoomDoc,
+  bot: PlayerDoc
+): {
+  tableDishes: RoomDoc["tableDishes"];
+  dish: NonNullable<RoomDoc["tableDishes"]>[number] | null;
+} {
+  const dishes = room.tableDishes;
+  if (!dishes || dishes.length === 0) {
+    return { tableDishes: dishes, dish: null };
+  }
+  const available = dishes
+    .map((d, idx) => ({ d, idx }))
+    .filter(({ d }) => !d.eaten);
+  if (available.length === 0) {
+    return { tableDishes: dishes, dish: null };
+  }
+  const chosen = pick(available);
+  const nextDishes = dishes.map((d, idx) =>
+    idx === chosen.idx
+      ? {
+          ...d,
+          eaten: true,
+          eatenBy: bot.nickname,
+          eatenFloor: bot.floor,
+          poisoned: false,
+        }
+      : d
+  );
+  room.tableDishes = nextDishes;
+  return { tableDishes: nextDishes, dish: chosen.d };
 }
 
 export const runBotTick = internalMutation({
@@ -328,15 +377,23 @@ export const runBotTick = internalMutation({
             );
             cellmate.lastAction = "RESTRAINED";
 
+            const melee = pickBotMeleeSpot(cellmate);
             await ctx.db.patch(bot._id, {
               itemChargesLeft: bot.itemChargesLeft,
               lastAction: bot.lastAction,
+              posX: melee.x,
+              posY: melee.y,
+              facing: melee.facing,
+              pose: "STRIKE",
+              poseUntil: now + 900,
             });
             await ctx.db.patch(cellmate._id, {
               restrainedUntil: until,
               panic: cellmate.panic,
               attackedByIdsToday: cellmate.attackedByIdsToday,
               lastAction: cellmate.lastAction,
+              pose: "RESTRAINED",
+              poseUntil: until,
             });
             await logEvent(ctx, {
               roomId: room._id,
@@ -368,10 +425,16 @@ export const runBotTick = internalMutation({
             );
             cellmate.lastAction = "INTIMIDATED";
 
+            const melee = pickBotMeleeSpot(cellmate);
             await ctx.db.patch(bot._id, {
               itemChargesLeft: 0,
               panic: bot.panic,
               lastAction: bot.lastAction,
+              posX: melee.x,
+              posY: melee.y,
+              facing: melee.facing,
+              pose: "STRIKE",
+              poseUntil: now + 900,
             });
             await ctx.db.patch(cellmate._id, {
               intimidatedUntil: cellmate.intimidatedUntil,
@@ -398,13 +461,12 @@ export const runBotTick = internalMutation({
             bot.lastAction = "LACED THE SLAB";
             poisonedNextRation = true;
             poisonedByPlayerId = bot._id;
+            await ctx.db.patch(room._id, { poisonedNextRation: true, poisonedByPlayerId: bot._id });
             await ctx.db.patch(bot._id, {
               itemChargesLeft: bot.itemChargesLeft,
               lastAction: bot.lastAction,
-            });
-            await ctx.db.patch(room._id, {
-              poisonedNextRation: true,
-              poisonedByPlayerId: bot._id,
+              pose: "EAT",
+              poseUntil: now + 800,
             });
           }
         }
@@ -541,10 +603,14 @@ export const runBotTick = internalMutation({
           const consumed = consumeManifestPlate(manifest, bot, preferOwn);
           manifest = consumed.updated;
           const poisoned = poisonedNextRation;
+          const { tableDishes: nextDishes, dish } = consumeBotTableDish(room, bot);
+          const dishPoisoned = false;
           rationsRemaining -= 1;
-          if (poisoned) {
+          if (!dishPoisoned && poisonedNextRation) {
             poisonedNextRation = false;
             poisonedByPlayerId = undefined;
+          }
+          if (poisoned) {
             bot.poisonedPending = true;
           }
 
@@ -578,20 +644,33 @@ export const runBotTick = internalMutation({
           } else {
             bot.lastAction = "ATE RATION";
           }
+          const spot = dish ? getTablePerimeterSpot(dish.normX, dish.normY) : null;
+          if (spot) {
+            bot.posX = spot.x;
+            bot.posY = spot.y;
+            bot.facing = spot.facing;
+          }
 
           await ctx.db.patch(room._id, {
             rationsRemaining,
             manifest,
+            tableDishes: nextDishes,
             poisonedNextRation,
             poisonedByPlayerId,
           });
           await ctx.db.patch(bot._id, {
             hunger: bot.hunger,
+            hp: bot.hp,
             panic: bot.panic,
             poisonedPending: bot.poisonedPending,
             codeBroken: bot.codeBroken,
             gluttonQuota: bot.gluttonQuota,
             lastAction: bot.lastAction,
+            posX: bot.posX,
+            posY: bot.posY,
+            facing: bot.facing,
+            pose: "EAT",
+            poseUntil: now + 1400,
           });
         } else if (
           rationsRemaining > 1 &&
@@ -605,11 +684,21 @@ export const runBotTick = internalMutation({
           const consumed = consumeManifestPlate(manifest, bot, false);
           manifest = consumed.updated;
           const poisoned = poisonedNextRation;
+          const { tableDishes: nextDishes, dish } = consumeBotTableDish(room, bot);
+          const dishPoisoned = false;
           rationsRemaining -= 1;
-          if (poisoned) {
+          if (!dishPoisoned && poisonedNextRation) {
             poisonedNextRation = false;
             poisonedByPlayerId = undefined;
+          }
+          if (poisoned) {
             bot.poisonedPending = true;
+          }
+          const spot = dish ? getTablePerimeterSpot(dish.normX, dish.normY) : null;
+          if (spot) {
+            bot.posX = spot.x;
+            bot.posY = spot.y;
+            bot.facing = spot.facing;
           }
           const st = getStats(bot);
           bot.pendingThermal = true;
@@ -633,6 +722,7 @@ export const runBotTick = internalMutation({
           await ctx.db.patch(room._id, {
             rationsRemaining,
             manifest,
+            tableDishes: nextDishes,
             poisonedNextRation,
             poisonedByPlayerId,
             weightAlarmFloor: bot.floor,
@@ -645,6 +735,11 @@ export const runBotTick = internalMutation({
             poisonedPending: bot.poisonedPending,
             stats: bot.stats,
             lastAction: bot.lastAction,
+            posX: bot.posX,
+            posY: bot.posY,
+            facing: bot.facing,
+            pose: "EAT",
+            poseUntil: now + 1100,
           });
           await logEvent(ctx, {
             roomId: room._id,
@@ -719,6 +814,7 @@ export const runBotTick = internalMutation({
             contrabandBreachedFloor: bot.floor,
             contrabandBreachedBy: bot.nickname,
           });
+          const clocheSpot = getTablePerimeterSpot(0, 0.25);
           await ctx.db.patch(bot._id, {
             hp: bot.hp,
             panic: bot.panic,
@@ -726,6 +822,11 @@ export const runBotTick = internalMutation({
             weightPenalty: true,
             stats: bot.stats,
             lastAction: bot.lastAction,
+            posX: clocheSpot.x,
+            posY: clocheSpot.y,
+            facing: clocheSpot.facing,
+            pose: "EAT",
+            poseUntil: now + 1100,
           });
           for (const mate of players) {
             if (mate._id !== bot._id && mate.alive && mate.floor === bot.floor) {
@@ -1025,6 +1126,7 @@ export const runBotTick = internalMutation({
           bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
 
           await ctx.db.patch(room._id, { bloodyFloors });
+          const melee = pickBotMeleeSpot(cellmate);
           await ctx.db.patch(bot._id, {
             itemChargesLeft: 0,
             panic: attkPanic,
@@ -1032,6 +1134,11 @@ export const runBotTick = internalMutation({
             codeBroken: bot.codeBroken,
             stats: bot.stats,
             lastAction: bot.lastAction,
+            posX: melee.x,
+            posY: melee.y,
+            facing: melee.facing,
+            pose: "STRIKE",
+            poseUntil: now + 900,
           });
           await logEvent(ctx, {
             roomId: room._id,

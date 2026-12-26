@@ -24,43 +24,53 @@
 
 ---
 
-## 3. Locked `100dvh` 3-Column Tactical Cockpit
-Desktop viewport is strictly locked to `h-[100dvh] overflow-hidden` with `1px solid #2C3028` borders (mobile stacks cleanly via tabbed panel switcher without breaking zero-slop styling):
-- **Top Status Strip (`44px`):** `GAME_TITLE`, Room Code, `DAY XX / 05`, Phase & `tabular-nums` Countdown, Inmates Alive (`X/N`), Audio Mute toggle, Mode indicator (`CONVEX LIVE` or `LOCAL BOT SIM`).
-- **Left Column (`24%` / `280px`) — Vertical Pit Cross-Section:** Live elevation cutaway of `LVL 01`..`LVL N` (2 inmates per concrete cell; 1 Solo Cell on odd alive count), real-time descending **Ration Platform (The Slab)** badge, remaining rations counter, dead inmate markers, and pulsing `#C62828` Weight-Sensor alarm flash.
-- **Center Stage (`48%`) — Concrete Cell, The Slab & CCTV:**
-  - Active cell header (`LVL XX` + `SOLO CELL` badge if odd) + blinking red `REC` tally light when another inmate is peeking your floor.
-  - Cellmate status strip (alive/dead, restrained/intimidated status, HP bar) + self vitals (`HP`, `HUNGER`, `PANIC`, Pocket Ration count, Equipped Item silhouette + charges).
-  - **The Slab Active Panel (when Slab is on your level):** 8.0s countdown bar + oversized buttons (`TAKE RATION`, `HOARD EXTRA`, `CRACK CONTRABAND TRAY`, `USE ITEM`).
-  - **Waiting / Lockdown Panel (when Slab is elsewhere):** Live Pit Event Feed, `CCTV PEEK` (3s grainy security readout of active Slab floor, 1/Drop, 3 charges/match), `EAT POCKET RATION` (during Lockdown), and Lockdown item actions (`CROWBAR STRIKE`, `PILLS`, `WINCH CABLE`).
-- **Right Column (`28%` / `320px`) — 3-Channel Vertical Intercom:** Strictly isolated tabs `ABOVE [LVL-1]`, `CELL [LOCAL]`, `BELOW [LVL+1]` (disabled at top/bottom bounds). Zero global chat during live rounds. Dead inmates switch to read-only Spectator Mode + `DEAD [SPECTATOR]` channel.
+## 3. Full-Viewport `100dvh` 2D Concrete Cell World + Minimal L4D2 Diegetic HUD (`DEC-010`)
+> Supersedes the old 3-column text/chip cockpit layout. Every screen is a live, atmospheric 2D visual game—never a SaaS dashboard, protocol manual, or scrolling text log.
+
+- **Title Screen (`!room`):** Full-screen `100dvh` `ConcreteCellCanvas` running an animated concrete cell backdrop with a banquet Slab slowly descending through the center shaft. Left-aligned *L4D2* campaign menu overlay (`Anton` `THE DEAD LIFT`, minimal callsign input, `▸ PLAY SOLO (WITH BOTS)`, `▸ HOST MULTIPLAYER PIT`, `▸ JOIN BY PIT CODE`). Top-right icon-only Mute toggle. Zero protocol manual cards or chip walls.
+- **Pre-Match Holding Cell (`room.phase === "LOBBY"`):** Full-screen walkable `ConcreteCellCanvas` showing joined human and projected bot inmates standing/walking inside the holding cell. Minimal top stencil bar (`PIT CODE`, host toggles for **`DAYS: [ 5 | 7 | 10 ]`** and **`BOTS: [ ON / OFF ]`**, `LEAVE`). Minimal bottom *L4D2* weapon belt (5 square silhouette icons + 1-line summary + `DROP THE SLAB ▸`).
+- **Live Match Viewport (`ConcreteCellCanvas` + Corner Overlays):**
+  - **High-Angle Symmetrical 3/4 Perspective:** Converging cast-concrete gray-green walls (`#252c27`, `#333c36`, `#181d1a`, `#0b0d0c`), panel seams, distressed left-wall floor stencil (`01`..`06`), back-center concrete bunk bed with rumpled mattress, right-wall concrete sink/dual taps/mirror/toilet, warm upper-right grate light, cold overhead shaft light, drifting dust motes, upper-left CCTV camera box with blinking red `● REC` LED when watched.
+  - **Smart Room-Anchored Dead-Zone Camera:** Room render frame is ~1.34× larger than the viewport so corners extend past the default crop. Inside the central dead-zone (`±88px X`, `±68px Y`) the camera stays steadily anchored on the central table. Walking toward corners, back bunk, side walls, or foreground apron smoothly pans (exponentially damped lerp) to reveal non-visible margins while keeping the character clearly visible.
+  - **Physically Moving Banquet Slab & Direct In-Room Food Spread:** Pitch-black rectangular central shaft cutout with inner concrete walls & steel guide cables. The Slab physically descends from above (`-620 → 0`) into the hole with lock shake + dust puff, holds for `12s`, and physically drops down (`0 → +420`) into the abyss (streaking back upward during `LOCKDOWN → PURGE`). Each Day generates `tableDishes` (distinct 2D foods around the table perimeter) plus the sealed silver cloche (`CONTRABAND TRAY`) at `(0, 0)`. Walking next to the table focuses the character on the table; pressing **`E` / Left-Clicking** a dish eats it directly (no zoom modal), **`R` / Right-Clicking** hoards/pockets it (Weight-Sensor Alarm), and **`G` / Clicking** the cloche breaches it. Eaten dishes persist as scraped dirty plates, gnawed bones, and stains.
+  - **Top-Center Minimal Stencil Strip:** `DAY XX / MAX  •  LVL XX` + slim countdown bar + top-right Mute/Exit icons (plus subtle `SMUGGLER` icon if `self.role === "SMUGGLER"`).
+  - **Left Edge — Slim `44px` Diegetic Vertical Shaft Gauge:** Pure visual floor pips `01..0N`, sliding `#B8C94A` Slab block, red alarm pulse, skull pips, and `[C]` CCTV trigger (opens a grainy `220×145` PiP mini-screen top-left showing the watched floor's inmates & remaining dishes).
+  - **Bottom-Left — Classic L4D2 Survivor & Cellmate Bars:** Stencil silhouette portrait, thick HP (`#E4E0D3` / pulsing `#C62828` `< 30`) and Hunger (`#D4A72C`) bars, Panic static tremor, plus compact cellmate bar.
+  - **Bottom-Center — Icon Belt & Hotkeys:** Equipped Item silhouette `[Q]` (secondary `[2]` when dual-mode `CROWBAR` or `WINCH_CABLE`) + Pocket Ration slot `[F]` (`xN`).
+  - **Bottom-Right — Collapsible Radio/Shout Trigger (`[ENTER]`):** Compact mic toggle + `[▲ ABOVE | ● CELL | ▼ BELOW]` selector that expands a 1-line shout input + 3 single-word shout buttons (`SPARE!`, `TRUCE`, `ALARM!`). Messages render diegetically as in-world speech bubbles (above speaker for `CELL`, dropping from shaft top for `▲ ABOVE`, rising from floor hole for `▼ BELOW`).
+  - **Overlays:** `CHAPTER_CARD` = stark L4D2 campaign title card; `PURGE` (Gas Blackout) = top/bottom emergency klaxon banners over the **live 2D cell visibly flooding with sedation gas** (fade to black final `0.8s`); `ENDED` = clean L4D2 finale credits roster.
 
 ---
 
 ## 4. Authoritative State Machine (Convex `ctx.scheduler.runAfter`)
+> **NOTE — Win Condition Ownership:** *Win Condition V2 redesign, Escalating Pit Protocols, and Dossier Scoring (`specs/GAME_DESIGN_V2.md`) are **TBD / Owned by Coworker Agent**. Current `SURVIVORS` (after `room.maxDays ?? GAME_CONFIG.MAX_DAYS`), `LAST_ALIVE`, and `SMUGGLER` rules remain intact until the coworker merges V2.*
+
 Every scheduled transition carries a monotonic `phaseToken: number` guard so overlapping schedules or duplicate mutations can never double-advance a room.
 
 ```mermaid
 stateDiagram-v2
     [*] --> LOBBY
-    LOBBY --> CHAPTER_CARD : startGame() [assign 2/floor, pick Smuggler, init Day 1]
+    LOBBY --> CHAPTER_CARD : startGame() [assign 2/floor, pick Smuggler, generate tableDishes, init Day 1]
     CHAPTER_CARD --> DROP : after 3.5s [spawn Slab at LVL 01]
-    DROP --> DROP : after 8s [slabFloor < totalFloors => advance to slabFloor + 1]
-    DROP --> LOCKDOWN : after 8s [slabFloor == totalFloors => check CONTRABAND TRAY arrival, resolve TAINTED CAN]
+    DROP --> DROP : after 12s [slabFloor < totalFloors => advance to slabFloor + 1]
+    DROP --> LOCKDOWN : after 12s [slabFloor == totalFloors => check CONTRABAND TRAY arrival, resolve TAINTED CAN]
     LOCKDOWN --> PURGE : after 25s [Gas Blackout siren, -35 HUNGER, -35 HP if 0 HUNGER]
-    PURGE --> ENDED : after 5s [alive <= 1 OR day == 5 OR Smuggler win]
-    PURGE --> CHAPTER_CARD : after 5s [recalculate floors = ceil(alive/2), reshuffle inmates, day + 1]
+    PURGE --> ENDED : after 5s [alive <= 1 OR day == maxDays OR Smuggler win]
+    PURGE --> CHAPTER_CARD : after 5s [recalculate floors = ceil(alive/2), reshuffle inmates, new tableDishes, day + 1]
     ENDED --> LOBBY : resetRoom()
 ```
 
 ---
 
-## 5. Mathematical Balance Table (`DEC-004`–`DEC-008`)
+## 5. Mathematical Balance Table (`DEC-004`–`DEC-010`)
+> **NOTE:** *Win Condition thresholds and item/protocol V2 rebalances are **TBD / Owned by Coworker Agent** (`specs/GAME_DESIGN_V2.md`).*
 
 | Parameter | Locked Value | Formula / Notes |
 | --- | --- | --- |
 | Players / Levels | `4..12` (default `8` with bots) | `totalFloors = Math.ceil(aliveCount / 2)`; 2 inmates/level, odd survivor gets random Solo Cell |
-| Rations per Day | `Math.max(1, Math.floor(aliveCount * 0.65))` | 8 alive = `5` rations; 6 alive = `3`; 4 alive = `2` (scarcity guaranteed) |
+| Fixed Days Options | `5`, `7`, or `10` (default `5`) | Host-selectable in Pre-Match Holding Cell (`room.maxDays`) |
+| Slab Floor Stop (`DROP`) | `12.0s` (`DROP_FLOOR_MS = 12000`) | Room to walk to table, inspect daily dishes, eat/hoard, or contest cellmate |
+| Daily Generated Table | `rationsTotal = Math.max(1, Math.floor(aliveCount * 0.65))` | Fresh menu each Day (`ROAST_FOWL`, `RIB_ROAST`, `STEW_POT`, `BREAD_LOAF`, `FRUIT_BOWL`, `CAKE_TIER`, `WINE_DECANT`, `CANNED_HASH`) positioned around central Cloche; eaten dishes become scraped plates/bones |
 | Starting Vitals | `100 HP`, `70 HUNGER`, `0 PANIC` | Low-HP bleed-out at `HP < 30`; Hallucinations at `PANIC >= 65` |
 | `TAKE RATION` | `+40 HUNGER` (silent) | Consumes 1 Slab ration; if top ration is laced (`TAINTED CAN`), victim flags `poisonedPending = true` (`-30 HP` at Lockdown start) |
 | `HOARD EXTRA` | `+1` Pocket Ration | Consumes 1 Slab ration, broadcasts pit-wide Weight-Sensor red alarm (`LVL X`), `-10 HP` oxygen drop to everyone on `LVL X`, `+15 PANIC` pit-wide |

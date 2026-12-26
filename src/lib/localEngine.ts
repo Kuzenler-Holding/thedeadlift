@@ -7,13 +7,20 @@ import {
   calcRationsForDay,
   calcTotalFloors,
   CHOSEN_PLATES,
+  CELL_WORLD,
+  clampToCellWalkable,
+  dishNormToWorld,
   formatDayCode,
   formatFloorCode,
   GAME_CONFIG,
+  generateDailyTableDishes,
+  getTablePerimeterSpot,
   LOADOUT_ITEMS,
   QUICK_PINGS,
   RANK_THRESHOLDS,
   type CommsMode,
+  MAX_DAYS_OPTIONS,
+  type GeneratedTableDish,
   type ItemId,
   type LobbyPreset,
   type PlateId,
@@ -34,6 +41,8 @@ import type {
   GamePhase,
   IntercomChannel,
   ItemUseMode,
+  PlayerFacing,
+  PlayerPose,
   RoleId,
   ThermalChoice,
   WinnerType,
@@ -91,6 +100,11 @@ interface LocalPlayer {
   poisonedLingering: boolean;
   lastAction: string;
   deathReason?: string;
+  posX: number;
+  posY: number;
+  facing: PlayerFacing;
+  pose: PlayerPose;
+  poseUntil: number;
   joinedAt: number;
   chosenPlate: PlateId;
   scar: ScarKind | null;
@@ -162,6 +176,7 @@ interface LocalRoomData {
   slabFloor: number;
   rationsTotal: number;
   rationsRemaining: number;
+  tableDishes: GeneratedTableDish[];
   poisonedNextRation: boolean;
   poisonedByPlayerId: string | null;
   contrabandIntact: boolean;
@@ -180,6 +195,7 @@ interface LocalRoomData {
   winnerType: WinnerType | null;
   winnerTags: string[];
   winnerSummary: string | null;
+  maxDays: number;
   selfId: string;
   players: LocalPlayer[];
   events: LocalEvent[];
@@ -212,7 +228,7 @@ function getDropBotTickDelays(
     return [Math.max(800, first), Math.max(first + 400, second)];
   }
   if (!hasLiveHumanOnFloor) {
-    return [1500, 4600];
+    return [1800, 5600];
   }
   const firstDelay = Math.min(
     1500 + BOT_REACTION_GRACE_MS,
@@ -223,6 +239,40 @@ function getDropBotTickDelays(
     Math.max(firstDelay + 1200, durationMs - 1400)
   );
   return [firstDelay, secondDelay];
+}
+
+function pickLocalTableDish(
+  room: LocalRoomData,
+  player: LocalPlayer,
+  dishId?: string
+): GeneratedTableDish | null {
+  if (room.tableDishes.length === 0) return null;
+  if (dishId) {
+    const exact = room.tableDishes.find((d) => d.id === dishId && !d.eaten);
+    if (exact) return exact;
+  }
+  let best: GeneratedTableDish | null = null;
+  let bestDist = Infinity;
+  for (const d of room.tableDishes) {
+    if (d.eaten) continue;
+    const pos = dishNormToWorld(d.normX, d.normY);
+    const dist = Math.hypot(pos.x - player.posX, pos.y - player.posY);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = d;
+    }
+  }
+  return best;
+}
+
+function pickLocalMeleeSpot(target: LocalPlayer): {
+  x: number;
+  y: number;
+  facing: PlayerFacing;
+} {
+  const side = target.posX >= 0 ? -34 : 34;
+  const clamped = clampToCellWalkable(target.posX + side, target.posY);
+  return { x: clamped.x, y: clamped.y, facing: side < 0 ? "RIGHT" : "LEFT" };
 }
 
 const HALLUCINATION_ALARMS = [
@@ -372,6 +422,11 @@ function createFreshPlayer(
     poisonedLingering: false,
     lastAction: "AWAITING DROP",
     deathReason: undefined,
+    posX: CELL_WORLD.LOBBY_SLOTS[0].x,
+    posY: CELL_WORLD.LOBBY_SLOTS[0].y,
+    facing: CELL_WORLD.LOBBY_SLOTS[0].facing,
+    pose: "IDLE",
+    poseUntil: 0,
     scar: null,
     bloodStained: false,
     codeBroken: false,
@@ -631,6 +686,11 @@ function assignFloorsInPlace(
     a.player.restrainedUntil = 0;
     a.player.intimidatedUntil = 0;
     a.player.shovedUntil = 0;
+    a.player.posX = CELL_WORLD.SPAWN_SLOTS[a.slotIndex].x;
+    a.player.posY = CELL_WORLD.SPAWN_SLOTS[a.slotIndex].y;
+    a.player.facing = CELL_WORLD.SPAWN_SLOTS[a.slotIndex].facing;
+    a.player.pose = "IDLE";
+    a.player.poseUntil = 0;
   }
 
   for (const corpse of dead) {
@@ -849,7 +909,7 @@ function evaluateEndOutcomes(
     summary = `${lone?.nickname ?? "UNKNOWN"} IS THE LAST INMATE BREATHING IN THE CONCRETE PIT.`;
   } else {
     const names = alivePlayers.map((p) => p.nickname).join(", ");
-    summary = `${alivePlayers.length} INMATES SURVIVED ALL ${GAME_CONFIG.MAX_DAYS} DAYS: ${names}.`;
+    summary = `${alivePlayers.length} INMATES SURVIVED ALL ${room.maxDays ?? GAME_CONFIG.MAX_DAYS} DAYS: ${names}.`;
     if (winnerTags.includes("GLUTTON_DOMINANT")) {
       summary += " // GLUTTON DOMINANT";
     } else if (winnerTags.includes("GLUTTON_FED")) {
@@ -1301,6 +1361,12 @@ function projectClientRoomState(
       intimidatedUntil: p.intimidatedUntil,
       role: isSelf || revealAllRoles ? p.role : null,
       deathReason: p.deathReason,
+      posX: p.posX,
+      posY: p.posY,
+      facing: p.facing,
+      pose: !p.alive ? "DEAD" : now < p.restrainedUntil ? "RESTRAINED" : now < p.poseUntil ? p.pose : "IDLE",
+      poseUntil: p.poseUntil,
+      lastAction: p.lastAction,
       chosenPlate: p.chosenPlate,
       scar: p.scar,
       bloodStained: p.bloodStained,
@@ -1585,7 +1651,7 @@ function projectClientRoomState(
     code: room.code,
     phase: room.phase,
     day: room.day,
-    maxDays: GAME_CONFIG.MAX_DAYS,
+    maxDays: room.maxDays,
     phaseEndsAt: room.phaseEndsAt,
     serverNow: now,
     fillWithBots: room.fillWithBots,
@@ -1619,6 +1685,19 @@ function projectClientRoomState(
       poisonedBySelf: Boolean(
         room.poisonedNextRation && room.poisonedByPlayerId === selfDoc.id
       ),
+      tableDishes: room.tableDishes.map((d) => ({
+        id: d.id,
+        kind: d.kind,
+        label: d.label,
+        normX: d.normX,
+        normY: d.normY,
+        hungerGain: d.hungerGain,
+        hpGain: d.hpGain,
+        panicDelta: d.panicDelta,
+        eaten: d.eaten,
+        eatenBy: d.eatenBy,
+        eatenFloor: d.eatenFloor,
+      })),
     },
     events: events.slice(-40),
     messages,
@@ -1948,6 +2027,12 @@ export function useLocalGameSession(): UseGameSessionResult {
               bot.hunger < 65 &&
               Math.random() < 0.55
             ) {
+              const melee = pickLocalMeleeSpot(cellmate);
+              bot.posX = melee.x;
+              bot.posY = melee.y;
+              bot.facing = melee.facing;
+              bot.pose = "STRIKE";
+              bot.poseUntil = now + 900;
               const until = Math.max(
                 room.phaseEndsAt,
                 now + GAME_CONFIG.DROP_FLOOR_MS
@@ -1965,6 +2050,8 @@ export function useLocalGameSession(): UseGameSessionResult {
                 bot.id
               );
               cellmate.lastAction = "RESTRAINED";
+              cellmate.pose = "RESTRAINED";
+              cellmate.poseUntil = cellmate.restrainedUntil;
               pushEvent(room, {
                 day: room.day,
                 type: "VIOLENCE",
@@ -1979,6 +2066,7 @@ export function useLocalGameSession(): UseGameSessionResult {
               bot.hunger < 55 &&
               Math.random() < 0.4
             ) {
+              const melee = pickLocalMeleeSpot(cellmate);
               bot.itemChargesLeft = 0;
               bot.panic = clamp(
                 bot.panic + GAME_CONFIG.CROWBAR_INTIMIDATE_ATTACKER_PANIC,
@@ -1986,6 +2074,11 @@ export function useLocalGameSession(): UseGameSessionResult {
                 GAME_CONFIG.MAX_PANIC
               );
               bot.lastAction = "INTIMIDATED CELLMATE";
+              bot.posX = melee.x;
+              bot.posY = melee.y;
+              bot.facing = melee.facing;
+              bot.pose = "STRIKE";
+              bot.poseUntil = now + 900;
               cellmate.intimidatedUntil =
                 now + GAME_CONFIG.CROWBAR_INTIMIDATE_MS;
               cellmate.panic = clamp(
@@ -2127,6 +2220,7 @@ export function useLocalGameSession(): UseGameSessionResult {
             canEatClean
           ) {
             const consumed = consumeManifestPlate(room, bot, !isGlutton);
+            botEatDish(room, bot, now);
             room.rationsRemaining -= 1;
             if (room.poisonedNextRation) {
               room.poisonedNextRation = false;
@@ -2177,6 +2271,7 @@ export function useLocalGameSession(): UseGameSessionResult {
               (bot.pocketRations === 0 && Math.random() < 0.14))
           ) {
             const consumed = consumeManifestPlate(room, bot, false);
+            botEatDish(room, bot, now);
             room.rationsRemaining -= 1;
             if (room.poisonedNextRation) {
               room.poisonedNextRation = false;
@@ -2272,6 +2367,12 @@ export function useLocalGameSession(): UseGameSessionResult {
                 );
               }
             }
+            const clocheSpot = getTablePerimeterSpot(0, 0.25);
+            bot.posX = clocheSpot.x;
+            bot.posY = clocheSpot.y;
+            bot.facing = clocheSpot.facing;
+            bot.pose = "EAT";
+            bot.poseUntil = now + 1100;
             pushEvent(room, {
               day: room.day,
               type: "BREACH",
@@ -2470,6 +2571,12 @@ export function useLocalGameSession(): UseGameSessionResult {
             Math.random() < (underAttack ? 0.65 : 0.24)
           ) {
             const selfDef = isSelfDefenseAction(bot, cellmate);
+            const melee = pickLocalMeleeSpot(cellmate);
+            bot.posX = melee.x;
+            bot.posY = melee.y;
+            bot.facing = melee.facing;
+            bot.pose = "STRIKE";
+            bot.poseUntil = now + 900;
             const newHp = clamp(
               cellmate.hp - GAME_CONFIG.CROWBAR_DAMAGE,
               0,
@@ -2673,6 +2780,9 @@ export function useLocalGameSession(): UseGameSessionResult {
         room.slabFloor = 1;
         room.rationsTotal = rationsTotal;
         room.rationsRemaining = rationsTotal;
+        if (room.tableDishes.length === 0) {
+          room.tableDishes = generateDailyTableDishes(room.day, rationsTotal);
+        }
         room.poisonedNextRation = false;
         room.poisonedByPlayerId = null;
         room.contrabandIntact = true;
@@ -3052,7 +3162,7 @@ export function useLocalGameSession(): UseGameSessionResult {
         }
 
         // Win Priority #4 (DAY_5_SURVIVAL)
-        if (room.day >= GAME_CONFIG.MAX_DAYS) {
+        if (room.day >= room.maxDays) {
           finalizeMatch(room, "SURVIVORS", now, nextToken);
           clearScheduledTimers();
           syncSnapshot();
@@ -3120,6 +3230,7 @@ export function useLocalGameSession(): UseGameSessionResult {
         room.rationsTotal = rations;
         room.rationsRemaining = rations;
         room.manifest = [];
+        room.tableDishes = generateDailyTableDishes(room.day, rations);
         room.poisonedNextRation = false;
         room.poisonedByPlayerId = null;
         room.contrabandIntact = true;
@@ -3202,6 +3313,7 @@ export function useLocalGameSession(): UseGameSessionResult {
           slabFloor: 0,
           rationsTotal: 0,
           rationsRemaining: 0,
+          tableDishes: [],
           poisonedNextRation: false,
           poisonedByPlayerId: null,
           contrabandIntact: true,
@@ -3220,6 +3332,7 @@ export function useLocalGameSession(): UseGameSessionResult {
           winnerType: null,
           winnerTags: [],
           winnerSummary: null,
+          maxDays: GAME_CONFIG.MAX_DAYS,
           selfId,
           players: [host],
           events: [],
@@ -3310,6 +3423,32 @@ export function useLocalGameSession(): UseGameSessionResult {
         });
       },
 
+      setMaxDays: async (maxDays: number) => {
+        await runAction(() => {
+          const room = roomRef.current;
+          if (!room || room.phase !== "LOBBY") {
+            throw new Error("FIXED DAYS CAN ONLY BE CHANGED IN LOBBY");
+          }
+          if (!MAX_DAYS_OPTIONS.includes(maxDays as (typeof MAX_DAYS_OPTIONS)[number])) {
+            throw new Error("INVALID FIXED DAYS OPTION (USE 5, 7, OR 10)");
+          }
+          room.maxDays = maxDays;
+        });
+      },
+
+      moveSelf: (x: number, y: number, facing: PlayerFacing) => {
+        const room = roomRef.current;
+        if (!room || room.phase === "ENDED") return;
+        const self = room.players.find((p) => p.id === room.selfId);
+        if (!self || !self.alive) return;
+        if (Date.now() < self.restrainedUntil) return;
+        const clamped = clampToCellWalkable(x, y);
+        self.posX = clamped.x;
+        self.posY = clamped.y;
+        self.facing = facing;
+        // Intentionally do NOT call setBusy or syncSnapshot on every frame — canvas renders self locally at 60 FPS
+      },
+
       startMatch: async () => {
         await runAction(() => {
           const room = roomRef.current;
@@ -3396,6 +3535,7 @@ export function useLocalGameSession(): UseGameSessionResult {
           room.rationsTotal = rations;
           room.rationsRemaining = rations;
           room.manifest = [];
+          room.tableDishes = generateDailyTableDishes(1, rations);
           room.poisonedNextRation = false;
           room.poisonedByPlayerId = null;
           room.contrabandIntact = true;
@@ -3434,7 +3574,7 @@ export function useLocalGameSession(): UseGameSessionResult {
               pushEvent(room, {
                 day: 1,
                 type: "SYSTEM",
-                text: `COVERT DIRECTIVE: YOU ARE THE GLUTTON. SURVIVE DAY ${GAME_CONFIG.MAX_DAYS} WITH ${GAME_CONFIG.GLUTTON_QUOTA}+ RIVAL PLATES OR THERMAL SEALS (HALVED -${GAME_CONFIG.GLUTTON_THERMAL_SEAL_HP} HP SEAL COST).`,
+                text: `COVERT DIRECTIVE: YOU ARE THE GLUTTON. SURVIVE DAY ${room.maxDays ?? GAME_CONFIG.MAX_DAYS} WITH ${GAME_CONFIG.GLUTTON_QUOTA}+ RIVAL PLATES OR THERMAL SEALS (HALVED -${GAME_CONFIG.GLUTTON_THERMAL_SEAL_HP} HP SEAL COST).`,
                 visibleOnlyTo: p.id,
                 createdAt: now + 1,
               });
@@ -3456,7 +3596,7 @@ export function useLocalGameSession(): UseGameSessionResult {
         });
       },
 
-      takeRation: async () => {
+      takeRation: async (dishId?: string) => {
         await runAction(() => {
           const now = Date.now();
           const room = roomRef.current;
@@ -3468,12 +3608,22 @@ export function useLocalGameSession(): UseGameSessionResult {
             throw new Error("NO RATIONS REMAINING ON THE SLAB");
           }
           if (self.hunger >= GAME_CONFIG.MAX_HUNGER) {
-            throw new Error("STOMACH FULL — USE HOARD EXTRA TO POCKET A RATION");
+            throw new Error("STOMACH FULL — HOARD TO POCKET");
           }
 
           const consumed = consumeManifestPlate(room, self, true);
+          const dish = pickLocalTableDish(room, self, dishId);
+          const dishPoisoned = dish?.poisoned ?? false;
           room.rationsRemaining -= 1;
-          if (room.poisonedNextRation) {
+          if (dish) {
+            dish.eaten = true;
+            dish.eatenBy = self.nickname;
+            dish.eatenFloor = self.floor;
+            dish.poisoned = false;
+          }
+          if (dishPoisoned) {
+            self.poisonedPending = true;
+          } else if (room.poisonedNextRation) {
             room.poisonedNextRation = false;
             room.poisonedByPlayerId = null;
             self.poisonedPending = true;
@@ -3521,10 +3671,12 @@ export function useLocalGameSession(): UseGameSessionResult {
           } else {
             self.lastAction = "ATE RATION";
           }
+          self.pose = "EAT";
+          self.poseUntil = now + 1200;
         });
       },
 
-      hoardRation: async () => {
+      hoardRation: async (dishId?: string) => {
         await runAction(() => {
           const now = Date.now();
           const room = roomRef.current;
@@ -3542,8 +3694,18 @@ export function useLocalGameSession(): UseGameSessionResult {
           }
 
           const consumed = consumeManifestPlate(room, self, false);
+          const dish = pickLocalTableDish(room, self, dishId);
+          const dishPoisoned = dish?.poisoned ?? false;
           room.rationsRemaining -= 1;
-          if (room.poisonedNextRation) {
+          if (dish) {
+            dish.eaten = true;
+            dish.eatenBy = self.nickname;
+            dish.eatenFloor = self.floor;
+            dish.poisoned = false;
+          }
+          if (dishPoisoned) {
+            self.poisonedPending = true;
+          } else if (room.poisonedNextRation) {
             room.poisonedNextRation = false;
             room.poisonedByPlayerId = null;
             self.poisonedPending = true;
@@ -3553,6 +3715,8 @@ export function useLocalGameSession(): UseGameSessionResult {
           self.weightPenalty = true;
           self.stats.hoardsTriggered += 1;
           self.lastAction = "STASHED UNSEALED PLATE";
+          self.pose = "EAT";
+          self.poseUntil = now + 900;
           room.weightAlarmFloor = self.floor;
           room.weightAlarmAt = now;
 
@@ -3970,6 +4134,8 @@ export function useLocalGameSession(): UseGameSessionResult {
           self.weightPenalty = true;
           self.stats.traysBreached += 1;
           self.lastAction = "BREACHED CONTRABAND";
+          self.pose = "EAT";
+          self.poseUntil = now + 900;
 
           for (const mate of room.players) {
             if (mate.id !== self.id && mate.alive && mate.floor === self.floor) {
@@ -3991,7 +4157,7 @@ export function useLocalGameSession(): UseGameSessionResult {
         });
       },
 
-      useItem: async (mode: ItemUseMode) => {
+      useItem: async (mode: ItemUseMode, dishId?: string) => {
         await runAction(() => {
           const now = Date.now();
           const room = roomRef.current;
@@ -4083,6 +4249,8 @@ export function useLocalGameSession(): UseGameSessionResult {
 
             self.itemChargesLeft -= 1;
             self.lastAction = "ZIP-TIED CELLMATE";
+          self.pose = "STRIKE";
+          self.poseUntil = now + 800;
             cellmate.restrainedUntil = until;
             cellmate.panic = clamp(
               cellmate.panic + GAME_CONFIG.PANIC_ATTACK_GAIN,
@@ -4094,6 +4262,8 @@ export function useLocalGameSession(): UseGameSessionResult {
               self.id
             );
             cellmate.lastAction = "RESTRAINED";
+            cellmate.pose = "RESTRAINED";
+            cellmate.poseUntil = cellmate.restrainedUntil;
             pushEvent(room, {
               day: room.day,
               type: "VIOLENCE",
@@ -4120,6 +4290,8 @@ export function useLocalGameSession(): UseGameSessionResult {
                 GAME_CONFIG.MAX_PANIC
               );
               self.lastAction = "INTIMIDATED CELLMATE";
+              self.pose = "STRIKE";
+              self.poseUntil = now + 900;
               cellmate.intimidatedUntil =
                 now + GAME_CONFIG.CROWBAR_INTIMIDATE_MS;
               cellmate.panic = clamp(
@@ -4141,6 +4313,8 @@ export function useLocalGameSession(): UseGameSessionResult {
             if (now < self.restrainedUntil) {
               throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
             }
+          self.pose = "STRIKE";
+          self.poseUntil = now + 900;
             const selfDef = isSelfDefenseAction(self, cellmate);
             const newHp = clamp(
               cellmate.hp - GAME_CONFIG.CROWBAR_DAMAGE,
@@ -4290,13 +4464,21 @@ export function useLocalGameSession(): UseGameSessionResult {
             const target = pick(above);
             const oldFloor = self.floor;
             const oldSlot = self.slotIndex;
+            const newSpawn = CELL_WORLD.SPAWN_SLOTS[target.slotIndex];
+            const oldSpawn = CELL_WORLD.SPAWN_SLOTS[oldSlot];
             self.itemChargesLeft -= 1;
             self.floor = target.floor;
             self.slotIndex = target.slotIndex;
+            self.posX = newSpawn.x;
+            self.posY = newSpawn.y;
+            self.facing = newSpawn.facing;
             self.lastAction = `WINCH RAIDED ${formatFloorCode(self.floor)}`;
 
             target.floor = oldFloor;
             target.slotIndex = oldSlot;
+            target.posX = oldSpawn.x;
+            target.posY = oldSpawn.y;
+            target.facing = oldSpawn.facing;
             target.panic = clamp(
               target.panic + GAME_CONFIG.PANIC_ATTACK_GAIN,
               0,
@@ -4434,17 +4616,10 @@ export function useLocalGameSession(): UseGameSessionResult {
 
           room.players = room.players
             .filter((p) => !p.isBot)
-            .map((p) =>
-              createFreshPlayer({
-                id: p.id,
-                nickname: p.nickname,
-                isBot: false,
-                isHost: p.isHost,
-                item: p.item,
-                chosenPlate: p.chosenPlate,
-                joinedAt: p.joinedAt,
-              })
-            );
+            .map((p, idx) => {
+              const s = CELL_WORLD.LOBBY_SLOTS[idx % CELL_WORLD.LOBBY_SLOTS.length];
+              return { ...createFreshPlayer(p), posX: s.x, posY: s.y, facing: s.facing };
+            });
 
           room.phase = "LOBBY";
           room.phaseToken += 1;
@@ -4454,6 +4629,7 @@ export function useLocalGameSession(): UseGameSessionResult {
           room.slabFloor = 0;
           room.rationsTotal = 0;
           room.rationsRemaining = 0;
+          room.tableDishes = [];
           room.poisonedNextRation = false;
           room.poisonedByPlayerId = null;
           room.contrabandIntact = true;
@@ -4499,4 +4675,18 @@ export function useLocalGameSession(): UseGameSessionResult {
     joinRoom,
     actions,
   };
+}
+
+function botEatDish(room: LocalRoomData, bot: LocalPlayer, now: number): void {
+  const dish = pickLocalTableDish(room, bot);
+  if (!dish) return;
+  dish.eaten = true;
+  dish.eatenBy = bot.nickname;
+  dish.eatenFloor = bot.floor;
+  const spot = getTablePerimeterSpot(dish.normX, dish.normY);
+  bot.posX = spot.x;
+  bot.posY = spot.y;
+  bot.facing = spot.facing;
+  bot.pose = "EAT";
+  bot.poseUntil = now + 1400;
 }
