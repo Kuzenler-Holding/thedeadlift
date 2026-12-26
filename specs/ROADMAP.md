@@ -64,7 +64,19 @@ Phased delivery plan from Decision Gate to free serverless production deployment
 
 ---
 
-## Phase 4 — Playtesting, Hardening & Balance *(Track D)*
+## Phase 3B — Visual 2D Game World, Character Movement & Daily Food Table Overhaul *(In Progress — `feat/visual-2d-cell-game`)*
+- [ ] Replace text/chip dashboard with full-viewport `100dvh` **2D Concrete Cell Canvas** (`src/components/game/ConcreteCellCanvas.tsx`) matching Screenshot 2's symmetrical high-angle 3/4 perspective (converging wet concrete walls, back bunk bed, right-wall sink/mirror/toilet, warm upper-right grate light, cold overhead shaft beam, dust motes, CCTV `REC` LED).
+- [ ] Build **Smart Room-Anchored Dead-Zone Camera** (`src/components/game/cellPhysics.ts`) that stays centered on the table by default and smoothly pans to reveal corners/walls when moving near edges.
+- [ ] Animate **physically descending/ascending Banquet Slab** through the central rectangular shaft cutout (with hydraulic lock shake, dust puff, and abyss clipping).
+- [ ] Implement **Daily Generated Food Table** (`tableDishes` in `src/config/game.ts`, `convex/schema.ts`, `convex/game.ts`, `src/lib/localEngine.ts`): distinct 2D dishes per Day + sealed silver Cloche (`CONTRABAND TRAY`); eaten dishes turn into scraped dirty plates/gnawed bones for lower floors.
+- [ ] Add **2D Character Movement & Direct In-Room Interaction** (`WASD`/Arrows/Click-to-walk, walk around table perimeter, press `E`/Left-Click directly on dishes to eat, `R`/Right-Click to pocket/hoard, `G`/Click Cloche to breach — zero zoom modal).
+- [ ] Upgrade **Bot Spatial AI** (`convex/bots.ts` + `src/lib/localEngine.ts`) so bots walk to specific dishes, hunch over eating, and approach cellmates for melee/restraint actions.
+- [ ] Strip AI-slop cards/chips from **Title Screen** (animated cell backdrop + *L4D2* campaign menu), **Pre-Match Holding Cell** (walkable 2D holding room + **`5 / 7 / 10` Fixed Days selector** + 5-icon weapon belt), **Minimal L4D2 Corner HUD**, **diegetic world speech bubbles**, **`[C]` CCTV PiP**, and **visible sedation gas blackout (`PURGE`)**.
+
+---
+
+## Phase 4 — Playtesting, Hardening & V2 Gameplay Expansion *(Track D + Coworker Agent)*
+- [ ] **TBD — Win Condition Redesign, Escalating Daily Pit Protocols & Dossier Scoring (`specs/GAME_DESIGN_V2.md`)** — *Assigned to Coworker Agent (do not overwrite from visual/2D track; current `SURVIVORS` / `LAST_ALIVE` / `SMUGGLER` rules preserved parameterized by `room.maxDays`).*
 - [ ] Multi-tab / same-LAN human + bot playtest across 4, 5, 8, and 12 inmate configurations (verify even & odd Solo Cell rounds).
 - [ ] Convex scheduler idempotency & race-condition audit (guard every scheduled tick with `phaseToken` / `expectedVersion`).
 - [ ] Verify `WINCH CABLE` floor-swap invariants, `TAINTED CAN` delayed damage timing, `ZIP-TIES` / `CROWBAR` intimidate lockouts, and Smuggler death handling.

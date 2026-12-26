@@ -10,6 +10,8 @@ export interface PitAudioApi {
   playGasSiren(): void;
   playStrike(): void;
   playContrabandBreach(): void;
+  playEat(): void;
+  playFootstep(): void;
 }
 
 type AudioContextCtor = typeof AudioContext;
@@ -28,6 +30,7 @@ class ProceduralPitAudio implements PitAudioApi {
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private lastFootstepAt = 0;
 
   private ensureContext(): { ctx: AudioContext; out: GainNode } | null {
     if (this.muted || typeof window === "undefined") {
@@ -532,6 +535,74 @@ class ProceduralPitAudio implements PitAudioApi {
       osc.start(start);
       osc.stop(start + note.dur + 0.02);
     }
+  }
+
+  public playEat(): void {
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
+    const t = ctx.currentTime;
+
+    // Tactile ceramic plate clink
+    const clink = ctx.createOscillator();
+    const cGain = ctx.createGain();
+    clink.type = "triangle";
+    clink.frequency.setValueAtTime(1920, t);
+    clink.frequency.exponentialRampToValueAtTime(1340, t + 0.05);
+    cGain.gain.setValueAtTime(0.0001, t);
+    cGain.gain.linearRampToValueAtTime(0.11, t + 0.003);
+    cGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.065);
+    clink.connect(cGain);
+    cGain.connect(out);
+    clink.start(t);
+    clink.stop(t + 0.07);
+
+    // Two muffled bite/crunch impulses
+    for (const offset of [0.04, 0.14]) {
+      const start = t + offset;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(760 + Math.random() * 240, start);
+      bp.Q.setValueAtTime(1.6, start);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, start);
+      nGain.gain.linearRampToValueAtTime(0.13, start + 0.01);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.075);
+      noise.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(out);
+      noise.start(start, Math.random() * 0.5);
+      noise.stop(start + 0.085);
+    }
+  }
+
+  public playFootstep(): void {
+    const nowMs = Date.now();
+    if (nowMs - this.lastFootstepAt < 260) return;
+    this.lastFootstepAt = nowMs;
+
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
+    const t = ctx.currentTime;
+
+    // Subtle low concrete boot tap
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(340 + Math.random() * 80, t);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.065, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.065);
+    noise.connect(lp);
+    lp.connect(gain);
+    gain.connect(out);
+    noise.start(t, Math.random() * 0.6);
+    noise.stop(t + 0.075);
   }
 }
 

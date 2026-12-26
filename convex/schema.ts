@@ -46,6 +46,25 @@ export default defineSchema({
       )
     ),
     winnerSummary: v.optional(v.string()),
+    maxDays: v.optional(v.number()),
+    tableDishes: v.optional(
+      v.array(
+        v.object({
+          id: v.string(),
+          kind: v.string(),
+          label: v.string(),
+          normX: v.number(),
+          normY: v.number(),
+          hungerGain: v.number(),
+          hpGain: v.number(),
+          panicDelta: v.number(),
+          eaten: v.boolean(),
+          eatenBy: v.optional(v.string()),
+          eatenFloor: v.optional(v.number()),
+          poisoned: v.boolean(),
+        })
+      )
+    ),
     createdAt: v.number(),
   }).index("by_code", ["code"]),
 
@@ -72,6 +91,11 @@ export default defineSchema({
     poisonedPending: v.boolean(),
     lastAction: v.string(),
     deathReason: v.optional(v.string()),
+    posX: v.optional(v.number()),
+    posY: v.optional(v.number()),
+    facing: v.optional(v.string()),
+    pose: v.optional(v.string()),
+    poseUntil: v.optional(v.number()),
     joinedAt: v.number(),
   })
     .index("by_room", ["roomId"])

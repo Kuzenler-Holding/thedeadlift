@@ -1,4 +1,28 @@
-import type { ItemId } from "@/config/game";
+import type { DishKind, ItemId } from "@/config/game";
+
+export type PlayerFacing = "UP" | "DOWN" | "LEFT" | "RIGHT";
+
+export type PlayerPose =
+  | "IDLE"
+  | "WALK"
+  | "EAT"
+  | "STRIKE"
+  | "RESTRAINED"
+  | "DEAD";
+
+export interface ClientSlabDishView {
+  id: string;
+  kind: DishKind;
+  label: string;
+  normX: number;
+  normY: number;
+  hungerGain: number;
+  hpGain: number;
+  panicDelta: number;
+  eaten: boolean;
+  eatenBy?: string;
+  eatenFloor?: number;
+}
 
 export type GamePhase =
   | "LOBBY"
@@ -44,6 +68,12 @@ export interface ClientPlayerView {
   intimidatedUntil: number;
   role: RoleId | null; // null unless isSelf or phase === "ENDED"
   deathReason?: string;
+  posX: number;
+  posY: number;
+  facing: PlayerFacing;
+  pose: PlayerPose;
+  poseUntil: number;
+  lastAction: string;
 }
 
 export interface ClientFloorView {
@@ -63,6 +93,7 @@ export interface ClientSlabView {
   contrabandBreachedBy: string | null;
   weightAlarmFloor: number | null;
   weightAlarmAt: number | null;
+  tableDishes: ClientSlabDishView[];
 }
 
 export interface ClientEventView {
@@ -128,12 +159,14 @@ export interface ClientRoomState {
 export interface GameActions {
   setLoadout: (item: ItemId) => Promise<void>;
   setFillWithBots: (fill: boolean) => Promise<void>;
+  setMaxDays: (maxDays: number) => Promise<void>;
   startMatch: () => Promise<void>;
-  takeRation: () => Promise<void>;
-  hoardRation: () => Promise<void>;
+  moveSelf: (x: number, y: number, facing: PlayerFacing) => void;
+  takeRation: (dishId?: string) => Promise<void>;
+  hoardRation: (dishId?: string) => Promise<void>;
   eatPocketRation: () => Promise<void>;
   crackContrabandTray: () => Promise<void>;
-  useItem: (mode: ItemUseMode) => Promise<void>;
+  useItem: (mode: ItemUseMode, dishId?: string) => Promise<void>;
   peekCctv: () => Promise<void>;
   sendIntercom: (channel: IntercomChannel, text: string) => Promise<void>;
   resetMatch: () => Promise<void>;

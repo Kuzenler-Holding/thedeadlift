@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isConvexConfigured } from "@/components/ConvexClientProvider";
 import type { ItemId } from "@/config/game";
 import {
@@ -14,6 +14,7 @@ import type {
   GameActions,
   IntercomChannel,
   ItemUseMode,
+  PlayerFacing,
 } from "@/types/game";
 
 export type { UseGameSessionResult };
@@ -51,6 +52,24 @@ const setFillWithBotsRef = makeFunctionReference<
   null
 >("game:setFillWithBots");
 
+const setMaxDaysRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; maxDays: number },
+  null
+>("game:setMaxDays");
+
+const updatePlayerPositionRef = makeFunctionReference<
+  "mutation",
+  {
+    roomId: string;
+    sessionId: string;
+    x: number;
+    y: number;
+    facing: PlayerFacing;
+  },
+  null
+>("game:updatePlayerPosition");
+
 const startMatchRef = makeFunctionReference<
   "mutation",
   { roomId: string; sessionId: string },
@@ -59,13 +78,13 @@ const startMatchRef = makeFunctionReference<
 
 const takeRationRef = makeFunctionReference<
   "mutation",
-  { roomId: string; sessionId: string },
+  { roomId: string; sessionId: string; dishId?: string },
   null
 >("game:takeRation");
 
 const hoardRationRef = makeFunctionReference<
   "mutation",
-  { roomId: string; sessionId: string },
+  { roomId: string; sessionId: string; dishId?: string },
   null
 >("game:hoardRation");
 
@@ -83,7 +102,7 @@ const crackContrabandTrayRef = makeFunctionReference<
 
 const useItemRef = makeFunctionReference<
   "mutation",
-  { roomId: string; sessionId: string; mode: ItemUseMode },
+  { roomId: string; sessionId: string; mode: ItemUseMode; dishId?: string },
   null
 >("game:useItem");
 
@@ -166,6 +185,8 @@ function useConvexGameSession(): UseGameSessionResult {
   const joinRoomMut = useMutation(joinRoomRef);
   const setLoadoutMut = useMutation(setLoadoutRef);
   const setFillWithBotsMut = useMutation(setFillWithBotsRef);
+  const setMaxDaysMut = useMutation(setMaxDaysRef);
+  const updatePlayerPositionMut = useMutation(updatePlayerPositionRef);
   const startMatchMut = useMutation(startMatchRef);
   const takeRationMut = useMutation(takeRationRef);
   const hoardRationMut = useMutation(hoardRationRef);
@@ -175,6 +196,7 @@ function useConvexGameSession(): UseGameSessionResult {
   const peekCctvMut = useMutation(peekCctvRef);
   const sendIntercomMut = useMutation(sendIntercomRef);
   const resetMatchMut = useMutation(resetMatchRef);
+  const lastMoveSentAtRef = useRef<number>(0);
 
   const ensureSessionId = useCallback((): string => {
     if (sessionId) return sessionId;
@@ -248,22 +270,37 @@ function useConvexGameSession(): UseGameSessionResult {
           await setFillWithBotsMut({ roomId, sessionId, fillWithBots: fill });
         });
       },
+      setMaxDays: async (maxDays: number) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await setMaxDaysMut({ roomId, sessionId, maxDays });
+        });
+      },
       startMatch: async () => {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
           await startMatchMut({ roomId, sessionId });
         });
       },
-      takeRation: async () => {
+      moveSelf: (x: number, y: number, facing: PlayerFacing) => {
+        if (!roomId || !sessionId) return;
+        const now = Date.now();
+        if (now - lastMoveSentAtRef.current < 200) return;
+        lastMoveSentAtRef.current = now;
+        void updatePlayerPositionMut({ roomId, sessionId, x, y, facing }).catch(
+          () => {}
+        );
+      },
+      takeRation: async (dishId?: string) => {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
-          await takeRationMut({ roomId, sessionId });
+          await takeRationMut({ roomId, sessionId, dishId });
         });
       },
-      hoardRation: async () => {
+      hoardRation: async (dishId?: string) => {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
-          await hoardRationMut({ roomId, sessionId });
+          await hoardRationMut({ roomId, sessionId, dishId });
         });
       },
       eatPocketRation: async () => {
@@ -278,10 +315,10 @@ function useConvexGameSession(): UseGameSessionResult {
           await crackContrabandTrayMut({ roomId, sessionId });
         });
       },
-      useItem: async (mode: ItemUseMode) => {
+      useItem: async (mode: ItemUseMode, dishId?: string) => {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
-          await useItemMut({ roomId, sessionId, mode });
+          await useItemMut({ roomId, sessionId, mode, dishId });
         });
       },
       peekCctv: async () => {
@@ -322,8 +359,10 @@ function useConvexGameSession(): UseGameSessionResult {
       sessionId,
       setFillWithBotsMut,
       setLoadoutMut,
+      setMaxDaysMut,
       startMatchMut,
       takeRationMut,
+      updatePlayerPositionMut,
       useItemMut,
     ]
   );
