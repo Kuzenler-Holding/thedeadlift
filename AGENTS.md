@@ -45,7 +45,8 @@ Do **NOT** mix the lore/theme with the visual reference:
 
 ## 7. Team Collaboration Rules
 Follow `specs/AGENT_COLLABORATION.md`:
-- Branch per task: `feat/<track>-<slug>`, `fix/<slug>`, or `spec/<slug>`. Never push directly to `main` after Phase 0.
+- **Commit & Push to `main` (`DEC-002`):** Whenever an agent finishes a task and commits, it **MUST also push directly to `main`** (`git pull --rebase origin main && git push origin main`) so every teammate stays synced immediately.
 - Respect track file ownership boundaries (`convex/`, `src/components/hud/`, `src/lib/audio.ts`, `src/components/icons/`, `specs/`).
-- **Schema Lock:** `convex/schema.ts` and `src/config/game.ts` are shared contracts — modify only in small, dedicated `schema/<name>` PRs merged to `main` first.
-- Include the PR handoff template from `specs/AGENT_COLLABORATION.md` so teammates' Antigravity agents have full context.
+- **Schema Lock:** `convex/schema.ts` and `src/config/game.ts` are shared contracts — commit and push them as small, dedicated standalone commits to `main` first so teammates can pull before building on them.
+- Optional feature branches (`feat/<track>-<slug>`, `fix/<slug>`, `spec/<slug>`) or `git worktree` may be used for parallel local sessions or risky experiments, then merged and pushed to `main`.
+- Include the handoff template from `specs/AGENT_COLLABORATION.md` in commit notes, Issue comments, or optional PR descriptions so teammates' Antigravity agents have full context.

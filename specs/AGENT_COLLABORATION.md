@@ -36,26 +36,24 @@ If your agent realizes it must touch another track's file, stop and either:
 
 ## 4. Convex Schema Lock Protocol
 `convex/schema.ts` and `src/config/game.ts` are **shared contracts** across every track.
-- Make schema/constant changes in **small, dedicated PRs** branched as `schema/<short-name>`.
-- Merge `schema/*` PRs to `main` quickly, before parallel feature work builds on them.
-- After any `schema/*` merge, every active feature branch rebases onto `main` before opening its PR.
+- Commit and push schema/constant changes to `main` as **small, standalone commits** first (before building parallel features on top of them).
+- After any schema/constant commit lands on `main`, every teammate immediately runs `git pull --rebase origin main`.
 - Always guard `ctx.scheduler.runAfter` callbacks with a monotonic token/version field (e.g., `phaseToken`) so overlapping dev pushes or rapid actions cannot double-advance a round.
 
-## 5. Branch, Worktree & PR Discipline
-- **Branch naming:**
-  - `feat/<track>-<slug>` (e.g., `feat/a-winch-cable`, `feat/b-shaft-radar`, `feat/c-web-audio`)
-  - `schema/<slug>` (for `convex/schema.ts` or `src/config/game.ts`)
-  - `fix/<slug>` (bug fixes)
-  - `spec/<slug>` (documentation / roadmap / design updates)
-- **No direct pushes to `main`** once Phase 0 closes.
-- **Parallel local agents:** When running two Antigravity sessions on the same machine at once, use `git worktree` so each agent has an isolated working tree and branch:
+## 5. Commit, Push & Worktree Discipline (`DEC-002`)
+- **Mandatory Auto-Push to `main` (`DEC-002`):** Whenever an agent finishes a task and commits, it **MUST also push directly to `main`**:
+  ```bash
+  git pull --rebase origin main && git push origin main
+  ```
+- Keep commits small, focused (prefer one roadmap bullet per commit), and scoped to your assigned track's owned files.
+- **Optional branches / PRs:** Use `feat/<track>-<slug>`, `fix/<slug>`, `schema/<slug>`, or `spec/<slug>` only for large, risky, or experimental changes — then merge and push to `main`.
+- **Parallel local agents:** When running two Antigravity sessions on the same machine at once, use `git worktree` so each agent has an isolated working tree:
   ```bash
   git worktree add ../cakma-track-b -b feat/b-shaft-radar
   ```
-- **Small PRs:** Prefer one focused roadmap bullet per PR. Large mixed backend+UI PRs are harder for another teammate's agent to review accurately.
 
-## 6. Cross-Agent Handoff & PR Description Template
-Copy this block into every PR description so the next teammate (or their Antigravity agent) can pick up immediately with zero lost context:
+## 6. Cross-Agent Handoff Template (Commits / Issues / Optional PRs)
+Copy this block into commit notes, GitHub Issue comments, or optional PR descriptions so the next teammate (or their Antigravity agent) can pick up immediately with zero lost context:
 
 ```markdown
 ## Summary
