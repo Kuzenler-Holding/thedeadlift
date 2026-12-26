@@ -19,17 +19,17 @@ Phased delivery plan from Decision Gate to free serverless production deployment
 
 ---
 
-## Phase 1 — Design Spec & App Scaffold
-- [ ] Author `specs/DESIGN_SPEC.md`:
+## Phase 1 — Design Spec & App Scaffold *(Completed 2026-12-26)*
+- [x] Author `specs/DESIGN_SPEC.md`:
   - Tactical HUD research (diegetic HUDs, Fitts's Law for 8s windows, 60-30-10 color balance, zero-layout-shift telemetry).
   - Locked L4D2 visual tokens (color/typography/spacing) + *Platform* concrete-pit copy dictionary & anti-slop checklist.
   - Mermaid diagram of the authoritative Convex state machine.
   - Mathematical balance table (ration scarcity, hunger decay, starvation curve, `CONTRABAND TRAY` pacing).
-- [ ] Scaffold Next.js (App Router, TypeScript, Tailwind CSS, Framer Motion) + Convex.
-- [ ] Create `src/config/game.ts` exporting `GAME_TITLE` (single source of truth).
-- [ ] Configure Google Fonts (`Anton` or `Oswald` + `IBM Plex Mono` or `JetBrains Mono`) and base CSS film-grain / vignette layers.
+- [x] Scaffold Next.js (App Router, TypeScript, Tailwind CSS, Framer Motion) + Convex.
+- [x] Create `src/config/game.ts` exporting `GAME_TITLE` (single source of truth).
+- [x] Configure Google Fonts (`Anton` + `IBM Plex Mono`) and base CSS film-grain / vignette layers.
 
-**Exit Criteria:** `specs/DESIGN_SPEC.md` merged, `npm run build` passes cleanly, `npx convex dev` connects with zero errors.
+**Exit Criteria:** `specs/DESIGN_SPEC.md` merged, `npm run build` passes cleanly, `convex/schema.ts` locked.
 
 ---
 

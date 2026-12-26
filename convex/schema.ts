@@ -1,0 +1,130 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+const itemValidator = v.union(
+  v.literal("CROWBAR"),
+  v.literal("PILLS"),
+  v.literal("TAINTED_CAN"),
+  v.literal("ZIP_TIES"),
+  v.literal("WINCH_CABLE")
+);
+
+const phaseValidator = v.union(
+  v.literal("LOBBY"),
+  v.literal("CHAPTER_CARD"),
+  v.literal("DROP"),
+  v.literal("LOCKDOWN"),
+  v.literal("PURGE"),
+  v.literal("ENDED")
+);
+
+export default defineSchema({
+  rooms: defineTable({
+    code: v.string(),
+    phase: phaseValidator,
+    phaseToken: v.number(),
+    day: v.number(),
+    phaseEndsAt: v.number(),
+    fillWithBots: v.boolean(),
+    totalFloors: v.number(),
+    slabFloor: v.number(),
+    rationsTotal: v.number(),
+    rationsRemaining: v.number(),
+    poisonedNextRation: v.boolean(),
+    poisonedByPlayerId: v.optional(v.id("players")),
+    contrabandIntact: v.boolean(),
+    contrabandBreachedFloor: v.optional(v.number()),
+    contrabandBreachedBy: v.optional(v.string()),
+    smugglerDeliveries: v.number(),
+    weightAlarmFloor: v.optional(v.number()),
+    weightAlarmAt: v.optional(v.number()),
+    winnerType: v.optional(
+      v.union(
+        v.literal("SURVIVORS"),
+        v.literal("LAST_ALIVE"),
+        v.literal("SMUGGLER")
+      )
+    ),
+    winnerSummary: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_code", ["code"]),
+
+  players: defineTable({
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+    nickname: v.string(),
+    isBot: v.boolean(),
+    isHost: v.boolean(),
+    role: v.union(v.literal("INMATE"), v.literal("SMUGGLER")),
+    alive: v.boolean(),
+    floor: v.number(),
+    slotIndex: v.number(),
+    hp: v.number(),
+    hunger: v.number(),
+    panic: v.number(),
+    item: itemValidator,
+    itemChargesLeft: v.number(),
+    pocketRations: v.number(),
+    cctvChargesLeft: v.number(),
+    cctvUsedThisDrop: v.boolean(),
+    restrainedUntil: v.number(),
+    intimidatedUntil: v.number(),
+    poisonedPending: v.boolean(),
+    lastAction: v.string(),
+    deathReason: v.optional(v.string()),
+    joinedAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_room_session", ["roomId", "sessionId"])
+    .index("by_room_floor", ["roomId", "floor"]),
+
+  events: defineTable({
+    roomId: v.id("rooms"),
+    day: v.number(),
+    type: v.union(
+      v.literal("SYSTEM"),
+      v.literal("ALARM"),
+      v.literal("BREACH"),
+      v.literal("VIOLENCE"),
+      v.literal("DEATH")
+    ),
+    text: v.string(),
+    floor: v.optional(v.number()),
+    visibleOnlyTo: v.optional(v.id("players")),
+    createdAt: v.number(),
+  }).index("by_room", ["roomId"]),
+
+  messages: defineTable({
+    roomId: v.id("rooms"),
+    day: v.number(),
+    floor: v.number(), // 0 for DEAD spectator channel, else 1..N
+    isDeadChannel: v.boolean(),
+    senderName: v.string(),
+    senderFloor: v.number(),
+    text: v.string(),
+    createdAt: v.number(),
+  }).index("by_room", ["roomId"]),
+
+  cctvPeeks: defineTable({
+    roomId: v.id("rooms"),
+    viewerId: v.id("players"),
+    targetFloor: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_viewer", ["viewerId"]),
+
+  hallucinations: defineTable({
+    roomId: v.id("rooms"),
+    targetPlayerId: v.id("players"),
+    day: v.number(),
+    kind: v.union(v.literal("ALARM"), v.literal("INTERCOM")),
+    channel: v.optional(
+      v.union(v.literal("ABOVE"), v.literal("CELL"), v.literal("BELOW"))
+    ),
+    senderName: v.optional(v.string()),
+    text: v.string(),
+    floor: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_player", ["targetPlayerId"]),
+});
