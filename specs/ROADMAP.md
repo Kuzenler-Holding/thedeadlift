@@ -6,16 +6,16 @@ Phased delivery plan from Decision Gate to free serverless production deployment
 
 ---
 
-## Phase 0 — Decision Gate & Team Setup *(In Progress)*
+## Phase 0 — Decision Gate & Team Setup *(Completed 2026-12-26)*
 - [x] Preserve baseline brief in `specs/BRIEF.md`.
 - [x] Log `DEC-001` in `specs/DECISIONS_LOG.md` (*Platform* theme + *L4D2* HUD visuals only).
 - [x] Add root `AGENTS.md` (auto-discovered by all teammates' Antigravity agents).
 - [x] Add `specs/AGENT_COLLABORATION.md` and `specs/OPEN_QUESTIONS.md`.
 - [x] Push bootstrap repo to GitHub and open interactive Issue #1.
-- [ ] Teammates tick & edit preferences in GitHub Issue #1 (title + Q1–Q6).
-- [ ] Sync final decisions back into `specs/OPEN_QUESTIONS.md` & `specs/DECISIONS_LOG.md`, and close Issue #1.
+- [x] Teammates tick & edit preferences in GitHub Issue #1 (title + Q1–Q6).
+- [x] Sync final decisions back into `specs/OPEN_QUESTIONS.md` & `specs/DECISIONS_LOG.md`, and close Issue #1.
 
-**Exit Criteria:** `GAME_TITLE` chosen, Q1–Q6 locked, repo visibility confirmed, both sign-offs ticked.
+**Exit Criteria:** `GAME_TITLE` chosen (`The Dead Lift`), Q1–Q6 locked (`DEC-003`–`DEC-009`), repo visibility confirmed (private), both sign-offs ticked.
 
 ---
 

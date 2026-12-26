@@ -2,12 +2,10 @@
 
 > Auto-discovered by Antigravity for every teammate working in this repository. Keep edits concise and high-signal.
 
-## 1. Current Phase Lock (STOP)
-- **Active Phase:** **Phase 0 — Decision Gate**
-- **Do NOT scaffold Next.js, Convex, or write game code** (`package.json`, `src/`, `convex/`) until:
-  1. GitHub Issue #1 (`[Decision Gate] Game Title & Core Mechanics Sign-Off`) and `specs/OPEN_QUESTIONS.md` are ticked and approved by the team.
-  2. `GAME_TITLE` is finalized.
-  3. `specs/DESIGN_SPEC.md` is authored first (per Section 0 of `specs/BRIEF.md`).
+## 1. Current Phase Status
+- **Active Phase:** **Phase 1–3 — Design Spec, Bootstrap & MVP Implementation** *(Phase 0 signed off on 2026-12-26; `GAME_TITLE = "The Dead Lift"`)*
+- Always `git fetch --all --prune && git pull --rebase origin main` before writing code, and commit & push to `origin/main` per `DEC-002`.
+- Keep `specs/DESIGN_SPEC.md`, `convex/schema.ts`, and `src/config/game.ts` as authoritative shared contracts across all tracks.
 
 ## 2. Source of Truth Hierarchy
 Read in this order before starting any task:

@@ -100,5 +100,5 @@ Copyright-safe *The Platform* vertical prison vibe (short, punchy, domain-friend
 ---
 
 ## Team Sign-Off Checklist
-- [ ] `@mcig` — reviewed & approved
+- [x] `@mcig` — reviewed & approved
 - [x] `@Canggur` — reviewed & approved
