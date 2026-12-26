@@ -1,0 +1,3 @@
+{
+  "install": "command -v convex >/dev/null 2>&1 || npm install -g --no-fund --no-audit convex; if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; elif [ -f package-lock.json ]; then npm ci; elif [ -f yarn.lock ]; then yarn install --frozen-lockfile; elif [ -f package.json ]; then npm install; fi"
+}
