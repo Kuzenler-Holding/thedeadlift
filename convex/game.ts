@@ -14,12 +14,24 @@ import { v, type GenericId } from "convex/values";
 import type schema from "./schema";
 import {
   BOT_CALLSIGNS,
+  BOT_REACTION_GRACE_MS,
   calcRationsForDay,
   calcTotalFloors,
+  CHOSEN_PLATES,
   formatDayCode,
   formatFloorCode,
   GAME_CONFIG,
   LOADOUT_ITEMS,
+  QUICK_PINGS,
+  RANK_THRESHOLDS,
+  type CommsMode,
+  type ItemId,
+  type LobbyPreset,
+  type PlateId,
+  type QuickPingText,
+  type RankGrade,
+  type ScarKind,
+  type ThermalMode,
 } from "../src/config/game";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
@@ -33,21 +45,49 @@ const internalMutation = internalMutationGeneric as MutationBuilder<
   "internal"
 >;
 
-type RoomId = GenericId<"rooms">;
-type PlayerId = GenericId<"players">;
-type RoleId = "INMATE" | "SMUGGLER";
-type IntercomChannel = "ABOVE" | "CELL" | "BELOW" | "DEAD";
-type ItemUseMode =
+export type RoomId = GenericId<"rooms">;
+export type PlayerId = GenericId<"players">;
+export type RoleId = "INMATE" | "SMUGGLER" | "GLUTTON" | "KEEPER";
+export type IntercomChannel = "ABOVE" | "CELL" | "BELOW" | "DEAD";
+export type WinnerType =
+  | "SURVIVORS"
+  | "LAST_ALIVE"
+  | "SMUGGLER"
+  | "ALL_DEAD"
+  | "GLUTTON_DOMINANT";
+export type ThermalChoice = "DUMP" | "FORCE_EAT" | "SEAL";
+export type ItemUseMode =
   | "STRIKE"
   | "INTIMIDATE"
   | "CONSUME"
   | "LACE_SLAB"
   | "RESTRAIN"
   | "WINCH_DROP"
-  | "WINCH_RAID";
+  | "WINCH_RAID"
+  | "WINCH_SNAG"
+  | "WINCH_LOCK";
 
-type RoomDoc = DocumentByName<DataModel, "rooms">;
-type PlayerDoc = DocumentByName<DataModel, "players">;
+export interface ManifestEntry {
+  slot: number;
+  plateId: PlateId;
+  ownerId?: PlayerId;
+  ownerLabel: string;
+  status: "ON_SLAB" | "TAKEN" | "GHOST";
+  takenOnFloor?: number;
+}
+
+export interface PlayerStats {
+  daysSurvived: number;
+  damageDealt: number;
+  rationsShared: number;
+  hoardsTriggered: number;
+  traysBreached: number;
+  scrapsTaken: number;
+  cctvScans: number;
+}
+
+export type RoomDoc = DocumentByName<DataModel, "rooms">;
+export type PlayerDoc = DocumentByName<DataModel, "players">;
 type EventDoc = DocumentByName<DataModel, "events">;
 type MessageDoc = DocumentByName<DataModel, "messages">;
 type CctvPeekDoc = DocumentByName<DataModel, "cctvPeeks">;
@@ -59,25 +99,54 @@ const advancePhaseRef = makeFunctionReference<
   null
 >("game:advancePhase");
 
+const resolveThermalTimeoutsRef = makeFunctionReference<
+  "mutation",
+  { roomId: RoomId; expectedToken: number },
+  null
+>("game:resolveThermalTimeouts");
+
 const runBotTickRef = makeFunctionReference<
   "mutation",
-  { roomId: RoomId; expectedToken: number; isFollowUp?: boolean },
+  {
+    roomId: RoomId;
+    expectedToken: number;
+    isFollowUp?: boolean;
+    floorStartedAt?: number;
+  },
   null
 >("bots:runBotTick");
 
-const HUMAN_FLOOR_BOT_GRACE_MS = 1800;
+export function getDropDurationMs(
+  rationsRemaining: number,
+  contrabandIntact: boolean
+): number {
+  return rationsRemaining === 0 && !contrabandIntact
+    ? GAME_CONFIG.DROP_EMPTY_FLOOR_MS
+    : GAME_CONFIG.DROP_FLOOR_MS;
+}
 
-function getDropBotTickDelays(hasLiveHumanOnFloor: boolean): [number, number] {
+function getDropBotTickDelays(
+  hasLiveHumanOnFloor: boolean,
+  durationMs: number
+): [number, number] {
+  if (durationMs <= GAME_CONFIG.DROP_EMPTY_FLOOR_MS) {
+    if (!hasLiveHumanOnFloor) {
+      return [1000, 2600];
+    }
+    const first = Math.min(BOT_REACTION_GRACE_MS + 300, durationMs - 1400);
+    const second = Math.min(durationMs - 600, first + 1000);
+    return [Math.max(800, first), Math.max(first + 400, second)];
+  }
   if (!hasLiveHumanOnFloor) {
     return [1500, 4600];
   }
   const firstDelay = Math.min(
-    1500 + HUMAN_FLOOR_BOT_GRACE_MS,
-    Math.max(HUMAN_FLOOR_BOT_GRACE_MS, GAME_CONFIG.DROP_FLOOR_MS - 2500)
+    1500 + BOT_REACTION_GRACE_MS,
+    Math.max(BOT_REACTION_GRACE_MS, durationMs - 2500)
   );
   const secondDelay = Math.min(
     5800,
-    Math.max(firstDelay + 1200, GAME_CONFIG.DROP_FLOOR_MS - 1400)
+    Math.max(firstDelay + 1200, durationMs - 1400)
   );
   return [firstDelay, secondDelay];
 }
@@ -104,7 +173,38 @@ const itemUseModeValidator = v.union(
   v.literal("LACE_SLAB"),
   v.literal("RESTRAIN"),
   v.literal("WINCH_DROP"),
-  v.literal("WINCH_RAID")
+  v.literal("WINCH_RAID"),
+  v.literal("WINCH_SNAG"),
+  v.literal("WINCH_LOCK")
+);
+
+const lobbyPresetValidator = v.union(v.literal("PURIST"), v.literal("HYBRID"));
+const commsModeValidator = v.union(
+  v.literal("OPEN_DISCORD"),
+  v.literal("STRICT_SHAFT")
+);
+const plateIdValidator = v.union(
+  v.literal("IRON_SKILLET"),
+  v.literal("BONE_BROTH"),
+  v.literal("SALT_PORK"),
+  v.literal("RICE_MASH"),
+  v.literal("HARD_BISCUIT"),
+  v.literal("TINNED_FIG"),
+  v.literal("CANNED_PEAR"),
+  v.literal("SPICED_STEW"),
+  v.literal("CHARRED_ROAST"),
+  v.literal("COLD_LENTILS")
+);
+const thermalChoiceValidator = v.union(
+  v.literal("DUMP"),
+  v.literal("FORCE_EAT"),
+  v.literal("SEAL")
+);
+const quickPingValidator = v.union(
+  v.literal("SAVE MINE"),
+  v.literal("MERCY"),
+  v.literal("CODE BREAKER?"),
+  v.literal("CRACK TRAY")
 );
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -123,6 +223,47 @@ const HALLUCINATION_INTERCOMS = [
   "I HEARD THEM SCRAPING A CROWBAR BEHIND THE DRAIN.",
   "NOTHING LEFT ON THE SLAB. STOP WAITING.",
 ] as const;
+
+export function getInitialItemCharges(item: ItemId): number {
+  if (item === "PILLS") return GAME_CONFIG.PILLS_USES;
+  if (item === "ZIP_TIES") return GAME_CONFIG.ZIP_TIES_USES;
+  return 1;
+}
+
+export function getThermalMode(day: number): ThermalMode {
+  return day % 2 === 0 ? "SCORCH" : "CRYO_FREEZE";
+}
+
+export function getScarForDay(day: number): ScarKind {
+  return getThermalMode(day) === "SCORCH" ? "SCORCHED" : "FROSTBIT";
+}
+
+export function getPlateLabel(plateId: PlateId): string {
+  return CHOSEN_PLATES.find((p) => p.id === plateId)?.label ?? plateId;
+}
+
+export function defaultStats(): PlayerStats {
+  return {
+    daysSurvived: 0,
+    damageDealt: 0,
+    rationsShared: 0,
+    hoardsTriggered: 0,
+    traysBreached: 0,
+    scrapsTaken: 0,
+    cctvScans: 0,
+  };
+}
+
+export function getStats(player: PlayerDoc): PlayerStats {
+  return {
+    ...defaultStats(),
+    ...(player.stats ?? {}),
+  };
+}
+
+export function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n));
+}
 
 function sanitizeNickname(raw: string): string {
   const cleaned = raw
@@ -150,8 +291,54 @@ function shuffleInPlace<T>(arr: T[]): T[] {
   return arr;
 }
 
-function clamp(n: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, n));
+function gradeFromScore(score: number): RankGrade {
+  for (const def of RANK_THRESHOLDS) {
+    if (score >= def.minScore) return def.grade;
+  }
+  return "F";
+}
+
+function createFreshPlayerFields(
+  item: ItemId,
+  chosenPlate: PlateId,
+  joinedAt: number
+) {
+  return {
+    role: "INMATE" as RoleId,
+    alive: true,
+    floor: 0,
+    slotIndex: 0,
+    hp: GAME_CONFIG.START_HP,
+    hunger: GAME_CONFIG.START_HUNGER,
+    panic: GAME_CONFIG.START_PANIC,
+    item,
+    itemChargesLeft: getInitialItemCharges(item),
+    pocketRations: 0,
+    cctvChargesLeft: GAME_CONFIG.CCTV_MAX_CHARGES,
+    cctvUsedThisDrop: false,
+    restrainedUntil: 0,
+    intimidatedUntil: 0,
+    poisonedPending: false,
+    poisonedLingering: false,
+    lastAction: "AWAITING DROP",
+    deathReason: undefined,
+    joinedAt,
+    chosenPlate,
+    scar: undefined,
+    bloodStained: false,
+    codeBroken: false,
+    gluttonQuota: 0,
+    weightPenalty: false,
+    attackedByIdsToday: [] as PlayerId[],
+    prevFloor: undefined,
+    pendingThermal: false,
+    shovedUntil: 0,
+    shoveUsedThisDrop: false,
+    brawlUsedThisLockdown: false,
+    lockdownReady: false,
+    score: 0,
+    stats: defaultStats(),
+  };
 }
 
 async function getRoom(
@@ -184,7 +371,7 @@ async function getPlayerBySession(
     .first();
 }
 
-async function logEvent(
+export async function logEvent(
   ctx: MutationCtx,
   entry: {
     roomId: RoomId;
@@ -199,7 +386,7 @@ async function logEvent(
   await ctx.db.insert("events", entry);
 }
 
-async function spawnHallucinationForPlayer(
+export async function spawnHallucinationForPlayer(
   ctx: MutationCtx,
   room: RoomDoc,
   player: PlayerDoc,
@@ -253,30 +440,264 @@ async function spawnHallucinationForPlayer(
   });
 }
 
+export function buildManifestForDay(
+  alive: PlayerDoc[],
+  rationsTotal: number
+): ManifestEntry[] {
+  // Prioritize lower-floor inmates first (randomized within each floor)
+  const grouped = new Map<number, PlayerDoc[]>();
+  for (const p of alive) {
+    const list = grouped.get(p.floor) ?? [];
+    list.push(p);
+    grouped.set(p.floor, list);
+  }
+  const floorsDesc = [...grouped.keys()].sort((a, b) => b - a);
+  const ordered: PlayerDoc[] = [];
+  for (const f of floorsDesc) {
+    ordered.push(...shuffleInPlace([...(grouped.get(f) ?? [])]));
+  }
+
+  const manifest: ManifestEntry[] = [];
+  for (let i = 0; i < rationsTotal && i < ordered.length; i++) {
+    const p = ordered[i];
+    manifest.push({
+      slot: i,
+      plateId: p.chosenPlate ?? CHOSEN_PLATES[i % CHOSEN_PLATES.length].id,
+      ownerId: p._id,
+      ownerLabel: p.nickname,
+      status: "ON_SLAB",
+      takenOnFloor: undefined,
+    });
+  }
+  return manifest;
+}
+
+export function markVictimManifestGhost(
+  manifest: ManifestEntry[] | undefined,
+  victim: PlayerDoc
+): ManifestEntry[] {
+  if (!manifest) return [];
+  return manifest.map((m) =>
+    m.status === "ON_SLAB" && m.ownerId === victim._id
+      ? {
+          slot: m.slot,
+          plateId: m.plateId,
+          ownerId: undefined,
+          ownerLabel: `EMPTY SEAT // ${victim.nickname}`,
+          status: "GHOST" as const,
+          takenOnFloor: m.takenOnFloor,
+        }
+      : m
+  );
+}
+
+export function consumeManifestPlate(
+  manifest: ManifestEntry[],
+  actor: PlayerDoc,
+  preferOwn: boolean
+): {
+  updated: ManifestEntry[];
+  plate: ManifestEntry | null;
+  isOwnPlate: boolean;
+  isRivalPlate: boolean;
+  isGhostPlate: boolean;
+} {
+  const available = manifest.filter(
+    (m) => m.status === "ON_SLAB" || m.status === "GHOST"
+  );
+  if (available.length === 0) {
+    return {
+      updated: manifest,
+      plate: null,
+      isOwnPlate: false,
+      isRivalPlate: false,
+      isGhostPlate: false,
+    };
+  }
+
+  let chosen: ManifestEntry | undefined;
+  if (preferOwn) {
+    chosen = available.find(
+      (m) => m.status === "ON_SLAB" && m.ownerId === actor._id
+    );
+  } else {
+    chosen = available.find(
+      (m) => m.status === "ON_SLAB" && m.ownerId && m.ownerId !== actor._id
+    );
+  }
+  if (!chosen) {
+    chosen = available.find((m) => m.status === "ON_SLAB") ?? available[0];
+  }
+
+  const isGhostPlate = chosen.status === "GHOST" || !chosen.ownerId;
+  const isOwnPlate = !isGhostPlate && chosen.ownerId === actor._id;
+  const isRivalPlate = !isGhostPlate && !isOwnPlate;
+
+  const updated = manifest.map((m) =>
+    m.slot === chosen!.slot
+      ? { ...m, status: "TAKEN" as const, takenOnFloor: actor.floor }
+      : m
+  );
+
+  return {
+    updated,
+    plate: chosen,
+    isOwnPlate,
+    isRivalPlate,
+    isGhostPlate,
+  };
+}
+
+export function isSelfDefenseAction(
+  attacker: PlayerDoc,
+  victim: PlayerDoc
+): boolean {
+  const attackedBy = attacker.attackedByIdsToday ?? [];
+  return (
+    attackedBy.includes(victim._id) ||
+    Boolean(victim.bloodStained) ||
+    Boolean(victim.scar)
+  );
+}
+
+export function addBloodyFloor(
+  bloodyFloors: number[] | undefined,
+  floor: number
+): number[] {
+  const set = new Set(bloodyFloors ?? []);
+  set.add(floor);
+  return [...set].sort((a, b) => a - b);
+}
+
+function appendUniqueId(list: PlayerId[] | undefined, id: PlayerId): PlayerId[] {
+  const current = list ?? [];
+  return current.includes(id) ? current : [...current, id];
+}
+
+function seedRolesForPlayers(
+  players: PlayerDoc[],
+  preset: LobbyPreset
+): Map<PlayerId, RoleId> {
+  const roles = new Map<PlayerId, RoleId>();
+  const shuffled = shuffleInPlace([...players]);
+  for (const p of shuffled) {
+    roles.set(p._id, "INMATE");
+  }
+  if (shuffled.length === 0) return roles;
+
+  roles.set(shuffled[0]._id, "SMUGGLER");
+  if (preset === "HYBRID" && shuffled.length >= 8) {
+    roles.set(shuffled[1]._id, "GLUTTON");
+  }
+  if (preset === "HYBRID" && shuffled.length >= 9) {
+    roles.set(shuffled[2]._id, "KEEPER");
+  }
+  return roles;
+}
+
 async function assignFloorsForAlive(
   ctx: MutationCtx,
-  allPlayers: PlayerDoc[]
+  allPlayers: PlayerDoc[],
+  options: { isDay1: boolean; prevTotalFloors: number }
 ): Promise<number> {
-  const alive = shuffleInPlace(allPlayers.filter((p) => p.alive));
+  const alive = allPlayers.filter((p) => p.alive);
   const dead = allPlayers.filter((p) => !p.alive);
   const totalFloors = calcTotalFloors(alive.length);
-  const soloFloor =
-    alive.length % 2 === 1
-      ? 1 + Math.floor(Math.random() * totalFloors)
-      : -1;
+  const hasSolo = alive.length % 2 === 1;
+  const lowerHalfMin = Math.max(1, Math.ceil(totalFloors / 2) + (totalFloors >= 4 ? 1 : 0));
 
-  let cursor = 0;
-  for (let floor = 1; floor <= totalFloors; floor++) {
-    const seats = floor === soloFloor ? 1 : 2;
-    for (let slotIndex = 0; slotIndex < seats && cursor < alive.length; slotIndex++) {
-      const inmate = alive[cursor++];
-      await ctx.db.patch(inmate._id, {
-        floor,
-        slotIndex,
-        restrainedUntil: 0,
-        intimidatedUntil: 0,
-      });
+  let bestAssignment: { floor: number; slotIndex: number; player: PlayerDoc }[] =
+    [];
+  let bestPenalty = Number.POSITIVE_INFINITY;
+
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const candidate = shuffleInPlace([...alive]);
+    const soloFloor = hasSolo ? 1 + Math.floor(Math.random() * totalFloors) : -1;
+
+    const assigned: { floor: number; slotIndex: number; player: PlayerDoc }[] =
+      [];
+    let cursor = 0;
+    for (let floor = 1; floor <= totalFloors; floor++) {
+      const seats = floor === soloFloor ? 1 : 2;
+      for (let slotIndex = 0; slotIndex < seats && cursor < candidate.length; slotIndex++) {
+        assigned.push({ floor, slotIndex, player: candidate[cursor++] });
+      }
     }
+
+    let penalty = 0;
+    const byFloor = new Map<number, PlayerDoc[]>();
+    for (const a of assigned) {
+      const list = byFloor.get(a.floor) ?? [];
+      list.push(a.player);
+      byFloor.set(a.floor, list);
+    }
+
+    if (options.isDay1) {
+      for (const a of assigned) {
+        const isSoloSeat = (byFloor.get(a.floor)?.length ?? 0) === 1;
+        if (isSoloSeat && (a.player.role === "SMUGGLER" || a.player.role === "GLUTTON")) {
+          penalty += 500;
+        }
+        if (totalFloors >= 3) {
+          if (a.player.role === "SMUGGLER" && (a.floor === 1 || a.floor === totalFloors)) {
+            penalty += 200;
+          }
+          if (a.player.role === "GLUTTON" && a.floor === totalFloors) {
+            penalty += 200;
+          }
+          if (a.player.role === "KEEPER" && (a.floor === 1 || a.floor === totalFloors)) {
+            penalty += 150;
+          }
+        } else if (totalFloors >= 2) {
+          if (a.player.role === "SMUGGLER" && a.floor === 1) {
+            penalty += 100;
+          }
+          if (a.player.role === "GLUTTON" && a.floor === totalFloors) {
+            penalty += 100;
+          }
+        }
+      }
+      if (totalFloors >= 3) {
+        for (const occupants of byFloor.values()) {
+          const hasGlutton = occupants.some((p) => p.role === "GLUTTON");
+          const hasKeeper = occupants.some((p) => p.role === "KEEPER");
+          if (hasGlutton && hasKeeper) penalty += 250;
+        }
+      }
+    } else {
+      for (const a of assigned) {
+        const prevFloor = a.player.floor;
+        if (totalFloors >= 3) {
+          if (prevFloor === 1 && a.floor === 1) {
+            penalty += 300;
+          }
+          if (prevFloor === options.prevTotalFloors && a.floor === totalFloors) {
+            penalty += 300;
+          }
+        }
+        if (a.player.weightPenalty && a.floor < lowerHalfMin) {
+          // Soft bias pushing penalized inmates into lower half (while avoiding b2b bottom)
+          penalty += 40;
+        }
+      }
+    }
+
+    if (penalty < bestPenalty) {
+      bestPenalty = penalty;
+      bestAssignment = assigned;
+      if (penalty === 0) break;
+    }
+  }
+
+  for (const a of bestAssignment) {
+    await ctx.db.patch(a.player._id, {
+      prevFloor: options.isDay1 ? undefined : a.player.floor,
+      floor: a.floor,
+      slotIndex: a.slotIndex,
+      restrainedUntil: 0,
+      intimidatedUntil: 0,
+      shovedUntil: 0,
+    });
   }
 
   for (const corpse of dead) {
@@ -288,37 +709,715 @@ async function assignFloorsForAlive(
   return totalFloors;
 }
 
-async function maybeEndIfLastAlive(
+interface ComputedDossier {
+  score: number;
+  rank: RankGrade;
+  isWinner: boolean;
+  statusLabel: string;
+}
+
+function evaluateEndOutcomes(
+  room: RoomDoc,
+  players: PlayerDoc[],
+  winnerType: WinnerType
+): {
+  winnerType: WinnerType;
+  winnerTags: string[];
+  summary: string;
+  outcomes: Map<PlayerId, ComputedDossier>;
+} {
+  const totalPlayers = players.length;
+  const alivePlayers = players.filter((p) => p.alive);
+  const livingWildcards = alivePlayers.filter(
+    (p) => p.role === "SMUGGLER" || p.role === "GLUTTON"
+  ).length;
+  const winnerTags: string[] = [];
+  let finalWinnerType: WinnerType = winnerType;
+
+  if (winnerType === "SURVIVORS") {
+    const gluttonHit = alivePlayers.some(
+      (p) =>
+        p.role === "GLUTTON" && (p.gluttonQuota ?? 0) >= GAME_CONFIG.GLUTTON_QUOTA
+    );
+    if (gluttonHit) {
+      winnerTags.push("GLUTTON_FED");
+      if (alivePlayers.length < Math.ceil(totalPlayers * 0.4)) {
+        finalWinnerType = "GLUTTON_DOMINANT";
+        winnerTags.push("GLUTTON_DOMINANT");
+      }
+    }
+  }
+
+  const outcomes = new Map<PlayerId, ComputedDossier>();
+  for (const p of players) {
+    const st = getStats(p);
+    const quota = p.gluttonQuota ?? 0;
+    const codeBroken = Boolean(p.codeBroken);
+
+    let bonus = 0;
+    let isWinner = false;
+    let statusLabel = p.alive ? "SURVIVED" : "ELIMINATED";
+
+    if (finalWinnerType === "SMUGGLER") {
+      if (p.role === "SMUGGLER" && p.alive) {
+        bonus = 600;
+        isWinner = true;
+        statusLabel = "HEIST COMPLETE";
+      } else {
+        statusLabel = p.alive ? "OUTPLAYED" : "ELIMINATED";
+      }
+    } else if (finalWinnerType === "ALL_DEAD") {
+      isWinner = false;
+      statusLabel = "ELIMINATED";
+    } else if (finalWinnerType === "LAST_ALIVE") {
+      if (p.alive) {
+        isWinner = true;
+        if (p.role === "GLUTTON" && quota >= GAME_CONFIG.GLUTTON_QUOTA) {
+          bonus = 500;
+          winnerTags.push("GLUTTON_FED");
+          statusLabel = "LAST ALIVE // GLUTTON FED";
+        } else {
+          bonus = 400;
+          statusLabel = "LAST ALIVE";
+        }
+      }
+    } else {
+      // DAY_5_SURVIVAL (SURVIVORS or GLUTTON_DOMINANT)
+      if (!p.alive) {
+        isWinner = false;
+        statusLabel = "ELIMINATED";
+      } else if (p.role === "INMATE") {
+        bonus = 250;
+        isWinner = true;
+        statusLabel = !codeBroken ? "SURVIVED // CODE-KEPT" : "SURVIVED";
+      } else if (p.role === "KEEPER") {
+        const keeperWon =
+          !codeBroken &&
+          (alivePlayers.length >= Math.ceil(totalPlayers / 2) ||
+            livingWildcards === 0);
+        if (keeperWon) {
+          bonus = 350;
+          isWinner = true;
+          statusLabel = "OATH KEPT";
+        } else {
+          bonus = 100;
+          isWinner = false;
+          statusLabel = codeBroken ? "OATH BROKEN" : "FAILED OATH";
+        }
+      } else if (p.role === "GLUTTON") {
+        if (quota >= GAME_CONFIG.GLUTTON_QUOTA) {
+          bonus = 400;
+          isWinner = true;
+          statusLabel =
+            finalWinnerType === "GLUTTON_DOMINANT"
+              ? "GLUTTON DOMINANT"
+              : "GLUTTON FED";
+        } else {
+          bonus = 50 * quota;
+          isWinner = false;
+          statusLabel = "QUOTA MISSED";
+        }
+      } else if (p.role === "SMUGGLER") {
+        bonus = 150 * room.smugglerDeliveries;
+        isWinner = false;
+        statusLabel = "HEIST FAILED";
+      }
+    }
+
+    const survivalBase = st.daysSurvived * 100;
+    const vitalsBonus = p.alive ? p.hp * 2 + Math.floor(p.hunger * 1.5) : 0;
+    const actionBonus =
+      st.rationsShared * 100 +
+      st.scrapsTaken * 30 +
+      st.cctvScans * 45 +
+      Math.min(200, st.damageDealt * 3) +
+      st.traysBreached * 40 +
+      (p.alive && !codeBroken ? 150 : 0) -
+      (p.role === "GLUTTON" ? 0 : st.hoardsTriggered * 25);
+
+    const score = Math.max(0, Math.round(survivalBase + vitalsBonus + actionBonus + bonus));
+    outcomes.set(p._id, {
+      score,
+      rank: gradeFromScore(score),
+      isWinner,
+      statusLabel,
+    });
+  }
+
+  if (finalWinnerType === "ALL_DEAD" && players.length > 0) {
+    let top = players[0];
+    let topScore = outcomes.get(top._id)?.score ?? -1;
+    for (const p of players) {
+      const s = outcomes.get(p._id)?.score ?? -1;
+      if (s > topScore) {
+        top = p;
+        topScore = s;
+      }
+    }
+    const prev = outcomes.get(top._id)!;
+    outcomes.set(top._id, { ...prev, statusLabel: "TOP CORPSE" });
+  }
+
+  let summary = "";
+  if (finalWinnerType === "SMUGGLER") {
+    const smuggler = players.find((p) => p.role === "SMUGGLER");
+    summary = `${smuggler?.nickname ?? "UNKNOWN"} SMUGGLED THE CONTRABAND TRAY UNTOUCHED TO THE PIT FLOOR (${formatDayCode(room.day)}).`;
+  } else if (finalWinnerType === "ALL_DEAD") {
+    summary = "PIT CONSUMED ALL. ZERO INMATES REMAIN.";
+  } else if (finalWinnerType === "LAST_ALIVE") {
+    const lone = alivePlayers[0];
+    summary = `${lone?.nickname ?? "UNKNOWN"} IS THE LAST INMATE BREATHING IN THE CONCRETE PIT.`;
+  } else {
+    const names = alivePlayers.map((p) => p.nickname).join(", ");
+    summary = `${alivePlayers.length} INMATES SURVIVED ALL ${GAME_CONFIG.MAX_DAYS} DAYS: ${names}.`;
+    if (winnerTags.includes("GLUTTON_DOMINANT")) {
+      summary += " // GLUTTON DOMINANT";
+    } else if (winnerTags.includes("GLUTTON_FED")) {
+      summary += " // GLUTTON FED";
+    }
+  }
+
+  return {
+    winnerType: finalWinnerType,
+    winnerTags,
+    summary,
+    outcomes,
+  };
+}
+
+export async function finalizeMatch(
   ctx: MutationCtx,
   room: RoomDoc,
-  now: number
-): Promise<boolean> {
-  const players = await getRoomPlayers(ctx, room._id);
-  const alive = players.filter((p) => p.alive);
-  if (alive.length > 1) return false;
+  players: PlayerDoc[],
+  winnerType: WinnerType,
+  now: number,
+  overrideToken?: number
+): Promise<void> {
+  const result = evaluateEndOutcomes(room, players, winnerType);
+  for (const p of players) {
+    const o = result.outcomes.get(p._id);
+    if (o) {
+      await ctx.db.patch(p._id, {
+        score: o.score,
+        pendingThermal: false,
+        lockdownReady: false,
+      });
+    }
+  }
 
-  const summary =
-    alive.length === 1
-      ? `${alive[0].nickname} IS THE LAST INMATE BREATHING IN THE CONCRETE PIT.`
-      : "NO SURVIVORS REMAIN IN THE CONCRETE PIT.";
-
+  const nextToken = overrideToken ?? room.phaseToken + 1;
   await ctx.db.patch(room._id, {
     phase: "ENDED",
-    phaseToken: room.phaseToken + 1,
+    phaseToken: nextToken,
     phaseEndsAt: 0,
-    winnerType: "LAST_ALIVE",
-    winnerSummary: summary,
+    thermalEndsAt: undefined,
+    lockdownOriginalEndsAt: undefined,
+    readyPlayerIds: [],
+    winnerType: result.winnerType,
+    winnerTags: result.winnerTags,
+    winnerSummary: result.summary,
   });
 
   await logEvent(ctx, {
     roomId: room._id,
     day: room.day,
     type: "SYSTEM",
-    text: `MATCH CONCLUDED // ${summary}`,
+    text:
+      result.winnerType === "SMUGGLER"
+        ? `SMUGGLER VICTORY // ${result.summary}`
+        : `MATCH CONCLUDED // ${result.summary}`,
+    createdAt: now,
+  });
+}
+
+export async function maybeFinalizeOnAliveCount(
+  ctx: MutationCtx,
+  room: RoomDoc,
+  now: number,
+  overrideToken?: number
+): Promise<boolean> {
+  const players = await getRoomPlayers(ctx, room._id);
+  const alive = players.filter((p) => p.alive);
+  if (alive.length === 0) {
+    await finalizeMatch(ctx, room, players, "ALL_DEAD", now, overrideToken);
+    return true;
+  }
+  if (alive.length === 1) {
+    await finalizeMatch(ctx, room, players, "LAST_ALIVE", now, overrideToken);
+    return true;
+  }
+  return false;
+}
+
+export async function handleKillAndLoot(
+  ctx: MutationCtx,
+  room: RoomDoc,
+  attacker: PlayerDoc,
+  victim: PlayerDoc,
+  deathReason: string,
+  now: number
+): Promise<void> {
+  const updatedManifest = markVictimManifestGhost(
+    room.manifest as ManifestEntry[] | undefined,
+    victim
+  );
+  const updatedBloodyFloors = addBloodyFloor(room.bloodyFloors, victim.floor);
+
+  const lootedRations = victim.pocketRations;
+  let newAttackerItem = attacker.item;
+  let newAttackerCharges = attacker.itemChargesLeft;
+  let lootNote = "";
+
+  if (victim.itemChargesLeft > 0) {
+    if (
+      victim.item === "PILLS" ||
+      victim.item === "ZIP_TIES" ||
+      victim.item === "WINCH_CABLE"
+    ) {
+      if (attacker.item === victim.item) {
+        newAttackerCharges += 1;
+        lootNote = ` + 1 ${victim.item} CHARGE`;
+      } else if (attacker.itemChargesLeft <= 0) {
+        newAttackerItem = victim.item;
+        newAttackerCharges = 1;
+        lootNote = ` + ${victim.item} (1 CHARGE)`;
+      } else {
+        lootNote = ` (${victim.item} LEFT BEHIND — SLOT FULL)`;
+      }
+    } else if (victim.item === "TAINTED_CAN") {
+      lootNote = " (TAINTED CAN DESTROYED)";
+    }
+    // CROWBAR is never duplicated beyond 1/day
+  }
+
+  await ctx.db.patch(victim._id, {
+    hp: 0,
+    alive: false,
+    pocketRations: 0,
+    itemChargesLeft: 0,
+    pendingThermal: false,
+    lockdownReady: false,
+    lastAction: "KILLED",
+    deathReason,
+  });
+
+  const newAttackerPanic = clamp(
+    attacker.panic + GAME_CONFIG.KILL_PANIC_SHOCK,
+    0,
+    GAME_CONFIG.MAX_PANIC
+  );
+
+  await ctx.db.patch(attacker._id, {
+    pocketRations: attacker.pocketRations + lootedRations,
+    item: newAttackerItem,
+    itemChargesLeft: newAttackerCharges,
+    panic: newAttackerPanic,
+    bloodStained: true,
+    weightPenalty: true,
+  });
+
+  await ctx.db.patch(room._id, {
+    manifest: updatedManifest,
+    bloodyFloors: updatedBloodyFloors,
+  });
+
+  await logEvent(ctx, {
+    roomId: room._id,
+    day: room.day,
+    type: "DEATH",
+    text: `FLATLINE DETECTED — ${formatFloorCode(victim.floor)} // ${victim.nickname} ELIMINATED.`,
+    floor: victim.floor,
     createdAt: now,
   });
 
-  return true;
+  await logEvent(ctx, {
+    roomId: room._id,
+    day: room.day,
+    type: "SYSTEM",
+    text: `RECEIPT // HANDS BLOOD-STAINED (ELIMINATION). LOOTED ${lootedRations} POCKET RATION(S)${lootNote}. +${GAME_CONFIG.KILL_PANIC_SHOCK} PANIC.`,
+    floor: victim.floor,
+    visibleOnlyTo: attacker._id,
+    createdAt: now + 1,
+  });
+}
+
+export async function executePassRationDownCore(
+  ctx: MutationCtx,
+  room: RoomDoc,
+  player: PlayerDoc,
+  players: PlayerDoc[],
+  now: number
+): Promise<PlayerDoc> {
+  if (room.phase !== "DROP" && room.phase !== "LOCKDOWN") {
+    throw new Error("CAN ONLY PASS RATIONS DURING DROP OR LOCKDOWN");
+  }
+  if (!player.alive) throw new Error("INMATE CANNOT ACT");
+  if (now < player.restrainedUntil) {
+    throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+  }
+  if (player.floor >= room.totalFloors) {
+    throw new Error("NO LEVEL BELOW YOUR CELL");
+  }
+  if (player.pocketRations <= 0) {
+    throw new Error("NEED AT LEAST 1 POCKET RATION TO PASS DOWN");
+  }
+
+  const below = players
+    .filter((p) => p.alive && p.floor === player.floor + 1)
+    .sort((a, b) => a.hunger - b.hunger);
+  if (below.length === 0) {
+    throw new Error("NO LIVING INMATES ON LEVEL BELOW");
+  }
+  const recipient = below[0];
+  const st = getStats(player);
+
+  await ctx.db.patch(player._id, {
+    pocketRations: player.pocketRations - 1,
+    panic: clamp(
+      player.panic - GAME_CONFIG.PASS_RATION_PANIC_RELIEF,
+      0,
+      GAME_CONFIG.MAX_PANIC
+    ),
+    lastAction: `PASSED RATION TO ${formatFloorCode(recipient.floor)}`,
+    stats: { ...st, rationsShared: st.rationsShared + 1 },
+  });
+  await ctx.db.patch(recipient._id, {
+    pocketRations: recipient.pocketRations + 1,
+  });
+
+  await logEvent(ctx, {
+    roomId: room._id,
+    day: room.day,
+    type: "SYSTEM",
+    text: `RATION PASSED // ${player.nickname} LOWERED 1 POCKET RATION FROM ${formatFloorCode(player.floor)} TO ${formatFloorCode(recipient.floor)}.`,
+    floor: recipient.floor,
+    createdAt: now,
+  });
+  return recipient;
+}
+
+export async function executeQuickPingCore(
+  ctx: MutationCtx,
+  room: RoomDoc,
+  player: PlayerDoc,
+  ping: QuickPingText,
+  now: number
+): Promise<void> {
+  if (
+    room.phase !== "PRE_DROP" &&
+    room.phase !== "DROP" &&
+    room.phase !== "LOCKDOWN"
+  ) {
+    throw new Error("QUICK PINGS ONLY AVAILABLE DURING ACTIVE PLAY");
+  }
+  if (!player.alive || player.floor <= 0) {
+    throw new Error("INMATE CANNOT PING");
+  }
+
+  const text = `[PING] ${ping}`;
+  if (player.floor > 1) {
+    await ctx.db.insert("messages", {
+      roomId: room._id,
+      day: room.day,
+      floor: player.floor - 1,
+      isDeadChannel: false,
+      senderName: player.nickname,
+      senderFloor: player.floor,
+      text,
+      createdAt: now,
+    });
+  }
+  if (player.floor < room.totalFloors) {
+    await ctx.db.insert("messages", {
+      roomId: room._id,
+      day: room.day,
+      floor: player.floor + 1,
+      isDeadChannel: false,
+      senderName: player.nickname,
+      senderFloor: player.floor,
+      text,
+      createdAt: now + 1,
+    });
+  }
+  if (room.totalFloors <= 1) {
+    await ctx.db.insert("messages", {
+      roomId: room._id,
+      day: room.day,
+      floor: player.floor,
+      isDeadChannel: false,
+      senderName: player.nickname,
+      senderFloor: player.floor,
+      text,
+      createdAt: now,
+    });
+  }
+}
+
+export async function resolveThermalForPlayer(
+  ctx: MutationCtx,
+  room: RoomDoc,
+  player: PlayerDoc,
+  players: PlayerDoc[],
+  choice: ThermalChoice,
+  now: number,
+  isAutoTimeout = false
+): Promise<void> {
+  if (!player.alive || !player.pendingThermal) return;
+  const thermalMode = getThermalMode(room.day);
+  const scar = getScarForDay(room.day);
+  const st = getStats(player);
+
+  if (choice === "DUMP") {
+    const newPanic = clamp(
+      player.panic - GAME_CONFIG.THERMAL_DUMP_PANIC_RELIEF,
+      0,
+      GAME_CONFIG.MAX_PANIC
+    );
+    const below =
+      player.floor < room.totalFloors
+        ? players
+            .filter((p) => p.alive && p.floor === player.floor + 1)
+            .sort((a, b) => a.hunger - b.hunger)
+        : [];
+    const recipient = below[0];
+
+    await ctx.db.patch(player._id, {
+      pendingThermal: false,
+      panic: newPanic,
+      lastAction: isAutoTimeout ? "AUTO-DUMPED PLATE" : "DUMPED PLATE",
+      stats: recipient ? { ...st, rationsShared: st.rationsShared + 1 } : st,
+    });
+
+    if (recipient) {
+      recipient.pocketRations += 1;
+      await ctx.db.patch(recipient._id, {
+        pocketRations: recipient.pocketRations,
+      });
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "SYSTEM",
+        text: `THERMAL ${isAutoTimeout ? "AUTO-DUMP" : "DUMP"} // ${player.nickname} DROPPED AN UNSEALED PLATE TO ${formatFloorCode(recipient.floor)}.`,
+        floor: recipient.floor,
+        createdAt: now,
+      });
+    } else {
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "SYSTEM",
+        text: `THERMAL ${isAutoTimeout ? "AUTO-DUMP" : "DUMP"} // ${player.nickname} JETTISONED AN UNSEALED PLATE INTO THE PIT VOID.`,
+        floor: player.floor,
+        createdAt: now,
+      });
+    }
+  } else if (choice === "FORCE_EAT") {
+    const newHp = clamp(
+      player.hp - GAME_CONFIG.THERMAL_FORCE_EAT_HP,
+      0,
+      GAME_CONFIG.MAX_TEMP_HP
+    );
+    const newHunger = clamp(
+      player.hunger + GAME_CONFIG.RATION_HUNGER_GAIN,
+      0,
+      GAME_CONFIG.MAX_HUNGER
+    );
+    if (newHp <= 0) {
+      await ctx.db.patch(player._id, {
+        pendingThermal: false,
+        hp: 0,
+        hunger: newHunger,
+        alive: false,
+        lockdownReady: false,
+        lastAction: "THERMAL COLLAPSE",
+        deathReason:
+          thermalMode === "SCORCH" ? "THERMAL SINGE" : "CRYO-FREEZE SHOCK",
+      });
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "DEATH",
+        text: `FLATLINE DETECTED — ${formatFloorCode(player.floor)} // ${player.nickname} COLLAPSED FORCING A PLATE.`,
+        floor: player.floor,
+        createdAt: now,
+      });
+    } else {
+      await ctx.db.patch(player._id, {
+        pendingThermal: false,
+        hp: newHp,
+        hunger: newHunger,
+        lastAction: "FORCE-ATE PLATE",
+      });
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "SYSTEM",
+        text: `THERMAL OVERRIDE // FORCE-ATE UNSEALED PLATE (+${GAME_CONFIG.RATION_HUNGER_GAIN} HGR, -${GAME_CONFIG.THERMAL_FORCE_EAT_HP} HP, NO SCAR).`,
+        floor: player.floor,
+        visibleOnlyTo: player._id,
+        createdAt: now,
+      });
+    }
+  } else {
+    // SEAL & KEEP
+    const hpLoss =
+      player.role === "GLUTTON"
+        ? GAME_CONFIG.GLUTTON_THERMAL_SEAL_HP
+        : GAME_CONFIG.THERMAL_SEAL_HP;
+    const newHp = clamp(player.hp - hpLoss, 0, GAME_CONFIG.MAX_TEMP_HP);
+    const newPanic = clamp(
+      player.panic + GAME_CONFIG.THERMAL_SEAL_PANIC,
+      0,
+      GAME_CONFIG.MAX_PANIC
+    );
+    const nextQuota =
+      (player.gluttonQuota ?? 0) + (player.role === "GLUTTON" ? 1 : 0);
+
+    await ctx.db.patch(room._id, {
+      weightAlarmFloor: player.floor,
+      weightAlarmAt: now,
+    });
+
+    await logEvent(ctx, {
+      roomId: room._id,
+      day: room.day,
+      type: "ALARM",
+      text: `THERMAL ALARM ON ${formatFloorCode(player.floor)} // ${thermalMode === "SCORCH" ? "THERMAL SCORCH" : "CRYO-FREEZE"} OVERRIDE SEALED.`,
+      floor: player.floor,
+      createdAt: now,
+    });
+
+    await logEvent(ctx, {
+      roomId: room._id,
+      day: room.day,
+      type: "SYSTEM",
+      text: `THERMAL OVERRIDE // YOU SEALED AN EXTRA PLATE (-${hpLoss} HP, +${GAME_CONFIG.THERMAL_SEAL_PANIC} PANIC, ${scar}).`,
+      floor: player.floor,
+      visibleOnlyTo: player._id,
+      createdAt: now + 1,
+    });
+
+    if (newHp <= 0) {
+      await ctx.db.patch(player._id, {
+        pendingThermal: false,
+        hp: 0,
+        panic: newPanic,
+        alive: false,
+        lockdownReady: false,
+        scar,
+        codeBroken: true,
+        gluttonQuota: nextQuota,
+        weightPenalty: true,
+        lastAction: "THERMAL COLLAPSE",
+        deathReason:
+          thermalMode === "SCORCH"
+            ? "THERMAL SCORCH OVERRIDE"
+            : "CRYO-FREEZE OVERRIDE",
+      });
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "DEATH",
+        text: `FLATLINE DETECTED — ${formatFloorCode(player.floor)} // ${player.nickname} OVERHEATED.`,
+        floor: player.floor,
+        createdAt: now + 2,
+      });
+    } else {
+      await ctx.db.patch(player._id, {
+        pendingThermal: false,
+        hp: newHp,
+        panic: newPanic,
+        pocketRations: player.pocketRations + 1,
+        scar,
+        codeBroken: true,
+        gluttonQuota: nextQuota,
+        weightPenalty: true,
+        lastAction: `SEALED PLATE (${scar})`,
+      });
+      if (newPanic >= GAME_CONFIG.HIGH_PANIC_THRESHOLD) {
+        await spawnHallucinationForPlayer(
+          ctx,
+          room,
+          { ...player, hp: newHp, panic: newPanic },
+          players,
+          now + 2
+        );
+      }
+    }
+  }
+
+  // Clear thermalEndsAt when no alive players still hold pendingThermal
+  const refreshed = await getRoomPlayers(ctx, room._id);
+  const anyStillPending = refreshed.some((p) => p.alive && p.pendingThermal);
+  if (!anyStillPending) {
+    await ctx.db.patch(room._id, { thermalEndsAt: undefined });
+  }
+}
+
+export async function reconcileLockdownReadySkip(
+  ctx: MutationCtx,
+  room: RoomDoc,
+  now: number
+): Promise<void> {
+  if (room.phase !== "LOCKDOWN") return;
+  const players = await getRoomPlayers(ctx, room._id);
+  const aliveHumans = players.filter((p) => !p.isBot && p.alive);
+  const readyPlayerIds = aliveHumans
+    .filter((p) => Boolean(p.lockdownReady))
+    .map((p) => p._id);
+  const allHumansReady =
+    aliveHumans.length > 0 && readyPlayerIds.length === aliveHumans.length;
+  const anyPendingThermal = players.some((p) => p.alive && p.pendingThermal);
+
+  if (allHumansReady && !room.lockdownOriginalEndsAt) {
+    const origEndsAt = room.phaseEndsAt;
+    const nextToken = room.phaseToken + 1;
+    const newEndsAt = Math.min(
+      origEndsAt,
+      now + GAME_CONFIG.LOCKDOWN_READY_SKIP_MS
+    );
+    await ctx.db.patch(room._id, {
+      phaseToken: nextToken,
+      lockdownOriginalEndsAt: origEndsAt,
+      phaseEndsAt: newEndsAt,
+      readyPlayerIds,
+    });
+    await ctx.scheduler.runAfter(
+      Math.max(50, newEndsAt - now),
+      advancePhaseRef,
+      { roomId: room._id, expectedToken: nextToken }
+    );
+    if (anyPendingThermal && room.thermalEndsAt && room.thermalEndsAt > now) {
+      await ctx.scheduler.runAfter(
+        Math.max(50, room.thermalEndsAt - now),
+        resolveThermalTimeoutsRef,
+        { roomId: room._id, expectedToken: nextToken }
+      );
+    }
+  } else if (!allHumansReady && room.lockdownOriginalEndsAt) {
+    const nextToken = room.phaseToken + 1;
+    const restoredEndsAt = Math.max(now + 250, room.lockdownOriginalEndsAt);
+    await ctx.db.patch(room._id, {
+      phaseToken: nextToken,
+      phaseEndsAt: restoredEndsAt,
+      lockdownOriginalEndsAt: undefined,
+      readyPlayerIds,
+    });
+    await ctx.scheduler.runAfter(
+      Math.max(50, restoredEndsAt - now),
+      advancePhaseRef,
+      { roomId: room._id, expectedToken: nextToken }
+    );
+    if (anyPendingThermal && room.thermalEndsAt && room.thermalEndsAt > now) {
+      await ctx.scheduler.runAfter(
+        Math.max(50, room.thermalEndsAt - now),
+        resolveThermalTimeoutsRef,
+        { roomId: room._id, expectedToken: nextToken }
+      );
+    }
+  } else {
+    await ctx.db.patch(room._id, { readyPlayerIds });
+  }
 }
 
 function assertSlabActionAllowed(
@@ -340,6 +1439,9 @@ function assertSlabActionAllowed(
   }
   if (now < player.intimidatedUntil) {
     throw new Error("YOU ARE INTIMIDATED BY A CROWBAR");
+  }
+  if (now < (player.shovedUntil ?? 0)) {
+    throw new Error("YOU WERE SHOVED BACK FROM THE SLAB");
   }
 }
 
@@ -378,6 +1480,11 @@ export const createRoom = mutation({
       contrabandIntact: true,
       smugglerDeliveries: 0,
       createdAt: now,
+      lobbyPreset: "HYBRID",
+      commsMode: "OPEN_DISCORD",
+      bloodyFloors: [],
+      manifest: [],
+      readyPlayerIds: [],
     })) as RoomId;
 
     await ctx.db.insert("players", {
@@ -386,23 +1493,7 @@ export const createRoom = mutation({
       nickname,
       isBot: false,
       isHost: true,
-      role: "INMATE",
-      alive: true,
-      floor: 0,
-      slotIndex: 0,
-      hp: GAME_CONFIG.START_HP,
-      hunger: GAME_CONFIG.START_HUNGER,
-      panic: GAME_CONFIG.START_PANIC,
-      item: "CROWBAR",
-      itemChargesLeft: 1,
-      pocketRations: 0,
-      cctvChargesLeft: GAME_CONFIG.CCTV_MAX_CHARGES,
-      cctvUsedThisDrop: false,
-      restrainedUntil: 0,
-      intimidatedUntil: 0,
-      poisonedPending: false,
-      lastAction: "AWAITING DROP",
-      joinedAt: now,
+      ...createFreshPlayerFields("CROWBAR", CHOSEN_PLATES[0].id, now),
     });
 
     return { roomId, code };
@@ -452,23 +1543,11 @@ export const joinRoom = mutation({
       nickname: sanitizeNickname(args.nickname),
       isBot: false,
       isHost: false,
-      role: "INMATE",
-      alive: true,
-      floor: 0,
-      slotIndex: 0,
-      hp: GAME_CONFIG.START_HP,
-      hunger: GAME_CONFIG.START_HUNGER,
-      panic: GAME_CONFIG.START_PANIC,
-      item: "CROWBAR",
-      itemChargesLeft: 1,
-      pocketRations: 0,
-      cctvChargesLeft: GAME_CONFIG.CCTV_MAX_CHARGES,
-      cctvUsedThisDrop: false,
-      restrainedUntil: 0,
-      intimidatedUntil: 0,
-      poisonedPending: false,
-      lastAction: "AWAITING DROP",
-      joinedAt: now,
+      ...createFreshPlayerFields(
+        "CROWBAR",
+        CHOSEN_PLATES[players.length % CHOSEN_PLATES.length].id,
+        now
+      ),
     });
 
     return { roomId: room._id, code: room.code };
@@ -491,7 +1570,7 @@ export const setLoadout = mutation({
 
     await ctx.db.patch(player._id, {
       item: args.item,
-      itemChargesLeft: 1,
+      itemChargesLeft: getInitialItemCharges(args.item),
     });
     return null;
   },
@@ -518,6 +1597,65 @@ export const setFillWithBots = mutation({
   },
 });
 
+export const setLobbyPreset = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+    preset: lobbyPresetValidator,
+  },
+  handler: async (ctx, args) => {
+    const room = await getRoom(ctx, args.roomId);
+    if (!room || room.phase !== "LOBBY") {
+      throw new Error("PRESET CAN ONLY BE CHANGED IN LOBBY");
+    }
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player || !player.isHost) {
+      throw new Error("ONLY THE HOST CAN CHANGE LOBBY PRESET");
+    }
+    await ctx.db.patch(room._id, { lobbyPreset: args.preset });
+    return null;
+  },
+});
+
+export const setCommsMode = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+    mode: commsModeValidator,
+  },
+  handler: async (ctx, args) => {
+    const room = await getRoom(ctx, args.roomId);
+    if (!room || room.phase !== "LOBBY") {
+      throw new Error("COMMS MODE CAN ONLY BE CHANGED IN LOBBY");
+    }
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player || !player.isHost) {
+      throw new Error("ONLY THE HOST CAN CHANGE COMMS MODE");
+    }
+    await ctx.db.patch(room._id, { commsMode: args.mode });
+    return null;
+  },
+});
+
+export const setChosenPlate = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+    plate: plateIdValidator,
+  },
+  handler: async (ctx, args) => {
+    const room = await getRoom(ctx, args.roomId);
+    if (!room || room.phase !== "LOBBY") {
+      throw new Error("CHOSEN PLATE CAN ONLY BE CHANGED IN LOBBY");
+    }
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player) throw new Error("INMATE RECORD NOT FOUND");
+
+    await ctx.db.patch(player._id, { chosenPlate: args.plate });
+    return null;
+  },
+});
+
 export const startMatch = mutation({
   args: {
     roomId: v.id("rooms"),
@@ -536,7 +1674,6 @@ export const startMatch = mutation({
     const now = Date.now();
     const existingPlayers = await getRoomPlayers(ctx, room._id);
 
-    // Clear stale bots from any previous round
     for (const p of existingPlayers) {
       if (p.isBot) {
         await ctx.db.delete(p._id);
@@ -560,29 +1697,15 @@ export const startMatch = mutation({
       for (let i = 0; i < botsNeeded; i++) {
         const callsign = availableCallsigns[i] ?? `UNIT-${i + 1}`;
         const botItem = itemPool[i % itemPool.length];
+        const botPlate = CHOSEN_PLATES[(humans.length + i) % CHOSEN_PLATES.length].id;
         await ctx.db.insert("players", {
           roomId: room._id,
           sessionId: `bot-${room._id}-${i}-${now}`,
           nickname: callsign,
           isBot: true,
           isHost: false,
-          role: "INMATE",
-          alive: true,
-          floor: 0,
-          slotIndex: 0,
-          hp: GAME_CONFIG.START_HP,
-          hunger: GAME_CONFIG.START_HUNGER,
-          panic: GAME_CONFIG.START_PANIC,
-          item: botItem,
-          itemChargesLeft: 1,
-          pocketRations: 0,
-          cctvChargesLeft: GAME_CONFIG.CCTV_MAX_CHARGES,
-          cctvUsedThisDrop: false,
-          restrainedUntil: 0,
-          intimidatedUntil: 0,
-          poisonedPending: false,
+          ...createFreshPlayerFields(botItem, botPlate, now + i + 1),
           lastAction: "ASSIGNED TO CELL",
-          joinedAt: now + i + 1,
         });
       }
     }
@@ -624,33 +1747,25 @@ export const startMatch = mutation({
       for (const h of oldHalls) await ctx.db.delete(h._id);
     }
 
-    // Reset vitals and pick 1 random SMUGGLER
-    const smugglerIndex = Math.floor(Math.random() * allPlayers.length);
-    const smuggler = allPlayers[smugglerIndex];
+    const preset: LobbyPreset = room.lobbyPreset ?? "HYBRID";
+    const assignedRoles = seedRolesForPlayers(allPlayers, preset);
 
     for (let i = 0; i < allPlayers.length; i++) {
       const p = allPlayers[i];
-      const role: RoleId = i === smugglerIndex ? "SMUGGLER" : "INMATE";
+      const role = assignedRoles.get(p._id) ?? "INMATE";
+      const plate = p.chosenPlate ?? CHOSEN_PLATES[i % CHOSEN_PLATES.length].id;
       await ctx.db.patch(p._id, {
+        ...createFreshPlayerFields(p.item, plate, p.joinedAt),
         role,
-        alive: true,
-        hp: GAME_CONFIG.START_HP,
-        hunger: GAME_CONFIG.START_HUNGER,
-        panic: GAME_CONFIG.START_PANIC,
-        itemChargesLeft: 1,
-        pocketRations: 0,
-        cctvChargesLeft: GAME_CONFIG.CCTV_MAX_CHARGES,
-        cctvUsedThisDrop: false,
-        restrainedUntil: 0,
-        intimidatedUntil: 0,
-        poisonedPending: false,
         lastAction: "ASSIGNED TO CELL",
-        deathReason: undefined,
       });
     }
 
     const refreshed = await getRoomPlayers(ctx, room._id);
-    const totalFloors = await assignFloorsForAlive(ctx, refreshed);
+    const totalFloors = await assignFloorsForAlive(ctx, refreshed, {
+      isDay1: true,
+      prevTotalFloors: 0,
+    });
     const rationsTotal = calcRationsForDay(refreshed.length);
     const nextToken = room.phaseToken + 1;
 
@@ -673,24 +1788,54 @@ export const startMatch = mutation({
       weightAlarmAt: undefined,
       winnerType: undefined,
       winnerSummary: undefined,
+      winnerTags: undefined,
+      thermalEndsAt: undefined,
+      lockdownOriginalEndsAt: undefined,
+      scrapedFloor: undefined,
+      hoistLockedFloor: undefined,
+      bloodyFloors: [],
+      manifest: [],
+      readyPlayerIds: [],
     });
 
     await logEvent(ctx, {
       roomId: room._id,
       day: 1,
       type: "SYSTEM",
-      text: `${formatDayCode(1)} // CONCRETE PIT SEALED. ${refreshed.length} INMATES ACROSS ${totalFloors} LEVELS.`,
+      text: `${formatDayCode(1)} // CONCRETE PIT SEALED. ${refreshed.length} INMATES ACROSS ${totalFloors} LEVELS (${preset}).`,
       createdAt: now,
     });
 
-    await logEvent(ctx, {
-      roomId: room._id,
-      day: 1,
-      type: "SYSTEM",
-      text: "COVERT DIRECTIVE: YOU ARE THE SMUGGLER. LET THE CONTRABAND TRAY REACH THE BOTTOM UNTOUCHED (2X OR 1X ON DAY 3+).",
-      visibleOnlyTo: smuggler._id,
-      createdAt: now + 1,
-    });
+    for (const p of refreshed) {
+      if (p.role === "SMUGGLER") {
+        await logEvent(ctx, {
+          roomId: room._id,
+          day: 1,
+          type: "SYSTEM",
+          text: `COVERT DIRECTIVE: YOU ARE THE SMUGGLER. LET THE CONTRABAND TRAY REACH THE BOTTOM UNTOUCHED (${GAME_CONFIG.SMUGGLER_DELIVERIES_REQUIRED}X, OR 1X ON DAY ${GAME_CONFIG.SMUGGLER_SHORTCUT_MIN_DAY}+ AT ${GAME_CONFIG.SMUGGLER_SHORTCUT_MIN_PLAYERS}P+ ON BOTTOM LEVEL).`,
+          visibleOnlyTo: p._id,
+          createdAt: now + 1,
+        });
+      } else if (p.role === "GLUTTON") {
+        await logEvent(ctx, {
+          roomId: room._id,
+          day: 1,
+          type: "SYSTEM",
+          text: `COVERT DIRECTIVE: YOU ARE THE GLUTTON. SURVIVE DAY ${GAME_CONFIG.MAX_DAYS} WITH ${GAME_CONFIG.GLUTTON_QUOTA}+ RIVAL PLATES OR THERMAL SEALS (HALVED -${GAME_CONFIG.GLUTTON_THERMAL_SEAL_HP} HP SEAL COST).`,
+          visibleOnlyTo: p._id,
+          createdAt: now + 1,
+        });
+      } else if (p.role === "KEEPER") {
+        await logEvent(ctx, {
+          roomId: room._id,
+          day: 1,
+          type: "SYSTEM",
+          text: "COVERT DIRECTIVE: YOU ARE THE KEEPER. KEEP THE PIT CODE & SURVIVE. YOUR CCTV PEEK DISPLAYS [CODE: CLEAN | FLAGGED].",
+          visibleOnlyTo: p._id,
+          createdAt: now + 1,
+        });
+      }
+    }
 
     await ctx.scheduler.runAfter(
       GAME_CONFIG.CHAPTER_CARD_MS,
@@ -698,6 +1843,28 @@ export const startMatch = mutation({
       { roomId: room._id, expectedToken: nextToken }
     );
 
+    return null;
+  },
+});
+
+export const resolveThermalTimeouts = internalMutation({
+  args: {
+    roomId: v.id("rooms"),
+    expectedToken: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const room = await getRoom(ctx, args.roomId);
+    if (!room || room.phaseToken !== args.expectedToken) return null;
+    if (room.phase !== "LOCKDOWN") return null;
+
+    const now = Date.now();
+    const players = await getRoomPlayers(ctx, room._id);
+    for (const p of players) {
+      if (p.alive && p.pendingThermal) {
+        await resolveThermalForPlayer(ctx, room, p, players, "DUMP", now, true);
+      }
+    }
+    await ctx.db.patch(room._id, { thermalEndsAt: undefined });
     return null;
   },
 });
@@ -723,25 +1890,33 @@ export const advancePhase = internalMutation({
     if (room.phase === "CHAPTER_CARD") {
       const alive = players.filter((p) => p.alive);
       if (alive.length <= 1) {
-        await maybeEndIfLastAlive(ctx, room, now);
+        await maybeFinalizeOnAliveCount(ctx, room, now, nextToken);
         return null;
       }
 
       const rationsTotal = calcRationsForDay(alive.length);
+      const manifest = buildManifestForDay(alive, rationsTotal);
+
       for (const p of alive) {
         await ctx.db.patch(p._id, {
           cctvUsedThisDrop: false,
           restrainedUntil: 0,
           intimidatedUntil: 0,
+          shovedUntil: 0,
+          shoveUsedThisDrop: false,
+          brawlUsedThisLockdown: false,
+          pendingThermal: false,
+          lockdownReady: false,
         });
       }
 
       await ctx.db.patch(room._id, {
-        phase: "DROP",
+        phase: "PRE_DROP",
         phaseToken: nextToken,
         slabFloor: 1,
         rationsTotal,
         rationsRemaining: rationsTotal,
+        manifest,
         poisonedNextRation: false,
         poisonedByPlayerId: undefined,
         contrabandIntact: true,
@@ -749,32 +1924,79 @@ export const advancePhase = internalMutation({
         contrabandBreachedBy: undefined,
         weightAlarmFloor: undefined,
         weightAlarmAt: undefined,
-        phaseEndsAt: now + GAME_CONFIG.DROP_FLOOR_MS,
+        scrapedFloor: undefined,
+        thermalEndsAt: undefined,
+        lockdownOriginalEndsAt: undefined,
+        readyPlayerIds: [],
+        phaseEndsAt: now + GAME_CONFIG.PRE_DROP_MS,
       });
 
       await logEvent(ctx, {
         roomId: room._id,
         day: room.day,
         type: "SYSTEM",
-        text: `THE SLAB DESCENDS TO ${formatFloorCode(1)}. ${rationsTotal} RATIONS + SEALED CONTRABAND TRAY.`,
+        text: `PRE-DROP // MANIFEST POSTED (${rationsTotal} PLATES). ${formatFloorCode(1)} HATCH OPENS IN ${Math.round(GAME_CONFIG.PRE_DROP_MS / 1000)}S.`,
+        createdAt: now,
+      });
+
+      await ctx.scheduler.runAfter(1400, runBotTickRef, {
+        roomId: room._id,
+        expectedToken: nextToken,
+        isFollowUp: false,
+      });
+      await ctx.scheduler.runAfter(GAME_CONFIG.PRE_DROP_MS, advancePhaseRef, {
+        roomId: room._id,
+        expectedToken: nextToken,
+      });
+      return null;
+    }
+
+    if (room.phase === "PRE_DROP") {
+      const alive = players.filter((p) => p.alive);
+      if (alive.length <= 1) {
+        await maybeFinalizeOnAliveCount(ctx, room, now, nextToken);
+        return null;
+      }
+
+      const dropDuration = getDropDurationMs(
+        room.rationsRemaining,
+        room.contrabandIntact
+      );
+      await ctx.db.patch(room._id, {
+        phase: "DROP",
+        phaseToken: nextToken,
+        slabFloor: 1,
+        scrapedFloor: undefined,
+        phaseEndsAt: now + dropDuration,
+      });
+
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "SYSTEM",
+        text: `THE SLAB DESCENDS TO ${formatFloorCode(1)}. ${room.rationsTotal} RATIONS + SEALED CONTRABAND TRAY.`,
         floor: 1,
         createdAt: now,
       });
 
       const hasHumanOnFloor1 = alive.some((p) => !p.isBot && p.floor === 1);
-      const [firstTickMs, secondTickMs] =
-        getDropBotTickDelays(hasHumanOnFloor1);
+      const [firstTickMs, secondTickMs] = getDropBotTickDelays(
+        hasHumanOnFloor1,
+        dropDuration
+      );
       await ctx.scheduler.runAfter(firstTickMs, runBotTickRef, {
         roomId: room._id,
         expectedToken: nextToken,
         isFollowUp: false,
+        floorStartedAt: now,
       });
       await ctx.scheduler.runAfter(secondTickMs, runBotTickRef, {
         roomId: room._id,
         expectedToken: nextToken,
         isFollowUp: true,
+        floorStartedAt: now,
       });
-      await ctx.scheduler.runAfter(GAME_CONFIG.DROP_FLOOR_MS, advancePhaseRef, {
+      await ctx.scheduler.runAfter(dropDuration, advancePhaseRef, {
         roomId: room._id,
         expectedToken: nextToken,
       });
@@ -782,7 +2004,6 @@ export const advancePhase = internalMutation({
     }
 
     if (room.phase === "DROP") {
-      // Expire stale CCTV peeks whenever The Slab leaves the current floor or transitions to LOCKDOWN
       const stalePeeks = await ctx.db
         .query("cctvPeeks")
         .withIndex("by_room", (q) => q.eq("roomId", room._id))
@@ -793,36 +2014,55 @@ export const advancePhase = internalMutation({
 
       if (room.slabFloor < room.totalFloors) {
         const nextFloor = room.slabFloor + 1;
+        const dropDuration = getDropDurationMs(
+          room.rationsRemaining,
+          room.contrabandIntact
+        );
         await ctx.db.patch(room._id, {
           phaseToken: nextToken,
           slabFloor: nextFloor,
-          phaseEndsAt: now + GAME_CONFIG.DROP_FLOOR_MS,
+          scrapedFloor: undefined,
+          phaseEndsAt: now + dropDuration,
         });
+
+        if (dropDuration === GAME_CONFIG.DROP_EMPTY_FLOOR_MS) {
+          await logEvent(ctx, {
+            roomId: room._id,
+            day: room.day,
+            type: "SYSTEM",
+            text: `FAST PASS // ${formatFloorCode(nextFloor)} — SLAB EMPTY (${Math.round(dropDuration / 1000)}S SCRAPE WINDOW).`,
+            floor: nextFloor,
+            createdAt: now,
+          });
+        }
 
         const hasHumanOnNextFloor = players.some(
           (p) => !p.isBot && p.alive && p.floor === nextFloor
         );
-        const [firstTickMs, secondTickMs] =
-          getDropBotTickDelays(hasHumanOnNextFloor);
+        const [firstTickMs, secondTickMs] = getDropBotTickDelays(
+          hasHumanOnNextFloor,
+          dropDuration
+        );
         await ctx.scheduler.runAfter(firstTickMs, runBotTickRef, {
           roomId: room._id,
           expectedToken: nextToken,
           isFollowUp: false,
+          floorStartedAt: now,
         });
         await ctx.scheduler.runAfter(secondTickMs, runBotTickRef, {
           roomId: room._id,
           expectedToken: nextToken,
           isFollowUp: true,
+          floorStartedAt: now,
         });
-        await ctx.scheduler.runAfter(
-          GAME_CONFIG.DROP_FLOOR_MS,
-          advancePhaseRef,
-          { roomId: room._id, expectedToken: nextToken }
-        );
+        await ctx.scheduler.runAfter(dropDuration, advancePhaseRef, {
+          roomId: room._id,
+          expectedToken: nextToken,
+        });
         return null;
       }
 
-      // Bottom floor reached — check CONTRABAND TRAY delivery
+      // Priority #1: SMUGGLER_WIN checked at LOCKDOWN start
       let smugglerDeliveries = room.smugglerDeliveries;
       const smuggler = players.find((p) => p.role === "SMUGGLER");
 
@@ -838,41 +2078,40 @@ export const advancePhase = internalMutation({
             createdAt: now,
           });
 
+          const shortcutHit =
+            players.length >= GAME_CONFIG.SMUGGLER_SHORTCUT_MIN_PLAYERS &&
+            room.day >= GAME_CONFIG.SMUGGLER_SHORTCUT_MIN_DAY &&
+            smuggler.floor === room.totalFloors;
+
           if (
             smugglerDeliveries >= GAME_CONFIG.SMUGGLER_DELIVERIES_REQUIRED ||
-            room.day >= GAME_CONFIG.SMUGGLER_LATE_DAY_THRESHOLD
+            shortcutHit
           ) {
-            const summary = `${smuggler.nickname} SMUGGLED THE CONTRABAND TRAY UNTOUCHED TO THE PIT FLOOR (${formatDayCode(room.day)}).`;
-            await ctx.db.patch(room._id, {
-              phase: "ENDED",
-              phaseToken: nextToken,
-              phaseEndsAt: 0,
-              smugglerDeliveries,
-              winnerType: "SMUGGLER",
-              winnerSummary: summary,
-            });
-            await logEvent(ctx, {
-              roomId: room._id,
-              day: room.day,
-              type: "SYSTEM",
-              text: `SMUGGLER VICTORY // ${summary}`,
-              createdAt: now + 1,
-            });
+            await finalizeMatch(
+              ctx,
+              { ...room, smugglerDeliveries },
+              players,
+              "SMUGGLER",
+              now + 1,
+              nextToken
+            );
             return null;
           }
         } else {
+          // Do NOT leak dead SMUGGLER role before ENDED
           await logEvent(ctx, {
             roomId: room._id,
             day: room.day,
             type: "SYSTEM",
-            text: `CONTRABAND TRAY REACHED ${formatFloorCode(room.totalFloors)} UNTOUCHED — SMUGGLER ALREADY DECEASED.`,
+            text: `CONTRABAND TRAY REACHED ${formatFloorCode(room.totalFloors)} UNTOUCHED — DELIVERY UNVERIFIED?`,
             floor: room.totalFloors,
             createdAt: now,
           });
         }
       }
 
-      // Resolve delayed TAINTED CAN poisoning
+      // Resolve delayed TAINTED CAN poisoning (+ lingering DOT flag)
+      let manifest = (room.manifest as ManifestEntry[] | undefined) ?? [];
       for (const p of players) {
         if (!p.alive || !p.poisonedPending) continue;
         const newHp = clamp(
@@ -886,11 +2125,14 @@ export const advancePhase = internalMutation({
           GAME_CONFIG.MAX_PANIC
         );
         if (newHp <= 0) {
+          manifest = markVictimManifestGhost(manifest, p);
           await ctx.db.patch(p._id, {
             hp: 0,
             panic: newPanic,
             alive: false,
             poisonedPending: false,
+            poisonedLingering: false,
+            pendingThermal: false,
             lastAction: "POISONED",
             deathReason: "TAINTED RATION POISONING",
           });
@@ -898,7 +2140,7 @@ export const advancePhase = internalMutation({
             roomId: room._id,
             day: room.day,
             type: "DEATH",
-            text: `${p.nickname} COLLAPSED ON ${formatFloorCode(p.floor)} — TAINTED RATION.`,
+            text: `FLATLINE DETECTED — ${formatFloorCode(p.floor)} // ${p.nickname} COLLAPSED (TAINTED RATION).`,
             floor: p.floor,
             createdAt: now + 2,
           });
@@ -907,13 +2149,14 @@ export const advancePhase = internalMutation({
             hp: newHp,
             panic: newPanic,
             poisonedPending: false,
-            lastAction: "POISONED (-30 HP)",
+            poisonedLingering: true,
+            lastAction: `POISONED (-${GAME_CONFIG.TAINTED_CAN_DAMAGE} HP)`,
           });
           await logEvent(ctx, {
             roomId: room._id,
             day: room.day,
             type: "VIOLENCE",
-            text: `STOMACH SEIZES — YOU ATE A TAINTED RATION (-${GAME_CONFIG.TAINTED_CAN_DAMAGE} HP).`,
+            text: `STOMACH SEIZES — YOU ATE A TAINTED RATION (-${GAME_CONFIG.TAINTED_CAN_DAMAGE} HP, LINGERING -${GAME_CONFIG.TAINTED_CAN_DOT_DAMAGE} HP/PURGE UNTIL CURED).`,
             floor: p.floor,
             visibleOnlyTo: p._id,
             createdAt: now + 2,
@@ -929,34 +2172,82 @@ export const advancePhase = internalMutation({
         }
       }
 
-      if (await maybeEndIfLastAlive(ctx, { ...room, phaseToken: nextToken }, now)) {
+      if (
+        await maybeFinalizeOnAliveCount(
+          ctx,
+          { ...room, smugglerDeliveries, manifest },
+          now + 3,
+          nextToken
+        )
+      ) {
         return null;
       }
 
+      const refreshedPlayers = await getRoomPlayers(ctx, room._id);
+      const pendingThermalPlayers = refreshedPlayers.filter(
+        (p) => p.alive && p.pendingThermal
+      );
+      const thermalMode = getThermalMode(room.day);
+      const thermalEndsAt =
+        pendingThermalPlayers.length > 0
+          ? now + GAME_CONFIG.THERMAL_OVERRIDE_MS
+          : undefined;
+
+      for (const p of refreshedPlayers) {
+        if (p.alive) {
+          await ctx.db.patch(p._id, { lockdownReady: false });
+        }
+      }
+
+      const lockdownEndsAt = now + GAME_CONFIG.LOCKDOWN_MS;
       await ctx.db.patch(room._id, {
         phase: "LOCKDOWN",
         phaseToken: nextToken,
         smugglerDeliveries,
+        manifest,
         poisonedNextRation: false,
         poisonedByPlayerId: undefined,
-        phaseEndsAt: now + GAME_CONFIG.LOCKDOWN_MS,
+        phaseEndsAt: lockdownEndsAt,
+        lockdownOriginalEndsAt: undefined,
+        readyPlayerIds: [],
+        thermalEndsAt,
       });
 
       await logEvent(ctx, {
         roomId: room._id,
         day: room.day,
         type: "SYSTEM",
-        text: "LOCKDOWN INITIATED (25S). THE SLAB HAS CLEARED THE SHAFT.",
+        text: `LOCKDOWN INITIATED (${Math.round(GAME_CONFIG.LOCKDOWN_MS / 1000)}S). THE SLAB HAS CLEARED THE SHAFT.`,
         createdAt: now + 4,
       });
 
-      await ctx.scheduler.runAfter(3500, runBotTickRef, {
+      if (pendingThermalPlayers.length > 0) {
+        for (const p of pendingThermalPlayers) {
+          await logEvent(ctx, {
+            roomId: room._id,
+            day: room.day,
+            type: "ALARM",
+            text: `${thermalMode === "SCORCH" ? "THERMAL SCORCH" : "CRYO-FREEZE"} OVERRIDE (${Math.round(GAME_CONFIG.THERMAL_OVERRIDE_MS / 1000)}S) // CHOOSE: DUMP, FORCE-EAT, OR SEAL.`,
+            floor: p.floor,
+            visibleOnlyTo: p._id,
+            createdAt: now + 5,
+          });
+        }
+        await ctx.scheduler.runAfter(
+          GAME_CONFIG.THERMAL_OVERRIDE_MS,
+          resolveThermalTimeoutsRef,
+          { roomId: room._id, expectedToken: nextToken }
+        );
+      }
+
+      await ctx.scheduler.runAfter(3000, runBotTickRef, {
         roomId: room._id,
         expectedToken: nextToken,
       });
-      await ctx.scheduler.runAfter(12000, runBotTickRef, {
+      await ctx.scheduler.runAfter(10500, runBotTickRef, {
         roomId: room._id,
         expectedToken: nextToken,
+        isFollowUp: true,
       });
       await ctx.scheduler.runAfter(GAME_CONFIG.LOCKDOWN_MS, advancePhaseRef, {
         roomId: room._id,
@@ -966,8 +2257,15 @@ export const advancePhase = internalMutation({
     }
 
     if (room.phase === "LOCKDOWN") {
-      // Gas Blackout (PURGE)
-      const alivePlayers = players.filter((p) => p.alive);
+      // Auto-DUMP any unresolved thermal plates before Purge ticks
+      for (const p of players) {
+        if (p.alive && p.pendingThermal) {
+          await resolveThermalForPlayer(ctx, room, p, players, "DUMP", now, true);
+        }
+      }
+
+      const freshPlayers = await getRoomPlayers(ctx, room._id);
+      const alivePlayers = freshPlayers.filter((p) => p.alive);
       const aliveCountPerFloor = new Map<number, number>();
       for (const p of alivePlayers) {
         aliveCountPerFloor.set(
@@ -976,19 +2274,39 @@ export const advancePhase = internalMutation({
         );
       }
 
+      let manifest = (room.manifest as ManifestEntry[] | undefined) ?? [];
+
       for (const p of alivePlayers) {
         const isSolo = (aliveCountPerFloor.get(p.floor) ?? 0) === 1;
+        // WELL-FED calm evaluates hunger entering Gas Blackout (>= 70)
+        let newPanic = p.panic;
+        if (p.hunger >= GAME_CONFIG.WELL_FED_THRESHOLD) {
+          newPanic = clamp(
+            newPanic - GAME_CONFIG.WELL_FED_CALM,
+            0,
+            GAME_CONFIG.MAX_PANIC
+          );
+        }
+
         const newHunger = clamp(
           p.hunger - GAME_CONFIG.PURGE_HUNGER_DRAIN,
           0,
           GAME_CONFIG.MAX_HUNGER
         );
         let newHp = p.hp;
-        let newPanic = p.panic;
+        const starved = newHunger === 0;
+        const poisonedDot = Boolean(p.poisonedLingering);
 
-        if (newHunger === 0) {
+        if (starved) {
           newHp = clamp(
             newHp - GAME_CONFIG.STARVATION_HP_DAMAGE,
+            0,
+            GAME_CONFIG.MAX_TEMP_HP
+          );
+        }
+        if (poisonedDot) {
+          newHp = clamp(
+            newHp - GAME_CONFIG.TAINTED_CAN_DOT_DAMAGE,
             0,
             GAME_CONFIG.MAX_TEMP_HP
           );
@@ -1009,34 +2327,47 @@ export const advancePhase = internalMutation({
         }
 
         if (newHp <= 0) {
+          manifest = markVictimManifestGhost(manifest, p);
+          const deathReason =
+            starved && poisonedDot
+              ? "STARVATION & TAINTED POISONING"
+              : poisonedDot
+              ? "LINGERING TAINTED RATION POISONING"
+              : "STARVATION DURING GAS BLACKOUT";
           await ctx.db.patch(p._id, {
             hp: 0,
             hunger: newHunger,
             panic: newPanic,
             alive: false,
-            lastAction: "STARVED",
-            deathReason: "STARVATION DURING GAS BLACKOUT",
+            lockdownReady: false,
+            pendingThermal: false,
+            lastAction: starved ? "STARVED" : "POISONED",
+            deathReason,
           });
           await logEvent(ctx, {
             roomId: room._id,
             day: room.day,
             type: "DEATH",
-            text: `${p.nickname} EXPIRED ON ${formatFloorCode(p.floor)} — STARVATION.`,
+            text: `FLATLINE DETECTED — ${formatFloorCode(p.floor)} // ${p.nickname} EXPIRED (${starved ? "STARVATION" : "POISON"}).`,
             floor: p.floor,
             createdAt: now + 1,
           });
         } else {
+          const st = getStats(p);
           await ctx.db.patch(p._id, {
             hp: newHp,
             hunger: newHunger,
             panic: newPanic,
+            lockdownReady: false,
+            pendingThermal: false,
+            stats: { ...st, daysSurvived: st.daysSurvived + 1 },
           });
           if (newPanic >= GAME_CONFIG.HIGH_PANIC_THRESHOLD) {
             await spawnHallucinationForPlayer(
               ctx,
               room,
               { ...p, hp: newHp, hunger: newHunger, panic: newPanic },
-              players,
+              freshPlayers,
               now + 2
             );
           }
@@ -1046,6 +2377,10 @@ export const advancePhase = internalMutation({
       await ctx.db.patch(room._id, {
         phase: "PURGE",
         phaseToken: nextToken,
+        manifest,
+        thermalEndsAt: undefined,
+        lockdownOriginalEndsAt: undefined,
+        readyPlayerIds: [],
         phaseEndsAt: now + GAME_CONFIG.PURGE_MS,
       });
 
@@ -1065,41 +2400,81 @@ export const advancePhase = internalMutation({
     }
 
     if (room.phase === "PURGE") {
-      const alive = players.filter((p) => p.alive);
-      if (alive.length <= 1) {
-        await maybeEndIfLastAlive(ctx, room, now);
+      // Win Priority #2 (ALL_DEAD) & #3 (LAST_ALIVE)
+      if (await maybeFinalizeOnAliveCount(ctx, room, now, nextToken)) {
         return null;
       }
 
+      // Win Priority #4 (DAY_5_SURVIVAL)
       if (room.day >= GAME_CONFIG.MAX_DAYS) {
-        const names = alive.map((p) => p.nickname).join(", ");
-        const summary = `${alive.length} INMATES SURVIVED ALL ${GAME_CONFIG.MAX_DAYS} DAYS: ${names}.`;
-        await ctx.db.patch(room._id, {
-          phase: "ENDED",
-          phaseToken: nextToken,
-          phaseEndsAt: 0,
-          winnerType: "SURVIVORS",
-          winnerSummary: summary,
-        });
-        await logEvent(ctx, {
-          roomId: room._id,
-          day: room.day,
-          type: "SYSTEM",
-          text: `MATCH CONCLUDED // ${summary}`,
-          createdAt: now,
-        });
+        await finalizeMatch(ctx, room, players, "SURVIVORS", now, nextToken);
         return null;
       }
 
+      const endedDay = room.day;
       const nextDay = room.day + 1;
-      const nextTotalFloors = await assignFloorsForAlive(ctx, players);
-      for (const p of alive) {
-        if (p.item === "CROWBAR" && p.itemChargesLeft < 1) {
-          await ctx.db.patch(p._id, { itemChargesLeft: 1 });
+      const prevTotalFloors = room.totalFloors;
+      const alive = players.filter((p) => p.alive);
+
+      // Retain only 1-Day physical receipts stamped during endedDay; expire older ones
+      const dayEvents = await ctx.db
+        .query("events")
+        .withIndex("by_room", (q) => q.eq("roomId", room._id))
+        .collect();
+      const scarredToday = new Set<PlayerId>();
+      const bloodiedToday = new Set<PlayerId>();
+      const bloodyFloorsToday = new Set<number>();
+
+      for (const ev of dayEvents) {
+        if (ev.day !== endedDay) continue;
+        if (
+          ev.visibleOnlyTo &&
+          ev.text.startsWith("THERMAL OVERRIDE // YOU SEALED")
+        ) {
+          scarredToday.add(ev.visibleOnlyTo);
+        }
+        if (
+          ev.visibleOnlyTo &&
+          ev.text.startsWith("RECEIPT // HANDS BLOOD-STAINED")
+        ) {
+          bloodiedToday.add(ev.visibleOnlyTo);
+        }
+        if (
+          ev.floor != null &&
+          (ev.text.startsWith("STRUGGLE ON ") ||
+            ev.text.startsWith("METALLIC IMPACT ON ") ||
+            ev.text.startsWith("FLATLINE DETECTED — "))
+        ) {
+          bloodyFloorsToday.add(ev.floor);
         }
       }
-      const nextRations = calcRationsForDay(alive.length);
 
+      const nextTotalFloors = await assignFloorsForAlive(ctx, players, {
+        isDay1: false,
+        prevTotalFloors,
+      });
+
+      for (const p of alive) {
+        const nextCharges =
+          p.item === "CROWBAR" && p.itemChargesLeft < 1 ? 1 : p.itemChargesLeft;
+        await ctx.db.patch(p._id, {
+          itemChargesLeft: nextCharges,
+          scar: scarredToday.has(p._id) ? p.scar : undefined,
+          bloodStained: bloodiedToday.has(p._id),
+          weightPenalty: false,
+          attackedByIdsToday: [],
+          shoveUsedThisDrop: false,
+          brawlUsedThisLockdown: false,
+          pendingThermal: false,
+          lockdownReady: false,
+          cctvUsedThisDrop: false,
+          restrainedUntil: 0,
+          intimidatedUntil: 0,
+          shovedUntil: 0,
+        });
+      }
+
+      const nextRations = calcRationsForDay(alive.length);
       await ctx.db.patch(room._id, {
         phase: "CHAPTER_CARD",
         phaseToken: nextToken,
@@ -1108,6 +2483,7 @@ export const advancePhase = internalMutation({
         slabFloor: 1,
         rationsTotal: nextRations,
         rationsRemaining: nextRations,
+        manifest: [],
         poisonedNextRation: false,
         poisonedByPlayerId: undefined,
         contrabandIntact: true,
@@ -1115,6 +2491,12 @@ export const advancePhase = internalMutation({
         contrabandBreachedBy: undefined,
         weightAlarmFloor: undefined,
         weightAlarmAt: undefined,
+        scrapedFloor: undefined,
+        hoistLockedFloor: undefined,
+        bloodyFloors: [...bloodyFloorsToday].sort((a, b) => a - b),
+        thermalEndsAt: undefined,
+        lockdownOriginalEndsAt: undefined,
+        readyPlayerIds: [],
         phaseEndsAt: now + GAME_CONFIG.CHAPTER_CARD_MS,
       });
 
@@ -1160,20 +2542,65 @@ export const takeRation = mutation({
     }
 
     const poisoned = room.poisonedNextRation;
+    const manifest = (room.manifest as ManifestEntry[] | undefined) ?? [];
+    const consumed = consumeManifestPlate(manifest, player, true);
+
+    const hungerGain = consumed.isOwnPlate
+      ? GAME_CONFIG.OWN_PLATE_HUNGER_GAIN
+      : GAME_CONFIG.RATION_HUNGER_GAIN;
+    let newPanic = player.panic;
+    let nextCodeBroken = Boolean(player.codeBroken);
+    let nextQuota = player.gluttonQuota ?? 0;
+    let actionText = "ATE RATION";
+
+    if (consumed.isOwnPlate) {
+      newPanic = clamp(
+        newPanic - GAME_CONFIG.OWN_PLATE_PANIC_RELIEF,
+        0,
+        GAME_CONFIG.MAX_PANIC
+      );
+      actionText = "ATE OWN PLATE";
+    } else if (consumed.isRivalPlate && consumed.plate?.ownerId) {
+      nextCodeBroken = true;
+      if (player.role === "GLUTTON") nextQuota += 1;
+      actionText = "ATE RIVAL PLATE";
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "ALARM",
+        text: `THEFT RECEIPT // YOUR ${getPlateLabel(consumed.plate.plateId)} WAS TAKEN ON ${formatFloorCode(player.floor)}.`,
+        floor: player.floor,
+        visibleOnlyTo: consumed.plate.ownerId,
+        createdAt: now + 1,
+      });
+    } else if (consumed.isGhostPlate) {
+      newPanic = clamp(newPanic + 10, 0, GAME_CONFIG.MAX_PANIC);
+      actionText = "ATE EMPTY SEAT PLATE";
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "SYSTEM",
+        text: `EMPTY SEAT PLATE CONSUMED (+${GAME_CONFIG.RATION_HUNGER_GAIN} HGR, +10 PANIC GUILT).`,
+        floor: player.floor,
+        visibleOnlyTo: player._id,
+        createdAt: now + 1,
+      });
+    }
+
     await ctx.db.patch(room._id, {
       rationsRemaining: room.rationsRemaining - 1,
+      manifest: consumed.updated,
       poisonedNextRation: poisoned ? false : room.poisonedNextRation,
       poisonedByPlayerId: poisoned ? undefined : room.poisonedByPlayerId,
     });
 
     await ctx.db.patch(player._id, {
-      hunger: clamp(
-        player.hunger + GAME_CONFIG.RATION_HUNGER_GAIN,
-        0,
-        GAME_CONFIG.MAX_HUNGER
-      ),
+      hunger: clamp(player.hunger + hungerGain, 0, GAME_CONFIG.MAX_HUNGER),
+      panic: newPanic,
       poisonedPending: player.poisonedPending || poisoned,
-      lastAction: "ATE RATION",
+      codeBroken: nextCodeBroken,
+      gluttonQuota: nextQuota,
+      lastAction: actionText,
     });
 
     return null;
@@ -1197,82 +2624,503 @@ export const hoardRation = mutation({
     if (room.rationsRemaining <= 0) {
       throw new Error("NO RATIONS REMAINING ON THE SLAB");
     }
+    if (player.pendingThermal) {
+      throw new Error("ALREADY HOLDING AN UNSEALED PLATE — WAIT FOR LOCKDOWN");
+    }
 
     const poisoned = room.poisonedNextRation;
+    const manifest = (room.manifest as ManifestEntry[] | undefined) ?? [];
+    const consumed = consumeManifestPlate(manifest, player, false);
+    const st = getStats(player);
+
     await ctx.db.patch(room._id, {
       rationsRemaining: room.rationsRemaining - 1,
+      manifest: consumed.updated,
       poisonedNextRation: poisoned ? false : room.poisonedNextRation,
       poisonedByPlayerId: poisoned ? undefined : room.poisonedByPlayerId,
       weightAlarmFloor: player.floor,
       weightAlarmAt: now,
     });
 
-    await ctx.db.patch(player._id, {
-      pocketRations: player.pocketRations + 1,
-      poisonedPending: player.poisonedPending || poisoned,
-      lastAction: "HOARDED RATION",
-    });
-
-    const players = await getRoomPlayers(ctx, room._id);
-    for (const p of players) {
-      if (!p.alive) continue;
-      const onAlarmFloor = p.floor === player.floor;
-      const newHp = onAlarmFloor
-        ? clamp(p.hp - GAME_CONFIG.HOARD_OXYGEN_DAMAGE, 0, GAME_CONFIG.MAX_TEMP_HP)
-        : p.hp;
-      const newPanic = clamp(
-        p.panic + GAME_CONFIG.PANIC_ALARM_GAIN,
-        0,
-        GAME_CONFIG.MAX_PANIC
-      );
-
-      if (newHp <= 0) {
-        await ctx.db.patch(p._id, {
-          hp: 0,
-          panic: newPanic,
-          alive: false,
-          lastAction: "SUFFOCATED",
-          deathReason: "OXYGEN DROP (WEIGHT-SENSOR ALARM)",
-        });
-        await logEvent(ctx, {
-          roomId: room._id,
-          day: room.day,
-          type: "DEATH",
-          text: `${p.nickname} COLLAPSED ON ${formatFloorCode(p.floor)} — OXYGEN DROP.`,
-          floor: p.floor,
-          createdAt: now + 1,
-        });
-      } else {
-        await ctx.db.patch(p._id, {
-          hp: newHp,
-          panic: newPanic,
-        });
-        if (
-          newPanic >= GAME_CONFIG.HIGH_PANIC_THRESHOLD &&
-          p.panic < GAME_CONFIG.HIGH_PANIC_THRESHOLD
-        ) {
-          await spawnHallucinationForPlayer(
-            ctx,
-            room,
-            { ...p, hp: newHp, panic: newPanic },
-            players,
-            now + 2
-          );
-        }
-      }
+    let nextCodeBroken = Boolean(player.codeBroken);
+    if (consumed.isRivalPlate && consumed.plate?.ownerId) {
+      nextCodeBroken = true;
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "ALARM",
+        text: `THEFT RECEIPT // YOUR ${getPlateLabel(consumed.plate.plateId)} WAS PULLED FROM ${formatFloorCode(player.floor)}.`,
+        floor: player.floor,
+        visibleOnlyTo: consumed.plate.ownerId,
+        createdAt: now + 1,
+      });
     }
+
+    await ctx.db.patch(player._id, {
+      pendingThermal: true,
+      weightPenalty: true,
+      codeBroken: nextCodeBroken,
+      poisonedPending: player.poisonedPending || poisoned,
+      lastAction: "STASHED UNSEALED PLATE",
+      stats: { ...st, hoardsTriggered: st.hoardsTriggered + 1 },
+    });
 
     await logEvent(ctx, {
       roomId: room._id,
       day: room.day,
       type: "ALARM",
-      text: `WEIGHT-SENSOR ALARM ON ${formatFloorCode(player.floor)} // OXYGEN DROP (-${GAME_CONFIG.HOARD_OXYGEN_DAMAGE} HP ON LEVEL, +${GAME_CONFIG.PANIC_ALARM_GAIN} PANIC PIT-WIDE).`,
+      text: `WEIGHT-SENSOR SPIKE ON ${formatFloorCode(player.floor)} // UNSEALED PLATE DETECTED — THERMAL OVERRIDE ARMED FOR LOCKDOWN.`,
       floor: player.floor,
       createdAt: now,
     });
 
-    await maybeEndIfLastAlive(ctx, room, now + 3);
+    await logEvent(ctx, {
+      roomId: room._id,
+      day: room.day,
+      type: "SYSTEM",
+      text: `UNSEALED PLATE STASHED // RESOLVE ${getThermalMode(room.day) === "SCORCH" ? "SCORCH" : "CRYO-FREEZE"} DILEMMA AT LOCKDOWN.`,
+      floor: player.floor,
+      visibleOnlyTo: player._id,
+      createdAt: now + 1,
+    });
+
     return null;
+  },
+});
+
+export const resolveThermal = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+    choice: thermalChoiceValidator,
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const room = await getRoom(ctx, args.roomId);
+    if (!room || room.phase !== "LOCKDOWN") {
+      throw new Error("NO ACTIVE THERMAL OVERRIDE");
+    }
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player || !player.alive || !player.pendingThermal) {
+      throw new Error("NO ACTIVE THERMAL OVERRIDE");
+    }
+    if (room.thermalEndsAt && now > room.thermalEndsAt) {
+      throw new Error("THERMAL OVERRIDE WINDOW EXPIRED");
+    }
+
+    const players = await getRoomPlayers(ctx, room._id);
+    await resolveThermalForPlayer(ctx, room, player, players, args.choice, now);
+    const ended = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
+    if (!ended) {
+      const freshRoom = await getRoom(ctx, room._id);
+      if (freshRoom) await reconcileLockdownReadySkip(ctx, freshRoom, now + 3);
+    }
+    return null;
+  },
+});
+
+export const scrapeTray = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const room = await getRoom(ctx, args.roomId);
+    if (!room) throw new Error("ROOM NOT FOUND");
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player) throw new Error("INMATE NOT FOUND");
+
+    assertSlabActionAllowed(room, player, now);
+
+    if (room.rationsRemaining > 0) {
+      throw new Error("RATIONS STILL ON THE SLAB — SCRAPE ONLY WHEN EMPTY");
+    }
+    if (room.scrapedFloor === player.floor) {
+      throw new Error("TRAY ALREADY SCRAPED ON THIS LEVEL");
+    }
+
+    const crowbarBonus =
+      player.item === "CROWBAR" && player.itemChargesLeft > 0
+        ? GAME_CONFIG.SCRAPE_CROWBAR_BONUS
+        : 0;
+    const hungerGain = GAME_CONFIG.SCRAPE_HUNGER_GAIN + crowbarBonus;
+    const st = getStats(player);
+
+    await ctx.db.patch(room._id, { scrapedFloor: player.floor });
+    await ctx.db.patch(player._id, {
+      hunger: clamp(player.hunger + hungerGain, 0, GAME_CONFIG.MAX_HUNGER),
+      panic: clamp(
+        player.panic + GAME_CONFIG.SCRAPE_PANIC_GAIN,
+        0,
+        GAME_CONFIG.MAX_PANIC
+      ),
+      lastAction: `SCRAPED TRAY (+${hungerGain} HGR)`,
+      stats: { ...st, scrapsTaken: st.scrapsTaken + 1 },
+    });
+
+    await logEvent(ctx, {
+      roomId: room._id,
+      day: room.day,
+      type: "SYSTEM",
+      text: `SCRAPED EMPTY TRAY (+${hungerGain} HGR, +${GAME_CONFIG.SCRAPE_PANIC_GAIN} PANIC${crowbarBonus > 0 ? " // CROWBAR BONUS" : ""}).`,
+      floor: player.floor,
+      visibleOnlyTo: player._id,
+      createdAt: now,
+    });
+    return null;
+  },
+});
+
+export const passRationDown = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const room = await getRoom(ctx, args.roomId);
+    if (!room) throw new Error("ROOM NOT FOUND");
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player) throw new Error("INMATE NOT FOUND");
+    const players = await getRoomPlayers(ctx, room._id);
+    await executePassRationDownCore(ctx, room, player, players, now);
+    return null;
+  },
+});
+
+export const shoveCellmate = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const room = await getRoom(ctx, args.roomId);
+    if (!room) throw new Error("ROOM NOT FOUND");
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player) throw new Error("INMATE NOT FOUND");
+
+    assertSlabActionAllowed(room, player, now);
+
+    if (player.shoveUsedThisDrop) {
+      throw new Error("SHOVE ALREADY USED THIS DROP");
+    }
+
+    const players = await getRoomPlayers(ctx, room._id);
+    const cellmate = players.find(
+      (p) => p._id !== player._id && p.alive && p.floor === player.floor
+    );
+    if (!cellmate) throw new Error("NO LIVING CELLMATE TO SHOVE");
+
+    const selfDef = isSelfDefenseAction(player, cellmate);
+    const recoilHp =
+      now >= cellmate.restrainedUntil &&
+      cellmate.hp >= GAME_CONFIG.SHOVE_HIGH_HP_THRESHOLD
+        ? GAME_CONFIG.SHOVE_RECOIL_HIGH_HP
+        : GAME_CONFIG.SHOVE_RECOIL_HP;
+
+    const vicNewHp = clamp(
+      cellmate.hp - GAME_CONFIG.SHOVE_DROP_DMG,
+      0,
+      GAME_CONFIG.MAX_TEMP_HP
+    );
+    const vicNewPanic = clamp(
+      cellmate.panic + GAME_CONFIG.SHOVE_VICTIM_PANIC,
+      0,
+      GAME_CONFIG.MAX_PANIC
+    );
+    const attkNewHp = clamp(player.hp - recoilHp, 0, GAME_CONFIG.MAX_TEMP_HP);
+    const attkNewPanic = clamp(
+      player.panic + GAME_CONFIG.SHOVE_ATTACKER_PANIC,
+      0,
+      GAME_CONFIG.MAX_PANIC
+    );
+    const st = getStats(player);
+
+    await ctx.db.patch(player._id, {
+      shoveUsedThisDrop: true,
+      hp: attkNewHp,
+      panic: attkNewPanic,
+      codeBroken: player.codeBroken || !selfDef,
+      lastAction: `SHOVED ${cellmate.nickname}`,
+      stats: { ...st, damageDealt: st.damageDealt + GAME_CONFIG.SHOVE_DROP_DMG },
+    });
+
+    await logEvent(ctx, {
+      roomId: room._id,
+      day: room.day,
+      type: "VIOLENCE",
+      text: `THUD ON ${formatFloorCode(player.floor)} — ${player.nickname} SHOVED ${cellmate.nickname} (-${GAME_CONFIG.SHOVE_DROP_DMG} HP, 2S LOCK, -${recoilHp} RECOIL).`,
+      floor: player.floor,
+      createdAt: now,
+    });
+
+    if (vicNewHp <= 0) {
+      await handleKillAndLoot(
+        ctx,
+        room,
+        { ...player, hp: attkNewHp, panic: attkNewPanic },
+        cellmate,
+        `SHOVE IMPACT (${player.nickname})`,
+        now + 1
+      );
+    } else {
+      await ctx.db.patch(cellmate._id, {
+        hp: vicNewHp,
+        panic: vicNewPanic,
+        shovedUntil: now + GAME_CONFIG.SHOVE_KNOCKBACK_MS,
+        attackedByIdsToday: appendUniqueId(
+          cellmate.attackedByIdsToday,
+          player._id
+        ),
+        lastAction: `SHOVED (-${GAME_CONFIG.SHOVE_DROP_DMG} HP)`,
+      });
+    }
+
+    if (attkNewHp <= 0) {
+      const freshRoom = await getRoom(ctx, room._id);
+      if (freshRoom) {
+        const updatedManifest = markVictimManifestGhost(
+          freshRoom.manifest as ManifestEntry[] | undefined,
+          player
+        );
+        await ctx.db.patch(player._id, {
+          hp: 0,
+          alive: false,
+          pendingThermal: false,
+          lockdownReady: false,
+          lastAction: "COLLAPSED",
+          deathReason: "SHOVE RECOIL COLLAPSE",
+        });
+        await ctx.db.patch(room._id, { manifest: updatedManifest });
+        await logEvent(ctx, {
+          roomId: room._id,
+          day: room.day,
+          type: "DEATH",
+          text: `FLATLINE DETECTED — ${formatFloorCode(player.floor)} // ${player.nickname} COLLAPSED FROM RECOIL.`,
+          floor: player.floor,
+          createdAt: now + 2,
+        });
+      }
+    }
+
+    await maybeFinalizeOnAliveCount(ctx, room, now + 3);
+    return null;
+  },
+});
+
+export const brawlCellmate = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const room = await getRoom(ctx, args.roomId);
+    if (!room || room.phase !== "LOCKDOWN") {
+      throw new Error("BRAWL ONLY AVAILABLE DURING LOCKDOWN");
+    }
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player || !player.alive) throw new Error("INMATE CANNOT ACT");
+    if (now < player.restrainedUntil) {
+      throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+    }
+    if (player.brawlUsedThisLockdown) {
+      throw new Error("BRAWL ALREADY USED THIS LOCKDOWN");
+    }
+
+    const players = await getRoomPlayers(ctx, room._id);
+    const cellmate = players.find(
+      (p) => p._id !== player._id && p.alive && p.floor === player.floor
+    );
+    if (!cellmate) throw new Error("NO LIVING CELLMATE TO BRAWL");
+
+    const selfDef = isSelfDefenseAction(player, cellmate);
+    const recoilHp =
+      now < cellmate.restrainedUntil ||
+      cellmate.hp < GAME_CONFIG.LOW_HP_THRESHOLD
+        ? 0
+        : GAME_CONFIG.BRAWL_RECOIL_HP;
+
+    const vicNewHp = clamp(
+      cellmate.hp - GAME_CONFIG.BRAWL_LOCKDOWN_DMG,
+      0,
+      GAME_CONFIG.MAX_TEMP_HP
+    );
+    const vicNewPanic = clamp(
+      cellmate.panic + GAME_CONFIG.BRAWL_VICTIM_PANIC,
+      0,
+      GAME_CONFIG.MAX_PANIC
+    );
+    const attkNewHp = clamp(player.hp - recoilHp, 0, GAME_CONFIG.MAX_TEMP_HP);
+    const attkNewPanic = clamp(
+      player.panic + GAME_CONFIG.BRAWL_ATTACKER_PANIC,
+      0,
+      GAME_CONFIG.MAX_PANIC
+    );
+    const st = getStats(player);
+
+    await ctx.db.patch(room._id, {
+      bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
+    });
+
+    await ctx.db.patch(player._id, {
+      brawlUsedThisLockdown: true,
+      hp: attkNewHp,
+      panic: attkNewPanic,
+      bloodStained: true,
+      codeBroken: player.codeBroken || !selfDef,
+      lastAction: `BRAWLED ${cellmate.nickname}`,
+      stats: {
+        ...st,
+        damageDealt: st.damageDealt + GAME_CONFIG.BRAWL_LOCKDOWN_DMG,
+      },
+    });
+
+    await logEvent(ctx, {
+      roomId: room._id,
+      day: room.day,
+      type: "VIOLENCE",
+      text: `STRUGGLE ON ${formatFloorCode(player.floor)} — ${player.nickname} BRAWLED ${cellmate.nickname} (-${GAME_CONFIG.BRAWL_LOCKDOWN_DMG} HP${recoilHp > 0 ? `, -${recoilHp} RECOIL` : ""}).`,
+      floor: player.floor,
+      createdAt: now,
+    });
+
+    await logEvent(ctx, {
+      roomId: room._id,
+      day: room.day,
+      type: "SYSTEM",
+      text: `RECEIPT // HANDS BLOOD-STAINED (BRAWL ON ${formatFloorCode(player.floor)}).`,
+      floor: player.floor,
+      visibleOnlyTo: player._id,
+      createdAt: now + 1,
+    });
+
+    if (vicNewHp <= 0) {
+      await handleKillAndLoot(
+        ctx,
+        {
+          ...room,
+          bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
+        },
+        { ...player, hp: attkNewHp, panic: attkNewPanic },
+        cellmate,
+        `BRAWL TRAUMA (${player.nickname})`,
+        now + 2
+      );
+    } else {
+      await ctx.db.patch(cellmate._id, {
+        hp: vicNewHp,
+        panic: vicNewPanic,
+        attackedByIdsToday: appendUniqueId(
+          cellmate.attackedByIdsToday,
+          player._id
+        ),
+        lastAction: `BRAWLED (-${GAME_CONFIG.BRAWL_LOCKDOWN_DMG} HP)`,
+      });
+    }
+
+    if (attkNewHp <= 0) {
+      const freshRoom = await getRoom(ctx, room._id);
+      if (freshRoom) {
+        await ctx.db.patch(player._id, {
+          hp: 0,
+          alive: false,
+          pendingThermal: false,
+          lockdownReady: false,
+          lastAction: "COLLAPSED",
+          deathReason: "BRAWL COUNTER-INJURY",
+        });
+        await ctx.db.patch(room._id, {
+          manifest: markVictimManifestGhost(
+            freshRoom.manifest as ManifestEntry[] | undefined,
+            player
+          ),
+        });
+        await logEvent(ctx, {
+          roomId: room._id,
+          day: room.day,
+          type: "DEATH",
+          text: `FLATLINE DETECTED — ${formatFloorCode(player.floor)} // ${player.nickname} COLLAPSED IN BRAWL.`,
+          floor: player.floor,
+          createdAt: now + 2,
+        });
+      }
+    }
+
+    const ended = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
+    if (!ended) {
+      const freshRoom = await getRoom(ctx, room._id);
+      if (freshRoom) await reconcileLockdownReadySkip(ctx, freshRoom, now + 3);
+    }
+    return null;
+  },
+});
+
+export const toggleReady = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const room = await getRoom(ctx, args.roomId);
+    if (!room || room.phase !== "LOCKDOWN") {
+      throw new Error("READY-SKIP ONLY AVAILABLE DURING LOCKDOWN");
+    }
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player || !player.alive) throw new Error("INMATE CANNOT ACT");
+    if (!player.lockdownReady && player.pendingThermal) {
+      throw new Error("RESOLVE THERMAL OVERRIDE FIRST");
+    }
+
+    await ctx.db.patch(player._id, {
+      lockdownReady: !Boolean(player.lockdownReady),
+    });
+    await reconcileLockdownReadySkip(ctx, room, now);
+    return null;
+  },
+});
+
+export const sendQuickPing = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+    ping: quickPingValidator,
+  },
+  handler: async (ctx, args) => {
+    if (!QUICK_PINGS.includes(args.ping)) {
+      throw new Error("INVALID QUICK PING");
+    }
+    const now = Date.now();
+    const room = await getRoom(ctx, args.roomId);
+    if (!room) throw new Error("ROOM NOT FOUND");
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player) throw new Error("INMATE NOT FOUND");
+    await executeQuickPingCore(ctx, room, player, args.ping, now);
+    return null;
+  },
+});
+
+export const spectateFloor = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+    floor: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const room = await getRoom(ctx, args.roomId);
+    if (!room) throw new Error("ROOM NOT FOUND");
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player || player.alive) {
+      throw new Error("SPECTATOR CCTV IS ONLY FOR DECEASED INMATES");
+    }
+    if (args.floor < 1 || args.floor > room.totalFloors) {
+      throw new Error("FLOOR OUT OF RANGE");
+    }
+    // Strictly read-only: NEVER writes to cctvPeeks (zero REC light leak)
+    return { targetFloor: args.floor };
   },
 });
 
@@ -1330,6 +3178,7 @@ export const crackContrabandTray = mutation({
       player.hp < GAME_CONFIG.MAX_HP
         ? Math.min(GAME_CONFIG.MAX_HP, player.hp + GAME_CONFIG.CONTRA_BREACH_HP)
         : player.hp;
+    const st = getStats(player);
 
     await ctx.db.patch(room._id, {
       contrabandIntact: false,
@@ -1339,15 +3188,36 @@ export const crackContrabandTray = mutation({
 
     await ctx.db.patch(player._id, {
       hp: healedHp,
+      panic: clamp(
+        player.panic + GAME_CONFIG.CONTRA_BREACH_PANIC,
+        0,
+        GAME_CONFIG.MAX_PANIC
+      ),
       pocketRations: player.pocketRations + 1,
+      weightPenalty: true,
       lastAction: "BREACHED CONTRABAND",
+      stats: { ...st, traysBreached: st.traysBreached + 1 },
     });
+
+    // Cellmate panic splash
+    const players = await getRoomPlayers(ctx, room._id);
+    for (const mate of players) {
+      if (mate._id !== player._id && mate.alive && mate.floor === player.floor) {
+        await ctx.db.patch(mate._id, {
+          panic: clamp(
+            mate.panic + GAME_CONFIG.CONTRA_BREACH_CELLMATE_PANIC,
+            0,
+            GAME_CONFIG.MAX_PANIC
+          ),
+        });
+      }
+    }
 
     await logEvent(ctx, {
       roomId: room._id,
       day: room.day,
       type: "BREACH",
-      text: `CONTRABAND TRAY BREACHED ON ${formatFloorCode(player.floor)} BY ${player.nickname} (+${GAME_CONFIG.CONTRA_BREACH_HP} HP, +1 POCKET RATION).`,
+      text: `CONTRABAND TRAY BREACHED ON ${formatFloorCode(player.floor)} BY ${player.nickname} (+${GAME_CONFIG.CONTRA_BREACH_HP} HP, +1 SEALED RATION, +${GAME_CONFIG.CONTRA_BREACH_PANIC} PANIC).`,
       floor: player.floor,
       createdAt: now,
     });
@@ -1372,10 +3242,17 @@ export const useItem = mutation({
 
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.alive) throw new Error("INMATE CANNOT ACT");
-    if (player.itemChargesLeft <= 0) throw new Error("NO ITEM CHARGES LEFT");
 
     const mode: ItemUseMode = args.mode;
     const players = await getRoomPlayers(ctx, room._id);
+
+    // @deprecated WINCH_DROP alias routes cleanly to free passRationDown
+    if (mode === "WINCH_DROP") {
+      await executePassRationDownCore(ctx, room, player, players, now);
+      return null;
+    }
+
+    if (player.itemChargesLeft <= 0) throw new Error("NO ITEM CHARGES LEFT");
 
     if (mode === "CONSUME") {
       if (player.item !== "PILLS") throw new Error("PILLS NOT EQUIPPED");
@@ -1384,17 +3261,25 @@ export const useItem = mutation({
         0,
         GAME_CONFIG.MAX_TEMP_HP
       );
+      const newPanic = clamp(
+        player.panic - GAME_CONFIG.PILLS_PANIC_RELIEF,
+        0,
+        GAME_CONFIG.MAX_PANIC
+      );
+      const cured = Boolean(player.poisonedPending || player.poisonedLingering);
       await ctx.db.patch(player._id, {
-        itemChargesLeft: 0,
-        panic: 0,
+        itemChargesLeft: player.itemChargesLeft - 1,
+        panic: newPanic,
         hp: newHp,
-        lastAction: "TOOK PILLS",
+        poisonedPending: false,
+        poisonedLingering: false,
+        lastAction: cured ? "TOOK PILLS (CURED)" : "TOOK PILLS",
       });
       await logEvent(ctx, {
         roomId: room._id,
         day: room.day,
         type: "SYSTEM",
-        text: `PILLS CONSUMED // PANIC CLEARED TO 0, +${GAME_CONFIG.PILLS_HP_GAIN} TEMP HP.`,
+        text: `PILLS CONSUMED // -${GAME_CONFIG.PILLS_PANIC_RELIEF} PANIC, +${GAME_CONFIG.PILLS_HP_GAIN} TEMP HP${cured ? ", POISON CURED" : ""} (${player.itemChargesLeft - 1} LEFT).`,
         floor: player.floor,
         visibleOnlyTo: player._id,
         createdAt: now,
@@ -1416,14 +3301,14 @@ export const useItem = mutation({
         poisonedByPlayerId: player._id,
       });
       await ctx.db.patch(player._id, {
-        itemChargesLeft: 0,
+        itemChargesLeft: player.itemChargesLeft - 1,
         lastAction: "LACED THE SLAB",
       });
       await logEvent(ctx, {
         roomId: room._id,
         day: room.day,
         type: "SYSTEM",
-        text: `TAINTED CAN APPLIED // NEXT RATION TAKEN FROM THE SLAB DEALS -${GAME_CONFIG.TAINTED_CAN_DAMAGE} HP AT LOCKDOWN.`,
+        text: `TAINTED CAN APPLIED // NEXT RATION TAKEN DEALS -${GAME_CONFIG.TAINTED_CAN_DAMAGE} HP AT LOCKDOWN + -${GAME_CONFIG.TAINTED_CAN_DOT_DAMAGE} HP/PURGE.`,
         floor: player.floor,
         visibleOnlyTo: player._id,
         createdAt: now,
@@ -1433,15 +3318,24 @@ export const useItem = mutation({
 
     if (mode === "RESTRAIN") {
       if (player.item !== "ZIP_TIES") throw new Error("ZIP-TIES NOT EQUIPPED");
-      assertSlabActionAllowed(room, player, now);
+      if (room.phase === "DROP") {
+        assertSlabActionAllowed(room, player, now);
+      } else if (now < player.restrainedUntil) {
+        throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+      }
       const cellmate = players.find(
         (p) => p._id !== player._id && p.alive && p.floor === player.floor
       );
       if (!cellmate) throw new Error("NO LIVING CELLMATE TO RESTRAIN");
 
-      const until = Math.max(room.phaseEndsAt, now + GAME_CONFIG.DROP_FLOOR_MS);
+      const until =
+        room.phase === "DROP"
+          ? Math.max(room.phaseEndsAt, now + GAME_CONFIG.DROP_FLOOR_MS)
+          : now + GAME_CONFIG.ZIP_TIES_LOCKDOWN_MS;
+      const secs = Math.round((until - now) / 1000);
+
       await ctx.db.patch(player._id, {
-        itemChargesLeft: 0,
+        itemChargesLeft: player.itemChargesLeft - 1,
         lastAction: "ZIP-TIED CELLMATE",
       });
       await ctx.db.patch(cellmate._id, {
@@ -1451,13 +3345,17 @@ export const useItem = mutation({
           0,
           GAME_CONFIG.MAX_PANIC
         ),
+        attackedByIdsToday: appendUniqueId(
+          cellmate.attackedByIdsToday,
+          player._id
+        ),
         lastAction: "RESTRAINED",
       });
       await logEvent(ctx, {
         roomId: room._id,
         day: room.day,
         type: "VIOLENCE",
-        text: `${player.nickname} RESTRAINED ${cellmate.nickname} WITH ZIP-TIES ON ${formatFloorCode(player.floor)}.`,
+        text: `${player.nickname} RESTRAINED ${cellmate.nickname} WITH ZIP-TIES ON ${formatFloorCode(player.floor)} (${secs}S).`,
         floor: player.floor,
         createdAt: now,
       });
@@ -1475,32 +3373,38 @@ export const useItem = mutation({
         assertSlabActionAllowed(room, player, now);
         await ctx.db.patch(player._id, {
           itemChargesLeft: 0,
+          panic: clamp(
+            player.panic + GAME_CONFIG.CROWBAR_INTIMIDATE_ATTACKER_PANIC,
+            0,
+            GAME_CONFIG.MAX_PANIC
+          ),
           lastAction: "INTIMIDATED CELLMATE",
         });
         await ctx.db.patch(cellmate._id, {
           intimidatedUntil: now + GAME_CONFIG.CROWBAR_INTIMIDATE_MS,
-          panic: clamp(cellmate.panic + 15, 0, GAME_CONFIG.MAX_PANIC),
+          panic: clamp(
+            cellmate.panic + GAME_CONFIG.CROWBAR_INTIMIDATE_VICTIM_PANIC,
+            0,
+            GAME_CONFIG.MAX_PANIC
+          ),
           lastAction: "INTIMIDATED",
         });
         await logEvent(ctx, {
           roomId: room._id,
           day: room.day,
           type: "VIOLENCE",
-          text: `${player.nickname} INTIMIDATED ${cellmate.nickname} WITH A CROWBAR ON ${formatFloorCode(player.floor)} (4S).`,
+          text: `THREAT ON ${formatFloorCode(player.floor)} — ${player.nickname} INTIMIDATED ${cellmate.nickname} WITH A CROWBAR (${Math.round(GAME_CONFIG.CROWBAR_INTIMIDATE_MS / 1000)}S).`,
           floor: player.floor,
           createdAt: now,
         });
         return null;
       }
 
-      // STRIKE
+      // STRIKE (0 HP recoil, +10 PANIC attacker, BLOOD-STAINED + decal)
       if (now < player.restrainedUntil) {
         throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
       }
-      await ctx.db.patch(player._id, {
-        itemChargesLeft: 0,
-        lastAction: "CROWBAR STRIKE",
-      });
+      const selfDef = isSelfDefenseAction(player, cellmate);
       const newHp = clamp(
         cellmate.hp - GAME_CONFIG.CROWBAR_DAMAGE,
         0,
@@ -1511,42 +3415,80 @@ export const useItem = mutation({
         0,
         GAME_CONFIG.MAX_PANIC
       );
+      const attkPanic = clamp(
+        player.panic + GAME_CONFIG.CROWBAR_ATTACKER_PANIC,
+        0,
+        GAME_CONFIG.MAX_PANIC
+      );
+      const st = getStats(player);
+
+      await ctx.db.patch(room._id, {
+        bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
+      });
+      await ctx.db.patch(player._id, {
+        itemChargesLeft: 0,
+        panic: attkPanic,
+        bloodStained: true,
+        codeBroken: player.codeBroken || !selfDef,
+        lastAction: "CROWBAR STRIKE",
+        stats: {
+          ...st,
+          damageDealt: st.damageDealt + GAME_CONFIG.CROWBAR_DAMAGE,
+        },
+      });
+
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "VIOLENCE",
+        text: `METALLIC IMPACT ON ${formatFloorCode(player.floor)} — ${player.nickname} STRUCK ${cellmate.nickname} (-${GAME_CONFIG.CROWBAR_DAMAGE} HP).`,
+        floor: player.floor,
+        createdAt: now,
+      });
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "SYSTEM",
+        text: `RECEIPT // HANDS BLOOD-STAINED (CROWBAR STRIKE ON ${formatFloorCode(player.floor)}).`,
+        floor: player.floor,
+        visibleOnlyTo: player._id,
+        createdAt: now + 1,
+      });
+
       if (newHp <= 0) {
-        await ctx.db.patch(cellmate._id, {
-          hp: 0,
-          panic: newPanic,
-          alive: false,
-          lastAction: "KILLED",
-          deathReason: `BLUNT TRAUMA (CROWBAR — ${player.nickname})`,
-        });
-        await logEvent(ctx, {
-          roomId: room._id,
-          day: room.day,
-          type: "DEATH",
-          text: `${player.nickname} KILLED ${cellmate.nickname} WITH A CROWBAR ON ${formatFloorCode(player.floor)}.`,
-          floor: player.floor,
-          createdAt: now,
-        });
-        await maybeEndIfLastAlive(ctx, room, now + 1);
+        await handleKillAndLoot(
+          ctx,
+          {
+            ...room,
+            bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
+          },
+          { ...player, panic: attkPanic, itemChargesLeft: 0 },
+          cellmate,
+          `BLUNT TRAUMA (CROWBAR — ${player.nickname})`,
+          now + 2
+        );
+        const ended = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
+        if (!ended) {
+          const freshRoom = await getRoom(ctx, room._id);
+          if (freshRoom) {
+            await reconcileLockdownReadySkip(ctx, freshRoom, now + 3);
+          }
+        }
       } else {
         await ctx.db.patch(cellmate._id, {
           hp: newHp,
           panic: newPanic,
-          lastAction: "STRUCK (-35 HP)",
-        });
-        await logEvent(ctx, {
-          roomId: room._id,
-          day: room.day,
-          type: "VIOLENCE",
-          text: `METALLIC IMPACT ON ${formatFloorCode(player.floor)} — ${player.nickname} STRUCK ${cellmate.nickname} (-${GAME_CONFIG.CROWBAR_DAMAGE} HP).`,
-          floor: player.floor,
-          createdAt: now,
+          attackedByIdsToday: appendUniqueId(
+            cellmate.attackedByIdsToday,
+            player._id
+          ),
+          lastAction: `STRUCK (-${GAME_CONFIG.CROWBAR_DAMAGE} HP)`,
         });
       }
       return null;
     }
 
-    if (mode === "WINCH_DROP" || mode === "WINCH_RAID") {
+    if (mode === "WINCH_RAID" || mode === "WINCH_SNAG" || mode === "WINCH_LOCK") {
       if (player.item !== "WINCH_CABLE") {
         throw new Error("WINCH CABLE NOT EQUIPPED");
       }
@@ -1554,44 +3496,34 @@ export const useItem = mutation({
         throw new Error("WINCH CABLE CAN ONLY BE USED DURING LOCKDOWN");
       }
 
-      if (mode === "WINCH_DROP") {
-        if (player.floor >= room.totalFloors) {
-          throw new Error("NO LEVEL BELOW YOUR CELL");
+      if (mode === "WINCH_LOCK") {
+        if (player.floor !== 1) {
+          throw new Error("HOIST LOCK ONLY AVAILABLE ON LVL 01");
         }
-        if (player.pocketRations <= 0) {
-          throw new Error("NEED AT LEAST 1 POCKET RATION TO DROP");
+        if (room.hoistLockedFloor === 1) {
+          throw new Error("LVL 01 IS ALREADY HOIST-LOCKED");
         }
-        const belowInmates = players.filter(
-          (p) => p.alive && p.floor === player.floor + 1
-        );
-        if (belowInmates.length === 0) {
-          throw new Error("NO LIVING INMATES ON LEVEL BELOW");
-        }
-        belowInmates.sort((a, b) => a.hunger - b.hunger);
-        const recipient = belowInmates[0];
-
         await ctx.db.patch(player._id, {
-          itemChargesLeft: 0,
-          pocketRations: player.pocketRations - 1,
-          lastAction: "WINCH DROPPED RATION",
+          itemChargesLeft: player.itemChargesLeft - 1,
+          lastAction: "HOIST-LOCKED LVL 01",
         });
-        await ctx.db.patch(recipient._id, {
-          pocketRations: recipient.pocketRations + 1,
-        });
+        await ctx.db.patch(room._id, { hoistLockedFloor: 1 });
         await logEvent(ctx, {
           roomId: room._id,
           day: room.day,
           type: "SYSTEM",
-          text: `WINCH DROP // ${player.nickname} LOWERED 1 POCKET RATION FROM ${formatFloorCode(player.floor)} TO ${formatFloorCode(recipient.floor)}.`,
-          floor: recipient.floor,
+          text: "HOIST LOCK ENGAGED // LVL 01 CABLE SHAFT SEALED FOR THIS CYCLE.",
+          floor: 1,
           createdAt: now,
         });
         return null;
       }
 
-      // WINCH_RAID
       if (player.floor <= 1) {
-        throw new Error("WINCH RAID DISABLED ON LVL 01");
+        throw new Error("NO LEVEL ABOVE LVL 01");
+      }
+      if (room.hoistLockedFloor === player.floor - 1) {
+        throw new Error("TARGET LEVEL IS HOIST-LOCKED — CABLE BLOCKED");
       }
       const aboveInmates = players.filter(
         (p) => p.alive && p.floor === player.floor - 1
@@ -1599,6 +3531,53 @@ export const useItem = mutation({
       if (aboveInmates.length === 0) {
         throw new Error("NO LIVING INMATES ON LEVEL ABOVE");
       }
+
+      if (mode === "WINCH_SNAG") {
+        const carriers = aboveInmates.filter((p) => p.pocketRations > 0);
+        if (carriers.length === 0) {
+          // Refund charge when LVL-1 holds 0 pocket rations
+          await logEvent(ctx, {
+            roomId: room._id,
+            day: room.day,
+            type: "SYSTEM",
+            text: `WINCH SNAG // NO POCKET RATIONS ON ${formatFloorCode(player.floor - 1)} — CHARGE REFUNDED.`,
+            floor: player.floor,
+            visibleOnlyTo: player._id,
+            createdAt: now,
+          });
+          return null;
+        }
+        const victim = carriers[Math.floor(Math.random() * carriers.length)];
+        await ctx.db.patch(player._id, {
+          itemChargesLeft: player.itemChargesLeft - 1,
+          pocketRations: player.pocketRations + 1,
+          lastAction: `SNAGGED ${formatFloorCode(victim.floor)}`,
+        });
+        await ctx.db.patch(victim._id, {
+          pocketRations: victim.pocketRations - 1,
+          panic: clamp(
+            victim.panic + GAME_CONFIG.PANIC_ATTACK_GAIN,
+            0,
+            GAME_CONFIG.MAX_PANIC
+          ),
+          attackedByIdsToday: appendUniqueId(
+            victim.attackedByIdsToday,
+            player._id
+          ),
+          lastAction: "SNAGGED BY WINCH",
+        });
+        await logEvent(ctx, {
+          roomId: room._id,
+          day: room.day,
+          type: "VIOLENCE",
+          text: `WINCH SNAG // ${formatFloorCode(player.floor)} HOOKED 1 POCKET RATION FROM ${formatFloorCode(victim.floor)}.`,
+          floor: victim.floor,
+          createdAt: now,
+        });
+        return null;
+      }
+
+      // WINCH_RAID
       const target =
         aboveInmates[Math.floor(Math.random() * aboveInmates.length)];
       const actorFloor = player.floor;
@@ -1607,7 +3586,7 @@ export const useItem = mutation({
       const targetSlot = target.slotIndex;
 
       await ctx.db.patch(player._id, {
-        itemChargesLeft: 0,
+        itemChargesLeft: player.itemChargesLeft - 1,
         floor: targetFloor,
         slotIndex: targetSlot,
         lastAction: `WINCH RAIDED ${formatFloorCode(targetFloor)}`,
@@ -1619,6 +3598,10 @@ export const useItem = mutation({
           target.panic + GAME_CONFIG.PANIC_ATTACK_GAIN,
           0,
           GAME_CONFIG.MAX_PANIC
+        ),
+        attackedByIdsToday: appendUniqueId(
+          target.attackedByIdsToday,
+          player._id
         ),
         lastAction: `DRAGGED TO ${formatFloorCode(actorFloor)}`,
       });
@@ -1652,7 +3635,6 @@ export const peekCctv = mutation({
 
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.alive) throw new Error("INMATE CANNOT ACT");
-    if (player.cctvChargesLeft <= 0) throw new Error("NO CCTV CHARGES LEFT");
     if (player.cctvUsedThisDrop) {
       throw new Error("CCTV ALREADY USED DURING THIS DROP");
     }
@@ -1660,10 +3642,22 @@ export const peekCctv = mutation({
       throw new Error("THE SLAB IS ALREADY ON YOUR LEVEL");
     }
 
+    const players = await getRoomPlayers(ctx, room._id);
+    const isSoloCell =
+      players.filter((p) => p.alive && p.floor === player.floor).length === 1;
+
+    if (!isSoloCell && player.cctvChargesLeft <= 0) {
+      throw new Error("NO CCTV CHARGES LEFT");
+    }
+
+    const st = getStats(player);
     await ctx.db.patch(player._id, {
-      cctvChargesLeft: player.cctvChargesLeft - 1,
+      cctvChargesLeft: isSoloCell
+        ? player.cctvChargesLeft
+        : player.cctvChargesLeft - 1,
       cctvUsedThisDrop: true,
       lastAction: `CCTV PEEK ${formatFloorCode(room.slabFloor)}`,
+      stats: { ...st, cctvScans: st.cctvScans + 1 },
     });
 
     await ctx.db.insert("cctvPeeks", {
@@ -1772,7 +3766,8 @@ export const resetMatch = mutation({
     }
 
     const players = await getRoomPlayers(ctx, room._id);
-    for (const p of players) {
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
       const oldHalls = await ctx.db
         .query("hallucinations")
         .withIndex("by_player", (q) => q.eq("targetPlayerId", p._id))
@@ -1782,24 +3777,14 @@ export const resetMatch = mutation({
       if (p.isBot) {
         await ctx.db.delete(p._id);
       } else {
-        await ctx.db.patch(p._id, {
-          role: "INMATE",
-          alive: true,
-          floor: 0,
-          slotIndex: 0,
-          hp: GAME_CONFIG.START_HP,
-          hunger: GAME_CONFIG.START_HUNGER,
-          panic: GAME_CONFIG.START_PANIC,
-          itemChargesLeft: 1,
-          pocketRations: 0,
-          cctvChargesLeft: GAME_CONFIG.CCTV_MAX_CHARGES,
-          cctvUsedThisDrop: false,
-          restrainedUntil: 0,
-          intimidatedUntil: 0,
-          poisonedPending: false,
-          lastAction: "AWAITING DROP",
-          deathReason: undefined,
-        });
+        await ctx.db.patch(
+          p._id,
+          createFreshPlayerFields(
+            p.item,
+            p.chosenPlate ?? CHOSEN_PLATES[i % CHOSEN_PLATES.length].id,
+            p.joinedAt
+          )
+        );
       }
     }
 
@@ -1840,6 +3825,14 @@ export const resetMatch = mutation({
       weightAlarmAt: undefined,
       winnerType: undefined,
       winnerSummary: undefined,
+      winnerTags: undefined,
+      thermalEndsAt: undefined,
+      lockdownOriginalEndsAt: undefined,
+      scrapedFloor: undefined,
+      hoistLockedFloor: undefined,
+      bloodyFloors: [],
+      manifest: [],
+      readyPlayerIds: [],
     });
 
     return null;
@@ -1861,31 +3854,61 @@ export const getRoomState = query({
 
     const now = Date.now();
     const revealAllRoles = room.phase === "ENDED";
-
-    const toClientPlayer = (p: PlayerDoc) => ({
-      id: String(p._id),
-      nickname: p.nickname,
-      isBot: p.isBot,
-      isHost: p.isHost,
-      isSelf: p._id === selfDoc._id,
-      alive: p.alive,
-      floor: p.floor,
-      slotIndex: p.slotIndex,
-      hp: p.hp,
-      hunger: p.hunger,
-      panic: p.panic,
-      item: p.item,
-      itemChargesLeft: p.itemChargesLeft,
-      pocketRations: p.pocketRations,
-      cctvChargesLeft: p.cctvChargesLeft,
-      cctvUsedThisDrop: p.cctvUsedThisDrop,
-      restrainedUntil: p.restrainedUntil,
-      intimidatedUntil: p.intimidatedUntil,
-      role: p._id === selfDoc._id || revealAllRoles ? p.role : null,
-      deathReason: p.deathReason,
-    });
-
     const sortedPlayers = [...players].sort((a, b) => a.joinedAt - b.joinedAt);
+
+    // Compute dossier only at ENDED (zero leak during active play)
+    const endEval = revealAllRoles
+      ? evaluateEndOutcomes(
+          room,
+          sortedPlayers,
+          room.winnerType ?? "SURVIVORS"
+        )
+      : null;
+
+    const toClientPlayer = (p: PlayerDoc) => {
+      const isSelf = p._id === selfDoc._id;
+      const outcome = endEval?.outcomes.get(p._id);
+      return {
+        id: String(p._id),
+        nickname: p.nickname,
+        isBot: p.isBot,
+        isHost: p.isHost,
+        isSelf,
+        alive: p.alive,
+        floor: p.floor,
+        slotIndex: p.slotIndex,
+        hp: p.hp,
+        hunger: p.hunger,
+        panic: p.panic,
+        item: p.item,
+        itemChargesLeft: p.itemChargesLeft,
+        pocketRations: p.pocketRations,
+        cctvChargesLeft: p.cctvChargesLeft,
+        cctvUsedThisDrop: p.cctvUsedThisDrop,
+        restrainedUntil: p.restrainedUntil,
+        intimidatedUntil: p.intimidatedUntil,
+        role: isSelf || revealAllRoles ? p.role : null,
+        deathReason: p.deathReason,
+        // Additive V2.0 fields (strictly leak-guarded)
+        chosenPlate: p.chosenPlate,
+        scar: p.scar ?? null,
+        bloodStained: Boolean(p.bloodStained),
+        lockdownReady: Boolean(p.lockdownReady),
+        pendingThermal: isSelf ? Boolean(p.pendingThermal) : undefined,
+        gluttonQuota:
+          isSelf || revealAllRoles ? (p.gluttonQuota ?? 0) : undefined,
+        codeBroken:
+          isSelf || revealAllRoles ? Boolean(p.codeBroken) : undefined,
+        poisonedPending: isSelf ? Boolean(p.poisonedPending) : undefined,
+        poisonedLingering: isSelf ? Boolean(p.poisonedLingering) : undefined,
+        shovedUntil: p.shovedUntil ?? 0,
+        shoveUsedThisDrop: Boolean(p.shoveUsedThisDrop),
+        brawlUsedThisLockdown: Boolean(p.brawlUsedThisLockdown),
+        rank: revealAllRoles ? outcome?.rank : undefined,
+        score: revealAllRoles ? (p.score ?? outcome?.score) : undefined,
+      };
+    };
+
     const clientPlayers = sortedPlayers.map(toClientPlayer);
     const selfView = clientPlayers.find((p) => p.isSelf)!;
 
@@ -1900,6 +3923,7 @@ export const getRoomState = query({
         peek.expiresAt > now
     );
     const watchedFloors = new Set(activePeeks.map((peek) => peek.targetFloor));
+    const bloodySet = new Set(room.bloodyFloors ?? []);
 
     const floors = [];
     for (let f = 1; f <= room.totalFloors; f++) {
@@ -1917,6 +3941,8 @@ export const getRoomState = query({
           room.weightAlarmAt != null &&
           now - room.weightAlarmAt < 8000,
         isCctvWatched: watchedFloors.has(f),
+        hasBloodDecal: bloodySet.has(f),
+        isHoistLocked: room.hoistLockedFloor === f,
       });
     }
 
@@ -1927,7 +3953,7 @@ export const getRoomState = query({
           ) ?? null
         : null;
 
-    // Events (respect visibleOnlyTo secret isolation)
+    // Events (strict visibleOnlyTo secret isolation)
     const rawEvents = (await ctx.db
       .query("events")
       .withIndex("by_room", (q) => q.eq("roomId", room._id))
@@ -2101,31 +4127,85 @@ export const getRoomState = query({
       }
     }
 
-    // Active CCTV feed for viewer
+    // Active CCTV feed for viewer (KEEPER sees codeStatus inside activeCctv only)
     const myPeeks = activePeeks
       .filter((peek) => peek.viewerId === selfDoc._id)
       .sort((a, b) => b.expiresAt - a.expiresAt);
     const latestPeek = myPeeks[0] ?? null;
     const activeCctv = latestPeek
-      ? {
-          targetFloor: latestPeek.targetFloor,
-          expiresAt: latestPeek.expiresAt,
-          inmates: sortedPlayers
+      ? (() => {
+          const watchedDocs = sortedPlayers
             .filter((p) => p.floor === latestPeek.targetFloor)
-            .sort((a, b) => a.slotIndex - b.slotIndex)
-            .map((p) => ({
+            .sort((a, b) => a.slotIndex - b.slotIndex);
+          return {
+            targetFloor: latestPeek.targetFloor,
+            expiresAt: latestPeek.expiresAt,
+            inmates: watchedDocs.map((p) => ({
               id: String(p._id),
               nickname: p.nickname,
               hp: p.hp,
               alive: p.alive,
               lastAction: p.lastAction,
             })),
-          rationsRemaining: room.rationsRemaining,
-          contrabandIntact: room.contrabandIntact,
-        }
+            rationsRemaining: room.rationsRemaining,
+            contrabandIntact: room.contrabandIntact,
+            codeStatus:
+              selfDoc.role === "KEEPER"
+                ? watchedDocs.some((p) => p.codeBroken)
+                  ? ("FLAGGED" as const)
+                  : ("CLEAN" as const)
+                : undefined,
+          };
+        })()
       : null;
 
     const aliveCount = sortedPlayers.filter((p) => p.alive).length;
+    const aliveHumans = sortedPlayers.filter((p) => !p.isBot && p.alive);
+    const readyCount = aliveHumans.filter((p) => p.lockdownReady).length;
+
+    const manifestClient = ((room.manifest as ManifestEntry[] | undefined) ?? []).map(
+      (m) => ({
+        slot: m.slot,
+        plateId: m.plateId,
+        ownerLabel: m.ownerLabel,
+        status: m.status,
+        takenOnFloor: m.takenOnFloor,
+      })
+    );
+
+    const dossier =
+      revealAllRoles && endEval
+        ? sortedPlayers
+            .map((p) => {
+              const st = getStats(p);
+              const o = endEval.outcomes.get(p._id)!;
+              return {
+                playerId: String(p._id),
+                nickname: p.nickname,
+                role: p.role,
+                alive: p.alive,
+                isWinner: o.isWinner,
+                rank: o.rank,
+                score: p.score ?? o.score,
+                daysSurvived: st.daysSurvived,
+                finalHp: p.hp,
+                finalHunger: p.hunger,
+                finalPanic: p.panic,
+                damageDealt: st.damageDealt,
+                rationsShared: st.rationsShared,
+                hoardsTriggered: st.hoardsTriggered,
+                traysBreached: st.traysBreached,
+                scrapsTaken: st.scrapsTaken,
+                cctvScans: st.cctvScans,
+                deathReason: p.deathReason,
+                statusLabel: o.statusLabel,
+              };
+            })
+            .sort((a, b) => {
+              if (a.isWinner !== b.isWinner) return a.isWinner ? -1 : 1;
+              return b.score - a.score;
+            })
+        : undefined;
 
     return {
       mode: "CONVEX" as const,
@@ -2156,10 +4236,22 @@ export const getRoomState = query({
         contrabandBreachedBy: room.contrabandBreachedBy ?? null,
         weightAlarmFloor: room.weightAlarmFloor ?? null,
         weightAlarmAt: room.weightAlarmAt ?? null,
+        manifest: manifestClient,
+        scrapedThisDrop: room.scrapedFloor === room.slabFloor,
+        poisonedBySelf: Boolean(
+          room.poisonedNextRation && room.poisonedByPlayerId === selfDoc._id
+        ),
       },
       events: trimmedEvents,
       messages,
       activeCctv,
+      lobbyPreset: (room.lobbyPreset ?? "HYBRID") as LobbyPreset,
+      commsMode: (room.commsMode ?? "OPEN_DISCORD") as CommsMode,
+      readyCount,
+      readyTotal: aliveHumans.length,
+      thermalMode: getThermalMode(room.day || 1),
+      winnerTags: revealAllRoles ? (room.winnerTags ?? []) : undefined,
+      dossier,
     };
   },
 });

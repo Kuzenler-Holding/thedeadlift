@@ -4,16 +4,24 @@ import { useMutation, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isConvexConfigured } from "@/components/ConvexClientProvider";
-import type { ItemId } from "@/config/game";
+import type {
+  CommsMode,
+  ItemId,
+  LobbyPreset,
+  PlateId,
+  QuickPingText,
+} from "@/config/game";
 import {
   useLocalGameSession,
   type UseGameSessionResult,
 } from "@/lib/localEngine";
 import type {
+  ClientCctvView,
   ClientRoomState,
   GameActions,
   IntercomChannel,
   ItemUseMode,
+  ThermalChoice,
 } from "@/types/game";
 
 export type { UseGameSessionResult };
@@ -51,6 +59,24 @@ const setFillWithBotsRef = makeFunctionReference<
   null
 >("game:setFillWithBots");
 
+const setLobbyPresetRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; preset: LobbyPreset },
+  null
+>("game:setLobbyPreset");
+
+const setCommsModeRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; mode: CommsMode },
+  null
+>("game:setCommsMode");
+
+const setChosenPlateRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; plate: PlateId },
+  null
+>("game:setChosenPlate");
+
 const startMatchRef = makeFunctionReference<
   "mutation",
   { roomId: string; sessionId: string },
@@ -68,6 +94,54 @@ const hoardRationRef = makeFunctionReference<
   { roomId: string; sessionId: string },
   null
 >("game:hoardRation");
+
+const resolveThermalRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; choice: ThermalChoice },
+  null
+>("game:resolveThermal");
+
+const scrapeTrayRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("game:scrapeTray");
+
+const passRationDownRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("game:passRationDown");
+
+const shoveCellmateRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("game:shoveCellmate");
+
+const brawlCellmateRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("game:brawlCellmate");
+
+const toggleReadyRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("game:toggleReady");
+
+const sendQuickPingRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; ping: QuickPingText },
+  null
+>("game:sendQuickPing");
+
+const spectateFloorRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; floor: number },
+  { targetFloor: number }
+>("game:spectateFloor");
 
 const eatPocketRationRef = makeFunctionReference<
   "mutation",
@@ -129,6 +203,7 @@ function cleanConvexError(err: unknown): string {
 function useConvexGameSession(): UseGameSessionResult {
   const [sessionId, setSessionId] = useState<string>("");
   const [roomId, setRoomId] = useState<string | null>(null);
+  const [spectatedFloor, setSpectatedFloor] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -156,19 +231,38 @@ function useConvexGameSession(): UseGameSessionResult {
   useEffect(() => {
     if (roomId && roomState === null) {
       setRoomId(null);
+      setSpectatedFloor(null);
       if (typeof window !== "undefined") {
         window.sessionStorage.removeItem(ROOM_STORAGE_KEY);
       }
     }
   }, [roomId, roomState]);
 
+  // Clear local dead-spectator camera when alive or lobby
+  useEffect(() => {
+    if (!roomState || roomState.self.alive || roomState.phase === "LOBBY") {
+      setSpectatedFloor(null);
+    }
+  }, [roomState]);
+
   const createRoomMut = useMutation(createRoomRef);
   const joinRoomMut = useMutation(joinRoomRef);
   const setLoadoutMut = useMutation(setLoadoutRef);
   const setFillWithBotsMut = useMutation(setFillWithBotsRef);
+  const setLobbyPresetMut = useMutation(setLobbyPresetRef);
+  const setCommsModeMut = useMutation(setCommsModeRef);
+  const setChosenPlateMut = useMutation(setChosenPlateRef);
   const startMatchMut = useMutation(startMatchRef);
   const takeRationMut = useMutation(takeRationRef);
   const hoardRationMut = useMutation(hoardRationRef);
+  const resolveThermalMut = useMutation(resolveThermalRef);
+  const scrapeTrayMut = useMutation(scrapeTrayRef);
+  const passRationDownMut = useMutation(passRationDownRef);
+  const shoveCellmateMut = useMutation(shoveCellmateRef);
+  const brawlCellmateMut = useMutation(brawlCellmateRef);
+  const toggleReadyMut = useMutation(toggleReadyRef);
+  const sendQuickPingMut = useMutation(sendQuickPingRef);
+  const spectateFloorMut = useMutation(spectateFloorRef);
   const eatPocketRationMut = useMutation(eatPocketRationRef);
   const crackContrabandTrayMut = useMutation(crackContrabandTrayRef);
   const useItemMut = useMutation(useItemRef);
@@ -207,6 +301,7 @@ function useConvexGameSession(): UseGameSessionResult {
           sessionId: sid,
           fillWithBots,
         });
+        setSpectatedFloor(null);
         setRoomId(res.roomId);
         if (typeof window !== "undefined") {
           window.sessionStorage.setItem(ROOM_STORAGE_KEY, res.roomId);
@@ -225,6 +320,7 @@ function useConvexGameSession(): UseGameSessionResult {
           nickname,
           sessionId: sid,
         });
+        setSpectatedFloor(null);
         setRoomId(res.roomId);
         if (typeof window !== "undefined") {
           window.sessionStorage.setItem(ROOM_STORAGE_KEY, res.roomId);
@@ -248,9 +344,28 @@ function useConvexGameSession(): UseGameSessionResult {
           await setFillWithBotsMut({ roomId, sessionId, fillWithBots: fill });
         });
       },
+      setLobbyPreset: async (preset: LobbyPreset) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await setLobbyPresetMut({ roomId, sessionId, preset });
+        });
+      },
+      setCommsMode: async (mode: CommsMode) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await setCommsModeMut({ roomId, sessionId, mode });
+        });
+      },
+      setChosenPlate: async (plate: PlateId) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await setChosenPlateMut({ roomId, sessionId, plate });
+        });
+      },
       startMatch: async () => {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
+          setSpectatedFloor(null);
           await startMatchMut({ roomId, sessionId });
         });
       },
@@ -264,6 +379,55 @@ function useConvexGameSession(): UseGameSessionResult {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
           await hoardRationMut({ roomId, sessionId });
+        });
+      },
+      resolveThermal: async (choice: ThermalChoice) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await resolveThermalMut({ roomId, sessionId, choice });
+        });
+      },
+      scrapeTray: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await scrapeTrayMut({ roomId, sessionId });
+        });
+      },
+      passRationDown: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await passRationDownMut({ roomId, sessionId });
+        });
+      },
+      shoveCellmate: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await shoveCellmateMut({ roomId, sessionId });
+        });
+      },
+      brawlCellmate: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await brawlCellmateMut({ roomId, sessionId });
+        });
+      },
+      toggleReady: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await toggleReadyMut({ roomId, sessionId });
+        });
+      },
+      sendQuickPing: async (ping: QuickPingText) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await sendQuickPingMut({ roomId, sessionId, ping });
+        });
+      },
+      spectateFloor: async (floor: number) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          const res = await spectateFloorMut({ roomId, sessionId, floor });
+          setSpectatedFloor(res.targetFloor);
         });
       },
       eatPocketRation: async () => {
@@ -299,11 +463,13 @@ function useConvexGameSession(): UseGameSessionResult {
       resetMatch: async () => {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
+          setSpectatedFloor(null);
           await resetMatchMut({ roomId, sessionId });
         });
       },
       leaveRoom: () => {
         setRoomId(null);
+        setSpectatedFloor(null);
         setError(null);
         if (typeof window !== "undefined") {
           window.sessionStorage.removeItem(ROOM_STORAGE_KEY);
@@ -311,26 +477,81 @@ function useConvexGameSession(): UseGameSessionResult {
       },
     }),
     [
+      brawlCellmateMut,
       crackContrabandTrayMut,
       eatPocketRationMut,
       hoardRationMut,
+      passRationDownMut,
       peekCctvMut,
       resetMatchMut,
+      resolveThermalMut,
       roomId,
       runMutation,
+      scrapeTrayMut,
       sendIntercomMut,
+      sendQuickPingMut,
       sessionId,
+      setChosenPlateMut,
+      setCommsModeMut,
       setFillWithBotsMut,
       setLoadoutMut,
+      setLobbyPresetMut,
+      shoveCellmateMut,
+      spectateFloorMut,
       startMatchMut,
       takeRationMut,
+      toggleReadyMut,
       useItemMut,
     ]
   );
 
+  // Read-only dead spectator CCTV projection (zero cctvPeeks writes, zero REC leak)
+  const projectedRoom: ClientRoomState | null = useMemo(() => {
+    if (!roomState) return null;
+    if (
+      !roomState.self.alive &&
+      spectatedFloor !== null &&
+      spectatedFloor >= 1 &&
+      spectatedFloor <= roomState.totalFloors
+    ) {
+      const floorView = roomState.floors.find(
+        (f) => f.floor === spectatedFloor
+      );
+      if (floorView) {
+        const spectatorCctv: ClientCctvView = {
+          targetFloor: spectatedFloor,
+          expiresAt: roomState.serverNow + 60000,
+          inmates: floorView.inmates.map((p) => ({
+            id: p.id,
+            nickname: p.nickname,
+            hp: p.hp,
+            alive: p.alive,
+            lastAction: !p.alive
+              ? "ELIMINATED"
+              : p.restrainedUntil > roomState.serverNow
+              ? "RESTRAINED"
+              : p.intimidatedUntil > roomState.serverNow
+              ? "INTIMIDATED"
+              : (p.shovedUntil ?? 0) > roomState.serverNow
+              ? "SHOVED"
+              : p.bloodStained
+              ? "BLOOD-STAINED"
+              : p.scar
+              ? p.scar
+              : "MONITORED",
+          })),
+          rationsRemaining: roomState.slab.rationsRemaining,
+          contrabandIntact: roomState.slab.contrabandIntact,
+        };
+        return { ...roomState, activeCctv: spectatorCctv };
+      }
+    }
+    return roomState;
+  }, [roomState, spectatedFloor]);
+
   return {
     mode: "CONVEX",
-    room: roomState ?? null,
+    room: projectedRoom,
     error,
     busy,
     createRoom,
