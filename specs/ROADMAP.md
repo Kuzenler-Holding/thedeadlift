@@ -64,7 +64,7 @@ Phased delivery plan from Decision Gate to free serverless production deployment
 
 ---
 
-## Phase 3.5 — Core Loop, Roles & Platform-Authenticity Design Lock *(Pending Sign-Off)*
+## Phase 3.5 — Core Loop, Roles & Platform-Authenticity Design Lock *(Completed 2026-12-26)*
 
 > Synthesizes V2 pacing, vertical-pit signature mechanics, carryover receipts, `8–10` friend role balance, multi-winner resolution, and open-but-costly PvP before mutating shared backend/gameplay contracts (`src/config/game.ts`, `convex/schema.ts`).
 
@@ -72,16 +72,18 @@ Phased delivery plan from Decision Gate to free serverless production deployment
 - [x] Author [`specs/DESIGN_LOOP_AND_RESHUFFLE.md`](./DESIGN_LOOP_AND_RESHUFFLE.md) — 5-beat 1-day loop (`PRE_DROP`, `4s` fast-pass, `22s` `LOCKDOWN` + Ready-Skip), Option B carryover receipts, 1-day reshuffle guardrails, `CHOSEN PLATE`, `Thermal Containment Override`, and `RIDE THE SLAB`.
 - [x] Author [`specs/DESIGN_ROLES_WINCON_PVP.md`](./DESIGN_ROLES_WINCON_PVP.md) — Models A/B/C (`HYBRID` recommended), `EXEMPLARY PIT` feat, Day 2+ Smuggler guards, dead `SURVIVOR POOL`, Option C PvP (`SHOVE`/`BRAWL`/`CROWBAR`), `2`/floor grid & `OPEN_DISCORD` dual-layer comms.
 - [x] Author [`specs/GAME_DESIGN_V2.md`](./GAME_DESIGN_V2.md) — rebalanced vitals/items, Daily Pit Protocols, Personal Contracts, `S`–`F` scoring & 13 dossier medals.
-- [x] Publish executive checkbox sheet [`specs/DECISION_MENU_V2.md`](./DECISION_MENU_V2.md) (Q1–Q6).
-- [ ] Teammates tick & sign off Q1–Q6 in `specs/DECISION_MENU_V2.md`.
-- [ ] Sync locked choices into `specs/DECISIONS_LOG.md` (`DEC-010+`), then update `src/config/game.ts` and `convex/schema.ts` as standalone schema-lock commits.
+- [x] Publish executive checkbox sheet [`specs/DECISION_MENU_V2.md`](./DECISION_MENU_V2.md) (Q1–Q6) & unified contract [`specs/ARCHITECTURE_V2.md`](./ARCHITECTURE_V2.md).
+- [x] Teammates tick & sign off Q1–Q6 in `specs/DECISION_MENU_V2.md` (all `(Recommended)` accepted).
+- [x] Sync locked choices into `specs/DECISIONS_LOG.md` (`DEC-010`–`DEC-015`), then execute **Wave 1 (Schema Lock)** & **Wave 2 (Track A + Track C)** while keeping **Wave 0 (External UI Shell)** untouched.
 
-**Exit Criteria:** All Q1–Q6 checkboxes signed off in `specs/DECISION_MENU_V2.md`, `DEC-010+` logged in `specs/DECISIONS_LOG.md`, and `DEC-001` audit passes (zero banned lore/IP, zero cyan/neon).
+**Exit Criteria:** All Q1–Q6 checkboxes signed off in `specs/DECISION_MENU_V2.md`, `DEC-010`–`DEC-015` logged in `specs/DECISIONS_LOG.md`, and `DEC-001` audit passes (zero banned lore/IP, zero cyan/neon).
 
 > [!IMPORTANT]
-> **Parallel UI Track Safe Contract**
-> - **SAFE TO BUILD NOW:** 3-column `100dvh` layout, wet-concrete *L4D2*-styled HUD & typography, cell cutaway (`2`/floor), Slab visual fill states (`FULL -> PARTIAL -> EMPTY`), vitals/status bar slots, intercom frame, chapter cards, post-match dossier frame.
-> - **AWAITING DECISION LOCK (Hold Until Phase 3.5 Sign-Off):** Role badges (`GLUTTON` / `KEEPER`), `THERMAL SCORCH` / `CRYO-FREEZE` VFX, `CHOSEN PLATE` dish icons, `BLOOD-STAINED` / Floor Blood Decal / `PRIOR ALLY|THREAT` tags, `SHOVE` / `BRAWL` buttons, `RIDE THE SLAB` intrusion slot.
+> **Parallel UI Track Safe Contract (Wave 0 -> Wave 3)**
+> - **SAFE TO MERGE NOW (Wave 0 — untouched by Wave 1 & Wave 2):** `src/components/hud/**`, `src/components/lobby/**`, `src/app/**`, `public/**` (all existing `ClientRoomState` fields & 12 `GameActions` frozen; `@deprecated` `SMUGGLER_LATE_DAY_THRESHOLD` & `WINCH_DROP` preserved).
+> - **IN PROGRESS (Wave 1–2 — Backend/Audio/Icons Only):** `src/config/game.ts`, `src/types/game.ts`, `convex/**`, `src/lib/localEngine.ts`, `src/lib/useGameSession.ts`, `src/lib/audio.ts`, `src/components/icons/PrisonIcons.tsx`.
+> - **NEXT (Wave 3 — after Wave 0 UI merges):** Wire V2.0 HUD controls (`PRE_DROP`, `CHOSEN PLATE` Manifest, `10s` Thermal dilemma, `SHOVE`/`BRAWL`, `SCRAPE`/`PASS`, `READY [X/Y]`, `WINCH_SNAG`/`WINCH_LOCK`, `GLUTTON`/`KEEPER`, `S`–`F` Rank Dossier) and remove `@deprecated` shims.
+> - **DEFERRED TO V2.1 (`DEC-015`):** `RIDE THE SLAB` intrusion, 6 Daily Pit Protocols, Model B 6-role pool, 6 Personal Contracts, 13 SVG medals, `SURVIVOR POOL`, `EXEMPLARY PIT`, pair matrix.
 
 ---
 
