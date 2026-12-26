@@ -16,10 +16,10 @@ Running record of locked architectural, thematic, and gameplay decisions. Keep e
 
 | ID | Topic | Status | Target |
 | --- | --- | --- | --- |
-| **DEC-002** | Game Title (`GAME_TITLE` in `src/config/game.ts`) | Pending (Issue #1) | `THE SLAB`, `LEFTOVERS`, `THE CHUTE`, `BOTTOM FEEDERS`, `DEADWEIGHT`, or custom |
-| **DEC-003** | Vitals, Starvation & Hoarded Rations | Pending (Issue #1) | Q1 |
-| **DEC-004** | Item Charges, `WINCH CABLE` Raid & `TAINTED CAN` Scope | Pending (Issue #1) | Q2 |
-| **DEC-005** | Smuggler & `CONTRABAND TRAY` Win Condition Balance | Pending (Issue #1) | Q3 |
-| **DEC-006** | Panic Meter Triggers & Hallucination Cues | Pending (Issue #1) | Q4 |
-| **DEC-007** | `CCTV PEEK` Limits, `REC` Tally Light & Spectator Mode | Pending (Issue #1) | Q5 |
-| **DEC-008** | Bootstrap Cadence & GitHub Repo Visibility | Pending (Issue #1) | Q6 |
+| **DEC-002** | Game Title (`GAME_TITLE` in `src/config/game.ts`) | Proposed by `@Canggur` — awaiting `@mcig` (Issue #1) | `The Dead Lift` |
+| **DEC-003** | Vitals, Starvation & Hoarded Rations | Proposed by `@Canggur` — awaiting `@mcig` (Issue #1) | Q1 Recommended (`100 HP / 70 HUNGER / 0 PANIC`, `-35 HUNGER` on Purge, `-35 HP` starvation at `0 HUNGER`, pocket ration `+40 HUNGER`) |
+| **DEC-004** | Item Charges, `WINCH CABLE` Raid & `TAINTED CAN` Scope | Proposed by `@Canggur` — awaiting `@mcig` (Issue #1) | Q2 Recommended (`PILLS`/`TAINTED CAN`/`ZIP-TIES` single-use, `CROWBAR` 1/day, `WINCH CABLE` drop or 1-for-1 floor swap, `TAINTED CAN` poisons next single ration `-30 HP` at Lockdown) |
+| **DEC-005** | Smuggler & `CONTRABAND TRAY` Win Condition Balance | Proposed by `@Canggur` — awaiting `@mcig` (Issue #1) | Q3 Recommended (spawns every round; Smuggler wins on 2 untouched arrivals OR 1 on Day 3+) |
+| **DEC-006** | Panic Meter Triggers & Hallucination Cues | Proposed by `@Canggur` — awaiting `@mcig` (Issue #1) | Q4 Recommended (CRT static + 1–2 spoofed alarms/intercom lines at `PANIC >= 65`) |
+| **DEC-007** | `CCTV PEEK` Limits, `REC` Tally Light & Spectator Mode | Proposed by `@Canggur` — awaiting `@mcig` (Issue #1) | Q5 Recommended (1 peek/Drop, 3 charges/match, blinking `REC` light; dead read-only Spectator Mode + dead comms) |
+| **DEC-008** | Bootstrap Cadence & GitHub Repo Visibility | Proposed by `@Canggur` — awaiting `@mcig` (Issue #1) | Q6 Recommended (`DESIGN_SPEC.md` first -> full Next.js + Convex MVP in one pass; keep repo **private**) |
