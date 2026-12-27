@@ -19,7 +19,7 @@ for (const n of SIZES) {
       for (const p of s.players) if (p.death) add(`cause ${p.death.cause}`);
       for (const r of s.reports) {
         add("nights");
-        if (r.loadKg > r.limitKg) add("heavy");
+        if (r.load !== "HOLDS") add("heavy");
         add(`night ${r.outcome}`);
         if (r.thrownId) add(r.thrownRole === "GLUTTON" ? "hit" : "miss");
       }

@@ -7,7 +7,6 @@ import { botBoard, botHear, botThink, botThrown, botWitness, newBrain, prepareBo
 import { claimText } from "./lines";
 import { layPath, posAt } from "./walk";
 import {
-  INMATE_JOBS,
   JOBS,
   RECKON,
   ROOM,
@@ -20,6 +19,7 @@ import {
   fingersNeeded,
   gluttonCount,
   inHole,
+  jobPool,
   jobCount,
   platesFor,
   rotLimit,
@@ -38,7 +38,7 @@ import {
   type Doing,
   type GameState,
   type Intel,
-  type LiftStage,
+  type LiftStage, Load,
   type PitEvent,
   type PlayerState,
 } from "./types";
@@ -357,7 +357,7 @@ function dealRoles(s: GameState): void {
   const order = shuffle(s, s.players);
   const gluttons = order.slice(0, s.gluttonsDealt);
   const inmates = order.slice(s.gluttonsDealt);
-  const jobs = shuffle(s, [...INMATE_JOBS]);
+  const jobs = shuffle(s, jobPool(s.players.length));
   const inPlay = jobs.slice(0, jobCount(s.players.length));
   const covers = jobs.slice(inPlay.length);
   inPlay.forEach((job, i) => (inmates[i].job = job));
@@ -505,7 +505,7 @@ function startLift(s: GameState, now: number): void {
     day: s.day,
     twist: s.twist,
     plates: s.platesToday,
-    ...weigh(living),
+    load: loadOf(living),
     board: stopOrder(s).map((floor) => ({
       floor, slept: s.residents[floor - 1], oaths: [], clash: false, clashAbove: false,
     })),
@@ -618,6 +618,13 @@ export function weigh(on: PlayerState[]): { loadKg: number; limitKg: number } {
   };
 }
 
+/** What everyone gets to hear about it. */
+export function loadOf(on: PlayerState[]): Load {
+  const { loadKg, limitKg } = weigh(on);
+  if (loadKg <= limitKg) return "HOLDS";
+  return loadKg - limitKg >= RULES.KG_CRUSHING ? "CRUSHING" : "HEAVY";
+}
+
 /** Who goes over the edge if time ran out now. */
 export function verdict(s: GameState): string | null {
   const living = alive(s);
@@ -634,7 +641,7 @@ export function verdict(s: GameState): string | null {
 
 function startReckoning(s: GameState, now: number, doomed: string | null): void {
   const report = s.reports[s.reports.length - 1];
-  const heavy = report.loadKg > report.limitKg;
+  const heavy = report.load !== "HOLDS";
   const thrown = byId(s, doomed);
   s.history.push(truthOf(s));
   s.stage = null;
@@ -672,6 +679,7 @@ function startReckoning(s: GameState, now: number, doomed: string | null): void 
 function truthOf(s: GameState): DayTruth {
   return {
     day: s.day,
+    ...weigh(alive(s)),
     levels: stopOrder(s).map((floor) => ({
       floor,
       slept: s.residents[floor - 1],
@@ -837,7 +845,7 @@ function witnesses(s: GameState, p: PlayerState, t: number): PlayerState[] {
 /* ---------- actions ---------- */
 
 const ABOUT_OTHERS: ReadonlySet<string> = new Set([
-  "ATE_EXTRA", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "OATH_FALSE", "OATH_TRUE",
+  "ATE_EXTRA", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "COUNTED_TWO", "COUNTED_ONE",
 ]);
 
 export function claim(s: GameState, p: PlayerState, now: number, c: Claim): void {
@@ -1019,8 +1027,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       need(Math.hypot(from.x - to.x, from.y - to.y) <= RULES.WEIGH_REACH, "STAND NEXT TO THEM");
       learn(s, p, now, { kind: plateUnits(t) >= 2 ? "WEIGHED_HEAVY" : "WEIGHED_LIGHT", targetId: t.id });
     } else {
-      need(t.oath, "THEY SWORE NOTHING");
-      learn(s, p, now, { kind: lied(t) ? "OATH_FALSE" : "OATH_TRUE", targetId: t.id });
+      learn(s, p, now, { kind: "COUNTED", targetId: t.id, n: t.ateToday });
     }
     p.usedJob = true;
     return;
@@ -1042,8 +1049,10 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       need(here, "NO FOOD HERE");
       need(!p.riding && !p.rode, "RIDERS CAN'T EAT");
       need(inHole(at.x, at.y, ROOM.SLAB_REACH + 20), "GET CLOSER");
+      const full = s.plates.filter((x) => x.state === "FULL");
+      // Somebody was faster: the next one will do, but a cook does not reach for one they know is bad
       const plate =
-        s.plates.find((x) => x.id === a.plateId && x.state === "FULL") ?? s.plates.find((x) => x.state === "FULL");
+        full.find((x) => x.id === a.plateId) ?? full.find((x) => p.job !== "COOK" || (!x.fake && !x.rotten)) ?? full[0];
       need(plate, "NO FOOD LEFT");
       plate.state = "BEING_EATEN";
       p.eating = { plateId: plate.id, endsAt: now + RULES.EAT_MS };

@@ -26,6 +26,8 @@ interface Seat {
   event: number;
   line: number;
   look: boolean;
+  /** Plates still to reach for this turn: everybody at the table eats at the same time. */
+  hungry: (number | undefined)[];
   waiters: (() => void)[];
   here: boolean;
 }
@@ -38,7 +40,7 @@ for (let i = s.players.length; i < Number(size); i++) {
 }
 for (const b of s.players.slice(wants.size)) Object.assign(b, { bot: true, brain: newBrain(s) });
 const seats: Seat[] = [...wants.keys()].map((name) => ({
-  name, id: s.players.find((p) => p.name === name)!.id, log: [], turn: null, event: 0, line: 0, look: true, waiters: [], here: false,
+  name, id: s.players.find((p) => p.name === name)!.id, log: [], turn: null, event: 0, line: 0, look: true, hungry: [], waiters: [], here: false,
 }));
 const me = (seat: Seat): PlayerState => byId(s, seat.id)!;
 const nameOf = (id?: string | null) => byId(s, id ?? "")?.name ?? "somebody";
@@ -86,8 +88,7 @@ const intelText = (i: Intel): string =>
   ({
     WEIGHED_HEAVY: `${nameOf(i.targetId)} weighed HEAVY (2+ plate weights)`,
     WEIGHED_LIGHT: `${nameOf(i.targetId)} weighed LIGHT`,
-    OATH_FALSE: `${nameOf(i.targetId)}'s oath was a LIE`,
-    OATH_TRUE: `${nameOf(i.targetId)}'s oath was TRUE`,
+    COUNTED: `${nameOf(i.targetId)} ate ${i.n} plates today`,
     FAKE_PLATE: "your plate was a FAKE: you ate nothing",
     ROTTEN_PLATE: "your plate was ROTTEN: you ate nothing and everybody saw you be sick",
     NOTE_PAID: `your note paid ${RULES.LIFE_NOTE} life`,
@@ -141,7 +142,7 @@ function status(seat: Seat): string {
   if (r && v.phase === "LIFT") {
     out.push(`${r.plates} plates went down. Slept: ${r.board.map((b) => `L${b.floor} ${b.slept.map(nameOf).join("+")}`).join(" | ")}`);
     if (v.stage !== "SWEAR") {
-      out.push(`SCALE: ${r.loadKg} kg on a lift that holds ${r.limitKg} (${r.loadKg > r.limitKg ? `${r.loadKg - r.limitKg} KG TOO HEAVY` : "holds"})`);
+      out.push(`SCALE: ${{ HOLDS: "the lift holds", HEAVY: "TOO HEAVY", CRUSHING: "WAY TOO HEAVY" }[r.load]}`);
       out.push("THE BOARD:");
       r.board.forEach((b, i) => {
         const o = b.oaths.map((x) => `${nameOf(x.id)} came ${x.came ?? "?"} left ${x.left ?? "?"}`).join(" ; ");
@@ -156,6 +157,7 @@ function status(seat: Seat): string {
     if (v.doomed) out.push(`${nameOf(v.doomed)} IS ABOUT TO BE THROWN`);
   }
   const known = v.players.filter((p) => p.role && p.id !== m.id && v.phase !== "ENDED").map((p) => `${p.name} ${p.role}${p.job && p.job !== "NONE" ? ` (${p.job})` : ""}${p.alive ? "" : " dead"}`);
+  if (v.partnerOaths.length) out.push(`only gluttons see: ${v.partnerOaths.map((o) => `${nameOf(o.id)} swears came ${o.came ?? "?"} left ${o.left ?? "?"}`).join(", ")}`);
   if (known.length) out.push(`you know: ${known.join(", ")}`);
   return out.join("\n");
 }
@@ -201,6 +203,24 @@ function lookDown(f: number): void {
   }
 }
 
+/** Everybody who said `eat` reaches at once, then goes back for the next one. */
+function meals(who: Seat[]): void {
+  for (let round = 0; round < 3; round++) {
+    for (const seat of who) {
+      if (!seat.hungry.length) continue;
+      const plateId = seat.hungry.shift();
+      const k = seats.indexOf(seat);
+      Object.assign(me(seat), { x: k % 2 ? 150 : -150, y: 60 + k * 6, path: [] });
+      try {
+        applyAction(s, seat.id, { type: "EAT", plateId }, s.clock);
+      } catch (e) {
+        seat.log.push(`You got nothing: ${(e as Error).message}`);
+      }
+    }
+    if (who.some((x) => me(x).eating)) run(s.clock + RULES.EAT_MS + 50);
+  }
+}
+
 async function play(): Promise<void> {
   // Nobody misses the first day: the match starts once every seat has sat down
   await new Promise<void>((ok) => (seated = () => seats.every((x) => x.here) && ok()));
@@ -239,14 +259,15 @@ async function play(): Promise<void> {
         const here = () => living().filter((x) => me(x).floor === f && !me(x).riding);
         const options = 'FOOD IS HERE. eat [plate], eat again for more, forge (forger), ride (one level down, no eating), shove NAME, say "...", done';
         await ask(here(), () => options);
-        run(s.clock + 4500);
+        meals(here());
         await ask(here(), () => `LAST CHANCE. ${options}`);
+        meals(here());
         run(s.slabNextAt - 100);
         for (const seat of living().filter((x) => me(x).floor === f - 1 && x.look)) {
           const v = viewFor(s, seat.id, s.clock, "table")!;
           if (v.shadows.length) {
             const left = v.slab.plates?.filter((p) => p.state === "FULL").length;
-            seat.log.push(`DOWN THE HOLE, level ${f}: ${v.shadows.map((x) => `a shadow that ate ${x.ate}`).join(", ")}${left === undefined ? "" : `; ${left} plates left`}`);
+            seat.log.push(`DOWN THE HOLE, level ${f}: ${alive(s).filter((x) => x.floor === f).map((x) => `a shadow that ate ${x.ateToday}`).join(", ")}${left === undefined ? "" : `; ${left} plates left`}`);
           }
         }
       }
@@ -326,11 +347,9 @@ function command(seat: Seat, words: string[]): string {
     case "look": seat.look = rest[0] !== "off"; return `watching the level below: ${seat.look}`;
     case "say": return act({ type: "SAY", text: rest.join(" ") });
     case "eat": {
-      if (p.eating) { run(p.eating.endsAt + 50); }
-      go(seats.indexOf(seat) % 2 ? 150 : -150, 60 + seats.indexOf(seat) * 6);
-      act({ type: "EAT", plateId: rest[0] ? Number(rest[0].replace("#", "")) : undefined });
-      run(s.clock + RULES.EAT_MS + 50);
-      return `you have eaten ${p.ateToday} today, life ${p.life}`;
+      if (!seat.turn?.includes("FOOD IS HERE")) throw new Error("NO FOOD HERE");
+      seat.hungry.push(rest[0] ? Number(rest[0].replace("#", "")) : undefined);
+      return "you reach for a plate; what happens shows after done";
     }
     case "forge": go(150, 60); return act({ type: "FORGE" });
     case "ride": go(100, 60); return act({ type: "RIDE", on: true });

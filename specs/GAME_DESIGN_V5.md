@@ -17,11 +17,11 @@ It must not become a copy of Among Us or Town of Salem: no kill button, no night
 1. **Wake (8 s).** A random level, up to 3 per cell. You learn your level and how many plates went down: as many as there are mouths.
 2. **Feed (about 50 s).** You know only your own cell. The slab is ABOVE you, COMING, HERE or BELOW, by sound.
    - **Eat** one plate or more. If somebody eats two, somebody below eats none.
-   - **Look down.** Shadows and plates, no faces: "one of them ate two". You can never look up.
+   - **Look down.** Shadows, no faces, and nobody counts their plates for you: to say "one of them ate two" you have to watch. You can never look up.
    - **Shove.** The hole is open whenever the slab is elsewhere. From the bottom level a fall kills, from day 2. The pit hears a scream without a name.
    - **Ride** the slab, one level, once a day. Riders do not eat.
    - **Shout.** The neighbouring levels hear a voice, not a name.
-3. **The lift.** Everyone alive, one platform, one scale (total load against what it holds). Stages:
+3. **The lift.** Everyone alive, one platform, one scale: it holds, it is heavy, or it is crushing (three plates or more over). Kilos come out only after the match, because load minus plates eaten is exactly what the gluttons ate and a careful table solves the match with it. Stages:
    - **Swear (25 s).** Each person swears two numbers: how many plates the slab came with and how many it left with. The form starts on the truth and can be changed. Silence writes down the truth. All oaths open together, and the board marks numbers that do not meet, inside a cell or between two levels. It never says who lied and never does the sums.
    - **Talk (60 s).** Who slept where is public now. Everyone READY skips the clock.
    - **Point (20 s).** Most fingers, at least a third of the living, more than "nobody", and no tie.
@@ -44,7 +44,7 @@ The surface is 10 levels up. The fifth and last night climbs double. **The lift 
 
 ## Jobs
 
-Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told which are in play, and every glutton is told one that is not, as a cover.
+Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told which are in play, and every glutton is told one that is not, as a cover. With a single glutton (4-5 players) there is no Weigher and no Cook. While everybody swears, gluttons see what their partners have sworn, so they can line their story up.
 
 | Job | Does |
 | --- | --- |
@@ -53,7 +53,7 @@ Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told whi
 | Cook | Sees which plates are forged or rotten |
 | Ear | Knows every voice in the shaft |
 | Medic | Sees who is starving and who is full on the lift, and what the dead really were |
-| Clerk | Once a night, learns whether one oath was true |
+| Clerk | Once a night, learns how many real plates one person ate. A note or a fake plate makes honest people look bad here too |
 | Forger (glutton) | Once a day, makes an empty plate look full. Whoever grabs it goes hungry and is told so privately |
 
 ## What keeps it uncertain
