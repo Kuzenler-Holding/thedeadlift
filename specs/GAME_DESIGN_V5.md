@@ -38,7 +38,7 @@ It must not become a copy of Among Us or Town of Salem: no kill button, no night
 | Nobody thrown, light enough | +2 |
 | Nobody thrown, too heavy | +1, everyone loses 15 life |
 
-The surface is 10 levels up. The fifth and last night climbs double. **The lift holds everyone plus one plate each.** A glutton's plate weighs double, so every living glutton makes it too heavy unless somebody goes hungry for them.
+The surface is 9 levels up. The fifth and last night climbs double. **The lift holds everyone plus one plate each.** A glutton's plate weighs double, so every living glutton makes it too heavy unless somebody goes hungry for them.
 
 **Inmates** win at the surface or when the last glutton is gone. **Gluttons** win if the cables go, if the fifth night falls short, or if they match the inmates in number.
 
@@ -56,7 +56,7 @@ Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told whi
 | Clerk | Once a night, learns how many real plates one person ate. A note or a fake plate makes honest people look bad here too |
 | Forger (glutton) | Once a day, makes an empty plate look full. Whoever grabs it goes hungry and is told so privately |
 | Smuggler (glutton) | Once a day, puts a stone in a cellmate's pocket: they weigh one plate more tonight, on the scale and in the Weigher's hands. The victim finds it on the lift, so "somebody put a stone in my pocket" can be true. A lone glutton is the Smuggler |
-| Bait (own side, 9+ players, half of the matches) | From day 2: eat two plates and get thrown that same night. Then the match ends and the Bait beats everybody. Counts as an inmate for everything else, so throwing a Bait who ate less is an innocent thrown |
+| Bait (own side, 7+ players, half of the matches) | From day 2: eat two plates and get thrown that same night. Then the match ends and the Bait beats everybody. Counts as an inmate for everything else, so throwing a Bait who ate less is an innocent thrown |
 
 **The roster.** The first morning opens with a card for everybody: how many inmates and gluttons, that one may be the Bait, and every job that could be around with its one line. It never says which ones are dealt. It stays one tap away for the whole match.
 

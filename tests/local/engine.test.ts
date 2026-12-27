@@ -389,8 +389,8 @@ describe("jobs", () => {
       applyAction(s, "p1", { type: "START" }, 0);
       return s.players.filter((p) => p.job === "BAIT" && p.role === "INMATE").length;
     });
-    expect(baits(8).every((c) => c === 0)).toBe(true);
-    const crowd = baits(9);
+    expect(baits(6).every((c) => c === 0)).toBe(true);
+    const crowd = baits(7);
     expect(new Set(crowd)).toEqual(new Set([0, 1]));
   });
   test("a pit with one glutton has no weigher and no cook, not even as a lie", () => {

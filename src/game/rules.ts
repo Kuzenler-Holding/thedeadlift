@@ -8,7 +8,7 @@ export const RULES = {
 
   MAX_DAYS: 5,
   /** Levels the lift must climb to reach the surface. */
-  SURFACE: 10,
+  SURFACE: 9,
   /** Light enough and nobody thrown. */
   CLIMB_LIGHT: 2,
   /** Too heavy and nobody thrown: it crawls, and everyone bleeds for it. */
@@ -74,8 +74,8 @@ export const RULES = {
   WEIGH_REACH: 150,
   /** Close enough to reach into a pocket, or to grab a hand. */
   HAND_REACH: 120,
-  /** The BAIT only turns up in crowds, and not always, so nobody can count on it. */
-  BAIT_FROM: 9,
+  /** The BAIT needs a few people around, and does not always turn up, so nobody can count on it. */
+  BAIT_FROM: 7,
   BAIT_CHANCE: 0.5,
   BAIT_PLATES: 2,
   /** A match that ends on its first night is no match. */
