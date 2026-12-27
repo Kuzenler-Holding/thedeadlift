@@ -1,7 +1,7 @@
 /** What people say. Quick lines for humans, and the bots' whole vocabulary. */
 import { rand } from "./engine";
 import { JOBS } from "./rules";
-import type { Claim, ClaimKind, GameState, PlayerState } from "./types";
+import type { ChatSpec, Claim, ClaimKind, GameState, PlayerState } from "./types";
 
 /**
  * {T} = whoever it is about, {J} = the job they claim, {A} = whoever accused the speaker last,
@@ -68,8 +68,16 @@ function accuserOf(s: GameState, p: PlayerState): string | null {
   return null;
 }
 
+interface Picked {
+  text: string;
+  idx: number;
+  style?: number;
+  /** Only the placeholders actually referenced by the picked line (no leaked private facts). */
+  used: Record<string, string | number>;
+}
+
 /** A line this speaker has not used yet and nobody said tonight. */
-function pick(s: GameState, p: PlayerState, all: readonly string[], holes: Record<string, string | number | null | undefined> = {}): string {
+function pick(s: GameState, p: PlayerState, all: readonly string[], holes: Record<string, string | number | null | undefined> = {}): Picked {
   const facts: typeof holes = { F: p.saw?.floor, N: p.oath?.came === 0 ? p.oath.floor : null, C: p.oath?.came, L: p.oath?.left, A: accuserOf(s, p), ...holes };
   const fits = all.filter((l) => [...l.matchAll(/\{(\w)\}/g)].every((m) => facts[m[1]] !== null && facts[m[1]] !== undefined));
   const fill = (l: string) => l.replace(/\{(\w)\}/g, (_, k: string) => String(facts[k]));
@@ -78,30 +86,68 @@ function pick(s: GameState, p: PlayerState, all: readonly string[], holes: Recor
   const fresh = unheard.filter((l) => !p.brain?.said.includes(l));
   const pool = fresh.length ? fresh : unheard.length ? unheard : fits;
   const line = pool[Math.floor(rand(s) * pool.length)];
+  const idx = all.indexOf(line);
+  const used: Record<string, string | number> = {};
+  for (const m of line.matchAll(/\{(\w)\}/g)) {
+    const k = m[1];
+    if (k !== "J" && facts[k] !== null && facts[k] !== undefined) used[k] = facts[k] as string | number;
+  }
   p.brain?.said.push(line);
   const said = fill(line);
-  if (!p.brain) return said;
+  if (!p.brain) return { text: said, idx, used };
+  const style = p.brain.voice % HAND.length;
   // Names stay names, whatever the hand
-  const typed = HAND[p.brain.voice % HAND.length](said);
-  return s.players.reduce((t, q) => t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${q.name.replace(/[^\p{L}\p{N} _-]/gu, "")}(?![\\p{L}\\p{N}])`, "giu"), q.name), typed);
+  const typed = HAND[style](said);
+  const text = s.players.reduce((t, q) => t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${q.name.replace(/[^\p{L}\p{N} _-]/gu, "")}(?![\\p{L}\\p{N}])`, "giu"), q.name), typed);
+  return { text, idx, style, used };
+}
+
+export function claimLine(s: GameState, p: PlayerState, c: Claim): { text: string; spec: ChatSpec } {
+  const target = s.players.find((q) => q.id === c.targetId);
+  const picked = pick(s, p, CLAIM_LINES[c.kind], { T: target?.name ?? "somebody", J: JOBS[c.job ?? "NONE"].title });
+  const spec: ChatSpec = {
+    kind: "CLAIM",
+    claim: c.kind,
+    idx: picked.idx,
+    ...(picked.style !== undefined ? { style: picked.style } : {}),
+    ...(Object.keys(picked.used).length ? { p: picked.used } : {}),
+    ...(c.kind === "I_AM" && c.job ? { job: c.job } : {}),
+  };
+  return { text: picked.text, spec };
 }
 
 export function claimText(s: GameState, p: PlayerState, c: Claim): string {
-  const target = s.players.find((q) => q.id === c.targetId);
-  return pick(s, p, CLAIM_LINES[c.kind], { T: target?.name ?? "somebody", J: JOBS[c.job ?? "NONE"].title });
+  return claimLine(s, p, c).text;
 }
 
+const CRACK_ABOVE: readonly string[] = [
+  "Levels {X} and {Y} do not match. One of them is lying.", "Level {X} says one thing, level {Y} says another.",
+  "What happened between level {X} and level {Y}?", "Plates do not vanish between level {X} and level {Y}.",
+];
+const CRACK_SAME: readonly string[] = [
+  "Level {Y} cannot even agree with itself.", "Somebody on level {Y} is lying.",
+  "Level {Y}. Same room, different numbers. Talk.", "Level {Y}, which one of you is it?",
+];
+
 /** Pointing the table at a crack in the board. */
+export function crackLine(s: GameState, p: PlayerState, floor: number, above: number | null): { text: string; spec: ChatSpec } {
+  const picked = above
+    ? pick(s, p, CRACK_ABOVE, { X: above, Y: floor })
+    : pick(s, p, CRACK_SAME, { Y: floor });
+  return {
+    text: picked.text,
+    spec: {
+      kind: "CRACK",
+      idx: picked.idx,
+      ...(picked.style !== undefined ? { style: picked.style } : {}),
+      above,
+      floor,
+    },
+  };
+}
+
 export function crackText(s: GameState, p: PlayerState, floor: number, above: number | null): string {
-  return above
-    ? pick(s, p, [
-        "Levels {X} and {Y} do not match. One of them is lying.", "Level {X} says one thing, level {Y} says another.",
-        "What happened between level {X} and level {Y}?", "Plates do not vanish between level {X} and level {Y}.",
-      ], { X: above, Y: floor })
-    : pick(s, p, [
-        "Level {Y} cannot even agree with itself.", "Somebody on level {Y} is lying.",
-        "Level {Y}. Same room, different numbers. Talk.", "Level {Y}, which one of you is it?",
-      ], { Y: floor });
+  return crackLine(s, p, floor, above).text;
 }
 
 /** Small talk with no claim in it, one list per character. `BotBrain.voice` picks the list. */
@@ -113,10 +159,24 @@ const ASIDES: readonly (readonly string[])[] = [
   ["Easy. One at a time.", "Let us be sure before we push anyone.", "We climb together or we hang here together.", "The last one we threw was crying. Think.", "Who has not said a word yet?"],
 ];
 
+export function asideLine(s: GameState, p: PlayerState): { text: string; spec: ChatSpec } {
+  const voice = (p.brain?.voice ?? 0) % ASIDES.length;
+  const bank = ASIDES[voice];
+  const hasThrown = s.players.some((q) => q.death?.cause === "THROWN");
+  const all = hasThrown ? bank : bank.filter((l) => !l.startsWith("The last one"));
+  const picked = pick(s, p, all);
+  const idx = bank.indexOf(all[picked.idx]);
+  return {
+    text: picked.text,
+    spec: {
+      kind: "ASIDE",
+      voice,
+      idx: idx >= 0 ? idx : picked.idx,
+      ...(picked.style !== undefined ? { style: picked.style } : {}),
+    },
+  };
+}
+
 export function asideText(s: GameState, p: PlayerState): string {
-  const all = ASIDES[(p.brain?.voice ?? 0) % ASIDES.length].filter(
-    // No talk of the last one we threw before there was one
-    (l) => !l.startsWith("The last one") || s.players.some((q) => q.death?.cause === "THROWN")
-  );
-  return pick(s, p, all);
+  return asideLine(s, p).text;
 }

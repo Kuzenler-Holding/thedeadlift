@@ -56,6 +56,14 @@ Follow `specs/AGENT_COLLABORATION.md`:
 - Optional feature branches (`feat/<track>-<slug>`, `fix/<slug>`, `spec/<slug>`) or `git worktree` may be used for parallel local sessions or risky experiments, then merged and pushed to `main`.
 - Include the handoff template from `specs/AGENT_COLLABORATION.md` in commit notes, Issue comments, or optional PR descriptions so teammates' Antigravity agents have full context.
 
+## 8. Mandatory 5-Language Localization (`DEC-034`)
+- **Supported locales:** English (`en`), Turkish (`tr`), German (`de`), French (`fr`), and Spanish (`es`), living under `src/i18n/locales/`.
+- **Every new feature or copy edit MUST ship all 5 languages in the same commit.** Never hardcode player-facing English strings in JSX/TSX, errors, awards, or bot dialogue.
+- Add keys to `src/i18n/locales/en.ts` first, then add natural, modern, **idiomatically localized** entries (matching local prison-pit slang/jargon and dark humor — never stiff word-for-word machine translations) in `tr.ts`, `de.ts`, `fr.ts`, and `es.ts`.
+- Keep Turkish copy free of apostrophe case suffixes attached to dynamic names (`{T}`, `{A}`, `{name}`, `{who}`) so vowel harmony never breaks.
+- Keep `chat.claims`, `chat.crackAbove`, `chat.crackSame`, and `chat.asides` at exact array length and placeholder parity across all 5 locales so `ChatSpec` renders consistently per player in multiplayer.
+- Before committing, run `npm run typecheck` and `npm test` (`tests/local/i18n.test.ts` enforces 100% key, array-length, and `{placeholder}` parity across all locales).
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

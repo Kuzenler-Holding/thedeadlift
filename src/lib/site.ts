@@ -11,6 +11,15 @@ export const SITE_KEYWORDS = [
   "hidden traitor game",
   "real-time multiplayer game",
   "concrete pit survival",
+  "çok oyunculu hayatta kalma oyunu",
+  "sosyal çıkarım oyunu",
+  "tarayıcı oyunu",
+  "Social-Deduction-Spiel",
+  "Browsergame Multiplayer",
+  "jeu de déduction sociale",
+  "jeu multijoueur navigateur",
+  "juego de deducción social",
+  "juego multijugador navegador",
 ];
 
 function normalizeUrl(raw: string | undefined): URL | null {

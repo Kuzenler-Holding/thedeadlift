@@ -1,7 +1,11 @@
+"use client";
+
 import Link from "next/link";
 import { GAME_TITLE } from "@/config/game";
+import { useI18n } from "@/i18n/react";
 
 export default function NotFound() {
+  const { m } = useI18n();
   return (
     <main className="flex min-h-dvh w-screen items-center justify-center bg-pit-void p-6 text-pit-bone">
       <div className="w-full max-w-lg border border-pit-border bg-pit-steel p-6 sm:p-8 font-mono">
@@ -11,12 +15,11 @@ export default function NotFound() {
         </div>
 
         <h1 className="mt-3 font-display text-4xl sm:text-5xl uppercase tracking-wider text-pit-bone leading-none">
-          LVL 404 <span className="text-[#E5534B]">{"//"}</span> UNLISTED SECTOR
+          LVL 404 <span className="text-[#E5534B]">{"//"}</span> {m.notFound.title}
         </h1>
 
         <p className="mt-4 text-sm leading-relaxed text-pit-bone/85">
-          No cell exists at this depth. Return to the main shaft to join a live
-          holding cell or start a solo run.
+          {m.notFound.body}
         </p>
 
         <div className="mt-6 pt-5 border-t border-pit-border">
@@ -24,7 +27,7 @@ export default function NotFound() {
             href="/"
             className="inline-flex items-center gap-2 bg-pit-signal hover:bg-[#c8d85a] px-5 py-2.5 font-display text-xl uppercase tracking-wider text-pit-void transition-colors"
           >
-            <span>RETURN TO PIT ▸</span>
+            <span>{m.notFound.cta}</span>
           </Link>
         </div>
       </div>

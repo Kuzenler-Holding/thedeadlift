@@ -13,6 +13,7 @@ import { HeadIcon, KeysIcon, MenuIcon, MicIcon, PencilIcon, ShareIcon, TickIcon 
 import { GAME_TITLE } from "@/config/game";
 import { RULES, gluttonCount } from "@/game/rules";
 import type { Comms, PitSession, PitView, PitVoice } from "@/game/types";
+import { useI18n } from "@/i18n/react";
 import { pitAudio } from "@/lib/audio";
 import { cleanName, saveName } from "./you";
 
@@ -39,6 +40,7 @@ export function LobbyScreen({
   onInsets: (insets: Insets) => void;
   onHelp: () => void;
 }) {
+  const { m, fmt, err } = useI18n();
   const layout = useLayout();
   const cover = useCover(onInsets);
   const [menu, setMenu] = useState(false);
@@ -55,9 +57,9 @@ export function LobbyScreen({
   const start = host && !enough ? (
     // Friends first; the pit can lend a few bodies if they do not come
     <div className="flex items-center justify-between gap-4">
-      <p className="pit-onscene whitespace-nowrap font-display text-2xl uppercase leading-none text-pit-bone land:text-xl">{RULES.MIN_PLAYERS - count} MORE TO START</p>
+      <p className="pit-onscene whitespace-nowrap font-display text-2xl uppercase leading-none text-pit-bone land:text-xl">{fmt(m.lobby.moreToStart, { n: RULES.MIN_PLAYERS - count })}</p>
       <Key tone="bone" disabled={busy} className="min-h-14 shrink-0 px-6 text-2xl land:min-h-12 land:px-4 land:text-xl" onClick={() => act({ type: "FILL_BOTS", on: true })}>
-        ADD BOTS
+        {m.lobby.addBots}
       </Key>
     </div>
   ) : host ? (
@@ -70,17 +72,17 @@ export function LobbyScreen({
         act({ type: "START" });
       }}
     >
-      START
+      {m.lobby.start}
     </Key>
   ) : (
     <p className="pit-onscene py-4 text-center font-display text-3xl uppercase leading-none text-pit-bone touch:text-2xl">
-      WAITING FOR {view.players.find((p) => p.id === view.hostId)?.name}
+      {fmt(m.lobby.waitingFor, { name: view.players.find((p) => p.id === view.hostId)?.name ?? "" })}
     </p>
   );
   const you = <You view={view} act={act} onTyping={onTyping} layout={layout} />;
   const bots = !solo && host && enough && (
     <Toggle on={view.fillBots} onClick={() => act({ type: "FILL_BOTS", on: !view.fillBots })}>
-      BOTS
+      {m.lobby.bots}
     </Toggle>
   );
   const comms = !solo && <CommsPick value={view.comms} host={host} onPick={(mode) => act({ type: "COMMS", mode })} />;
@@ -94,7 +96,7 @@ export function LobbyScreen({
   );
   const trouble = error && (
     <p role="alert" className="pit-stamp w-fit bg-pit-blood px-3 py-1.5 font-display text-xl uppercase leading-none text-[#fff6ea]">
-      {error}
+      {err(error)}
     </p>
   );
 
@@ -105,7 +107,7 @@ export function LobbyScreen({
         <MicButton view={view} />
         <button
           type="button"
-          aria-label="Menu"
+          aria-label={m.common.menu}
           onClick={() => setMenu(true)}
           className="pit-onscene pointer-events-auto grid h-11 w-11 place-items-center text-pit-bone/85 hover:text-pit-bone"
         >
@@ -132,7 +134,7 @@ export function LobbyScreen({
           </div>
           {!solo && (
             <div className="absolute bottom-8 left-[25rem] w-72">
-              <Chat view={view} act={act} onTyping={onTyping} placeholder="SAY SOMETHING" />
+              <Chat view={view} act={act} onTyping={onTyping} placeholder={m.lobby.saySomething} />
             </div>
           )}
         </>
@@ -153,7 +155,7 @@ export function LobbyScreen({
           >
             {!solo && (
               <div className="absolute bottom-full right-4 mb-3">
-                <Chat view={view} act={act} onTyping={onTyping} placeholder="SAY SOMETHING" folded className="w-[calc(100vw-2rem)]" />
+                <Chat view={view} act={act} onTyping={onTyping} placeholder={m.lobby.saySomething} folded className="w-[calc(100vw-2rem)]" />
               </div>
             )}
             {you}
@@ -194,6 +196,7 @@ export function LobbyScreen({
 
 /** Unmistakably you: the body, the arrows that change it, the name plate under it. */
 function You({ view, act, onTyping, layout }: { view: PitView; act: PitSession["act"]; onTyping: (typing: boolean) => void; layout: "DESK" | "PHONE" | "LAND" }) {
+  const { m } = useI18n();
   const me = view.players.find((p) => p.id === view.me.id);
   const look = me?.look ?? 0;
   const [draft, setDraft] = useState<string | null>(null);
@@ -225,13 +228,13 @@ function You({ view, act, onTyping, layout }: { view: PitView; act: PitSession["
   const size = layout === "DESK" ? { w: 176, h: 280 } : layout === "PHONE" ? { w: 190, h: 168 } : { w: 118, h: 150 };
   const arrow = "h-20 w-14 shrink-0 text-3xl touch:h-16";
   return (
-    <section aria-label="You" className="flex flex-col items-center">
+    <section aria-label={m.lobby.youAria} className="flex flex-col items-center">
       <div className="flex w-full items-center justify-between">
-        <Key aria-label="Previous look" className={arrow} onClick={() => cycle(-1)}>
+        <Key aria-label={m.lobby.prevLookAria} className={arrow} onClick={() => cycle(-1)}>
           ◂
         </Key>
         <Portrait look={look} width={size.w} height={size.h} still={false} className="pit-mugshot" />
-        <Key aria-label="Next look" className={arrow} onClick={() => cycle(1)}>
+        <Key aria-label={m.lobby.nextLookAria} className={arrow} onClick={() => cycle(1)}>
           ▸
         </Key>
       </div>
@@ -248,7 +251,7 @@ function You({ view, act, onTyping, layout }: { view: PitView; act: PitSession["
           spellCheck={false}
           autoComplete="off"
           enterKeyHint="done"
-          aria-label="Your name"
+          aria-label={m.lobby.yourNameAria}
           onFocus={(e) => {
             onTyping(true);
             setDraft(me?.name ?? "");
@@ -271,6 +274,7 @@ function You({ view, act, onTyping, layout }: { view: PitView; act: PitSession["
 
 /** The code to read out loud, and the link to send. */
 function Invite({ code, alone }: { code: string; /** Nobody has come yet: this is the thing to do. */ alone: boolean }) {
+  const { m } = useI18n();
   const [state, setState] = useState<"IDLE" | "SENT" | "COPIED" | "FAILED">("IDLE");
   const tell = (s: typeof state) => {
     setState(s);
@@ -301,7 +305,7 @@ function Invite({ code, alone }: { code: string; /** Nobody has come yet: this i
         {code}
       </span>
       <Key tone={state === "FAILED" ? "blood" : alone ? "go" : "bone"} className="min-h-12 px-5 text-2xl touch:min-h-11 touch:px-4 touch:text-xl" onClick={invite} aria-live="polite">
-        {state === "COPIED" ? "COPIED" : state === "SENT" ? "SENT" : state === "FAILED" ? "NOT COPIED" : "INVITE"}
+        {state === "COPIED" ? m.lobby.copied : state === "SENT" ? m.lobby.sent : state === "FAILED" ? m.lobby.notCopied : m.lobby.invite}
         {state === "IDLE" ? <ShareIcon className="h-5 w-5" /> : state !== "FAILED" && <TickIcon className="h-5 w-5" />}
       </Key>
     </div>
@@ -310,10 +314,11 @@ function Invite({ code, alone }: { code: string; /** Nobody has come yet: this i
 
 /** The real people. Everybody else standing around is a bot. */
 function People({ view }: { view: PitView }) {
+  const { m } = useI18n();
   const people = view.players.filter((p) => !p.bot);
   if (people.length < 2) return null;
   return (
-    <ul aria-label="Players here" className="pit-onscene mt-3 flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-sm font-bold text-pit-bone touch:mt-2 touch:max-w-[17rem] touch:text-[13px]">
+    <ul aria-label={m.lobby.playersHereAria} className="pit-onscene mt-3 flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-sm font-bold text-pit-bone touch:mt-2 touch:max-w-[17rem] touch:text-[13px]">
       {people.map((p) => (
         <li key={p.id} className={`flex items-center gap-1.5 ${p.id === view.me.id ? "text-pit-signal" : p.away ? "opacity-50" : ""}`}>
           {p.name}
@@ -344,15 +349,15 @@ function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; c
   );
 }
 
-const WAYS = [
-  ["VOICE", "VOICE", MicIcon],
-  ["TEXT", "CHAT", KeysIcon],
-] as const satisfies readonly (readonly [Comms, string, unknown])[];
-
 /** How this room talks. The host picks; everybody else is told. */
 function CommsPick({ value, host, onPick }: { value: Comms; host: boolean; onPick: (mode: Comms) => void }) {
+  const { m } = useI18n();
+  const ways: readonly (readonly [Comms, string, typeof MicIcon])[] = [
+    ["VOICE", m.lobby.voice, MicIcon],
+    ["TEXT", m.lobby.chat, KeysIcon],
+  ];
   if (!host) {
-    const [, word, Icon] = WAYS.find(([mode]) => mode === value) ?? WAYS[0];
+    const [, word, Icon] = ways.find(([mode]) => mode === value) ?? ways[0];
     return (
       <span className="pit-onscene flex items-center gap-2.5 font-display text-2xl uppercase leading-none text-pit-bone touch:text-xl">
         <Icon className="h-7 w-7" />
@@ -361,8 +366,8 @@ function CommsPick({ value, host, onPick }: { value: Comms; host: boolean; onPic
     );
   }
   return (
-    <div role="radiogroup" aria-label="How do you talk?" className="grid grid-cols-2 gap-1.5">
-      {WAYS.map(([mode, word, Icon]) => {
+    <div role="radiogroup" aria-label={m.lobby.howDoYouTalkAria} className="grid grid-cols-2 gap-1.5">
+      {ways.map(([mode, word, Icon]) => {
         const on = value === mode;
         return (
           <Key
@@ -389,13 +394,14 @@ function CommsPick({ value, host, onPick }: { value: Comms; host: boolean; onPic
 
 /** Everybody going down, and how many of them are gluttons. Empty places if there are too few. Tap it for the jobs. */
 function Heads({ count, need, onOpen }: { count: number; need: number; onOpen: () => void }) {
+  const { m, fmt } = useI18n();
   const bad = count >= need ? gluttonCount(count) : 0;
   const total = Math.max(count, need);
   return (
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${count >= need ? `${count} players, ${bad} gluttons` : `${need - count} more needed`}. Show the jobs.`}
+      aria-label={count >= need ? fmt(m.lobby.headsAriaReady, { count, bad }) : fmt(m.lobby.headsAriaNeed, { need: need - count })}
       className="group pointer-events-auto flex min-h-11 w-full items-end gap-3"
     >
       <span className="flex min-w-0 flex-1 items-end">

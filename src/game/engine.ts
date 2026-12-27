@@ -4,7 +4,7 @@
  * Time only enters through `now`; randomness only through `state.seed`.
  */
 import { botBoard, botHear, botThink, botThrown, botWitness, newBrain, prepareBotDay } from "./bots";
-import { claimText } from "./lines";
+import { claimLine } from "./lines";
 import { layPath, posAt } from "./walk";
 import {
   JOBS,
@@ -33,6 +33,7 @@ import {
   COMMS,
   type Action,
   type ChatLine,
+  type ChatSpec,
   type Claim,
   type Comms,
   type DayTruth,
@@ -878,7 +879,8 @@ const ABOUT_OTHERS: ReadonlySet<string> = new Set([
 ]);
 
 export function claim(s: GameState, p: PlayerState, now: number, c: Claim): void {
-  say(s, p, now, claimText(s, p, c), c);
+  const line = claimLine(s, p, c);
+  say(s, p, now, line.text, c, line.spec);
 }
 
 /** Who may open their mouth right now. */
@@ -888,12 +890,15 @@ function voiceProblem(s: GameState, p: PlayerState): string | null {
   return s.stage === "LAST_WORDS" && s.doomed !== p.id ? "LET THEM SPEAK" : null;
 }
 
-export function say(s: GameState, p: PlayerState, now: number, text: string, c?: Claim): void {
+export function say(s: GameState, p: PlayerState, now: number, text: string, c?: Claim, spec?: ChatSpec): void {
   const floor = !p.alive && s.phase !== "ENDED" ? -1 : s.phase === "FEED" ? p.floor : 0;
   const repeat = c && s.chat.some(
     (l) => l.day === s.day && l.fromId === p.id && l.claim?.kind === c.kind && l.claim.targetId === c.targetId
   );
-  const line: ChatLine = { id: ++s.seq, day: s.day, at: now, fromId: p.id, fromName: p.name, floor, text, claim: c };
+  const line: ChatLine = {
+    id: ++s.seq, day: s.day, at: now, fromId: p.id, fromName: p.name, floor, text, claim: c,
+    ...(spec ? { spec } : {}),
+  };
   s.chat.push(line);
   if (s.chat.length > 80) s.chat.splice(0, s.chat.length - 80);
   // Saying it again does not make it truer

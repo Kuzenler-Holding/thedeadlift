@@ -2,6 +2,7 @@ import { INMATE_ARCHETYPES } from "@/components/game/inmateAppearance";
 import { RULES, ROOM, atEdge, clampWalk, inHole } from "@/game/rules";
 import type { Action, PitEvent, PitSession, PitView, Plate, PlayerView } from "@/game/types";
 import { layPath } from "@/game/walk";
+import { formatChatLine, getLocale } from "@/i18n";
 import { pitAudio } from "@/lib/audio";
 import { extrapolationSec, isLiveMoving } from "@/lib/livePositions";
 import { getServerNow, observeServerNow } from "@/lib/serverClock";
@@ -1100,18 +1101,20 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     }
     const floor = showing(view);
     const out: Bubble[] = [];
+    const locale = getLocale();
     for (const line of latest.values()) {
       const alpha = (BUBBLE_MS - (now - line.at)) / 700;
       const a = line.voice ? undefined : list.find((p) => p.id === line.fromId);
+      const text = formatChatLine(view, line, locale);
       if (a) {
         const at = worldToScreen(a.x, a.y, proj, a.z + headHeight(a) + 20);
-        out.push({ key: String(line.id), x: at.x, y: at.y, who: view.phase === "LIFT" ? a.name : undefined, text: line.text, alpha });
+        out.push({ key: String(line.id), x: at.x, y: at.y, who: view.phase === "LIFT" ? a.name : undefined, text, alpha });
       } else if (view.phase === "FEED" && line.floor > 0 && line.floor !== floor) {
         // A voice from another cell travels through the shaft
         const above = line.voice ? line.voice === "ABOVE" : line.floor < floor;
         const at = above ? worldToScreen(0, -60, proj, 210) : worldToScreen(0, 40, proj);
         const who = line.fromId ? `${line.fromName}: ` : "";
-        out.push({ key: String(line.id), x: at.x, y: at.y, text: `${above ? "▲" : "▼"} ${who}${line.text}`, alpha, far: true });
+        out.push({ key: String(line.id), x: at.x, y: at.y, text: `${above ? "▲" : "▼"} ${who}${text}`, alpha, far: true });
       }
     }
     // A small screen has room for two voices, beside the column of icons

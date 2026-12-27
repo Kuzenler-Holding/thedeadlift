@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { DownIcon, SkullIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { RULES } from "@/game/rules";
 import type { Action, NightReport, PitView } from "@/game/types";
+import { formatChatLine, formatChatSender } from "@/i18n";
+import { useI18n } from "@/i18n/react";
 import { getServerNow } from "@/lib/serverClock";
 
 export type Act = (action: Action) => void;
@@ -88,6 +90,7 @@ export function HoldKey({
   onUp?: () => void;
   children: React.ReactNode;
 }) {
+  const { m, fmt } = useI18n();
   const [down, setDown] = useState(false);
   const release = () => {
     setDown(false);
@@ -118,8 +121,8 @@ export function HoldKey({
         />
       )}
       <span className="relative flex items-center gap-2.5">
-        <Keycap>{hold ? `HOLD ${cap}` : cap}</Keycap>
-        {hold && <span className="pit-touchonly font-mono text-xs font-bold tracking-normal">HOLD TO</span>}
+        <Keycap>{hold ? fmt(m.common.holdCap, { cap }) : cap}</Keycap>
+        {hold && <span className="pit-touchonly font-mono text-xs font-bold tracking-normal">{m.common.holdTo}</span>}
         {children}
       </span>
     </button>
@@ -128,12 +131,13 @@ export function HoldKey({
 
 /** Seconds left. Goes red and jumps at the end. */
 export function Clock({ until, className = "text-5xl", alarmAt = 5 }: { until: number; className?: string; alarmAt?: number }) {
+  const { m, fmt } = useI18n();
   const left = secs(until, useNow(150));
   const hot = left <= alarmAt;
   return (
     <span
       className={`inline-block min-w-[1.1em] text-center font-display leading-none tabular-nums ${className} ${hot ? "text-pit-alarm" : "text-pit-bone"}`}
-      aria-label={`${left} seconds left`}
+      aria-label={fmt(m.common.secondsLeftAria, { n: left })}
     >
       <span key={hot ? left : "calm"} className={hot ? "pit-tick" : ""}>
         {left}
@@ -148,6 +152,7 @@ const CABLE =
   "repeating-linear-gradient(160deg, #c9c4b4 0 2px, #6d6b60 2px 5px, #2c2d27 5px 7px)";
 
 export function Sign({ view, report, className = "" }: { view: PitView; report: NightReport; className?: string }) {
+  const { m, fmt } = useI18n();
   const over = report.load !== "HOLDS";
   const cut = view.snapped > 0;
   const last = view.day === view.maxDays;
@@ -158,23 +163,23 @@ export function Sign({ view, report, className = "" }: { view: PitView; report: 
         {!cut && <span aria-hidden="true" className="absolute right-[7%] top-0 h-6 w-1.5 land:h-3" style={{ background: CABLE }} />}
         <div className="pit-slate px-4 pb-3 pt-2 land:px-3 land:pb-2 land:pt-1.5" style={{ boxShadow: "inset 0 2px 0 #4a4e43, inset 0 -3px 0 #000, 0 3px 0 #000" }}>
           <div className="font-mono text-[13px] font-bold tabular-nums text-pit-bone/80 land:text-xs">
-            {last ? "LAST NIGHT" : `NIGHT ${view.day}/${view.maxDays}`}
+            {last ? m.common.lastNight : fmt(m.common.nightOf, { n: view.day, max: view.maxDays })}
           </div>
           <div
             className={`mt-0.5 text-center font-display text-4xl uppercase leading-[1.05] tracking-wide touch:text-3xl short:text-3xl land:text-2xl ${
               over ? "pit-strain text-pit-alarm" : "text-pit-bone"
             }`}
           >
-            {{ HOLDS: "IT HOLDS", HEAVY: "TOO HEAVY", CRUSHING: "WAY TOO HEAVY" }[report.load]}
+            {m.sign[report.load]}
           </div>
           {over && view.day === 1 && (
-            <p className="mt-1 text-center font-mono text-sm font-bold leading-none text-pit-bone land:text-xs">Somebody has to go.</p>
+            <p className="mt-1 text-center font-mono text-sm font-bold leading-none text-pit-bone land:text-xs">{m.sign.dayOneHint}</p>
           )}
         </div>
         {cut && (
           <div className="ml-[7%] mt-1.5 flex w-fit items-center gap-1.5 bg-pit-blood px-2 py-1 font-display text-lg uppercase leading-none text-pit-bone land:text-base">
             <SkullIcon className="h-4 w-4" />
-            LAST CABLE
+            {m.sign.lastCable}
           </div>
         )}
       </div>
@@ -202,14 +207,15 @@ export function Ladder({
   /** Travel time when `height` changes. */
   ms?: number;
 }) {
+  const { m, fmt } = useI18n();
   const at = (Math.min(height, surface) / surface) * 100;
   const color = tone === "go" ? "bg-pit-signal text-pit-void" : tone === "blood" ? "bg-pit-blood text-pit-bone" : "bg-pit-bone text-pit-void";
   const move = { transition: ms ? `all ${ms}ms cubic-bezier(.45,0,.4,1)` : undefined };
   return (
-    <div className={`flex w-14 flex-col items-center ${className}`} role="img" aria-label={`${height} of ${surface} levels up`}>
+    <div className={`flex w-14 flex-col items-center ${className}`} role="img" aria-label={fmt(m.common.levelsUpAria, { height, surface })}>
       <span className="pit-onscene flex flex-col items-center font-display text-lg leading-none text-pit-bone">
         <UpIcon className="h-4 w-4" />
-        OUT
+        {m.common.out}
       </span>
       <div className="relative mt-2 w-7 flex-1 border-x-2 border-pit-bone/50">
         <span className="absolute inset-x-0 bottom-0 bg-pit-bone/20" style={{ height: `${at}%`, ...move }} />
@@ -229,13 +235,14 @@ export function Ladder({
 
 /** What tonight costs or brings, in pictures: levels up, life lost. */
 export function Outcome({ up, bleed = false }: { up: number; bleed?: boolean }) {
+  const { m, fmt } = useI18n();
   return (
     <span className="flex items-center gap-2 font-mono text-base font-bold tabular-nums tracking-normal">
-      <span className="flex items-center gap-1" aria-label={`up ${up}`}>
+      <span className="flex items-center gap-1" aria-label={fmt(m.common.upAria, { n: up })}>
         {up > 0 ? <UpIcon className="h-4 w-4" /> : <DownIcon className="h-4 w-4" />}
         {up}
       </span>
-      {bleed && <span aria-label={`everyone loses ${RULES.LIFE_STRAINED} life`}>−{RULES.LIFE_STRAINED} LIFE</span>}
+      {bleed && <span aria-label={fmt(m.common.everyoneLosesLifeAria, { n: RULES.LIFE_STRAINED })}>{fmt(m.common.minusLife, { n: RULES.LIFE_STRAINED })}</span>}
     </span>
   );
 }
@@ -243,6 +250,7 @@ export function Outcome({ up, bleed = false }: { up: number; bleed?: boolean }) 
 /* ---------- talking ---------- */
 
 export function ChatLog({ view, max = 60, className = "", fade = 0 }: { view: PitView; max?: number; className?: string; /** Drop lines older than this many ms. */ fade?: number }) {
+  const { locale } = useI18n();
   const now = useNow(1000);
   const end = useRef<HTMLLIElement | null>(null);
   const lines = (fade ? view.chat.filter((l) => now - l.at < fade) : view.chat).slice(-max);
@@ -259,9 +267,9 @@ export function ChatLog({ view, max = 60, className = "", fade = 0 }: { view: Pi
           className={`break-words ${i > 0 && lines[i - 1].day !== l.day ? "border-t-2 border-pit-bone/30 pt-1.5" : ""} ${l.day < view.day ? "opacity-60" : ""}`}
         >
           <b className={l.fromId === view.me.id ? "text-pit-signal" : l.floor < 0 ? "text-pit-stencil" : "text-pit-amber"}>
-            {l.fromId === view.me.id ? "YOU" : l.fromName}
+            {formatChatSender(view, l, locale)}
           </b>{" "}
-          {l.text}
+          {formatChatLine(view, l, locale)}
         </li>
       ))}
     </ul>

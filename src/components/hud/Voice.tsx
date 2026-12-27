@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { EarOffIcon, KeysIcon, MicIcon, MicOffIcon } from "@/components/icons/PrisonIcons";
 import type { PitView, PitVoice } from "@/game/types";
+import { useI18n } from "@/i18n/react";
 import { NO_VOICE } from "@/lib/voice";
 import { ChatInput, Keycap, type Act } from "./parts";
 
@@ -22,33 +23,35 @@ function Level({ loud, className = "" }: { loud: boolean; className?: string }) 
 
 /** Beside a name: this one is talking, or this one you cannot hear. */
 export function VoiceMark({ id, className = "h-4" }: { id: string; className?: string }) {
+  const { m } = useI18n();
   const { speaking, silent } = useVoice();
   if (silent.includes(id)) {
     return (
-      <span role="img" aria-label="You cannot hear them" className="shrink-0">
+      <span role="img" aria-label={m.voice.cannotHearAria} className="shrink-0">
         <EarOffIcon className={`${className} w-auto`} />
       </span>
     );
   }
   if (!speaking.includes(id)) return null;
   return (
-    <span role="img" aria-label="Talking" className="shrink-0 text-pit-signal">
+    <span role="img" aria-label={m.voice.talkingAria} className="shrink-0 text-pit-signal">
       <Level loud className={className} />
     </span>
   );
 }
 
-const LOOK: Record<PitVoice["mic"], { word: string; look: string; say: string }> = {
-  OFF: { word: "USE MIC", look: "bg-pit-bone text-pit-void", say: "Turn your microphone on" },
-  ASKING: { word: "ALLOW", look: "bg-pit-bone text-pit-void opacity-80", say: "Waiting for the browser" },
-  LIVE: { word: "LIVE", look: "bg-pit-signal text-pit-void", say: "You are live. Mute" },
-  MUTED: { word: "MUTED", look: "bg-pit-blood text-[#fff6ea]", say: "You are muted. Unmute" },
-  HUSHED: { word: "WAIT", look: "bg-pit-void text-pit-amber shadow-[inset_0_0_0_2px_#d4a72c]", say: "Not your turn to speak" },
-  BLOCKED: { word: "NO MIC", look: "bg-pit-void text-pit-alarm shadow-[inset_0_0_0_2px_#c62828]", say: "Your microphone is blocked" },
+const LOOK: Record<PitVoice["mic"], string> = {
+  OFF: "bg-pit-bone text-pit-void",
+  ASKING: "bg-pit-bone text-pit-void opacity-80",
+  LIVE: "bg-pit-signal text-pit-void",
+  MUTED: "bg-pit-blood text-[#fff6ea]",
+  HUSHED: "bg-pit-void text-pit-amber shadow-[inset_0_0_0_2px_#d4a72c]",
+  BLOCKED: "bg-pit-void text-pit-alarm shadow-[inset_0_0_0_2px_#c62828]",
 };
 
 /** Same corner, same size, every screen. Colour, picture and word all say the same thing. */
 export function MicButton({ view }: { view: PitView }) {
+  const { m } = useI18n();
   const voice = useVoice();
   const [why, setWhy] = useState(false);
   const mic = voice.on ? voice.mic : "BLOCKED";
@@ -77,7 +80,8 @@ export function MicButton({ view }: { view: PitView }) {
   // Once it has started nobody can do anything about it, so it need not shout
   if (!shown || (!voice.on && view.phase !== "LOBBY")) return null;
 
-  const { word, look, say } = LOOK[mic];
+  const { word, say } = m.voice.mic[mic];
+  const look = LOOK[mic];
   // Before the match there is room to ask nicely
   const invite = mic === "OFF" && view.phase === "LOBBY";
   const loud = mic === "LIVE" && voice.speaking.includes(view.me.id);
@@ -105,7 +109,7 @@ export function MicButton({ view }: { view: PitView }) {
       </button>
       {why && (
         <p role="alert" className="pit-rise absolute right-0 top-full z-10 mt-2 w-max max-w-[70vw] bg-pit-blood px-3 py-2 font-mono text-sm font-bold text-[#fff6ea]">
-          {voice.on ? "Allow the microphone in your browser." : "No voice right now. Type."}
+          {voice.on ? m.voice.allowBrowserHint : m.voice.noVoiceHint}
         </p>
       )}
     </div>

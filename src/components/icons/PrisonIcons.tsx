@@ -96,6 +96,16 @@ export const ShareIcon = icon("ShareIcon", "M12 1.500 18 8h-4v8h-4V8H6ZM3 12h4v7
 export const TickIcon = icon("TickIcon", "M2 13 5 9.500l4.500 4.200L19.500 3 22 5.800 9.800 20Z");
 export const MenuIcon = icon("MenuIcon", "M3 5h18v3H3Zm0 6h18v3H3Zm0 6h18v3H3Z");
 
+export function GlobeIcon({ className = "h-5 w-5" }: PrisonIconProps) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.5" />
+      <ellipse cx="12" cy="12" rx="4.2" ry="9.5" />
+      <path d="M2.8 9.2h18.4M2.8 14.8h18.4" />
+    </svg>
+  );
+}
+
 export const VolumeOnIcon = icon(
   "VolumeOnIcon",
   "M3 9h4l6-5v16l-6-5H3Zm12.500-.800 1.400-1.400a7 7 0 0 1 0 10.400l-1.400-1.400a5 5 0 0 0 0-7.600Z"

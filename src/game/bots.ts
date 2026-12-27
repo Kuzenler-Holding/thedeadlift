@@ -2,7 +2,7 @@ import {
   alive, applyAction, byId, claim, fullCount, plateUnits, rand, say, slabAt, slabFloor, stopOrder, walkTo,
   whereIs,
 } from "./engine";
-import { asideText, crackText } from "./lines";
+import { asideLine, crackLine } from "./lines";
 import { INMATE_JOBS, ROOM, RULES, atEdge, fingersNeeded, inHole } from "./rules";
 import type { BotBrain, ChatLine, Claim, ClaimKind, GameState, NightReport, PlayerState } from "./types";
 
@@ -128,14 +128,15 @@ function forgetPartners(s: GameState, w: PlayerState): void {
   for (const q of s.players) if (q.role === "GLUTTON") w.brain.odds[q.id] = -5;
 }
 
-const ASKING = /\?|\b(who|what|why|how many|kim|kac|neden|niye)\b/i;
+const ASKING = /\?|(?<![\p{L}\p{N}])(who|what|why|how many|kim|kaç|kac|neden|niye|wer|was|warum|wieso|wie viele|qui|quoi|pourquoi|combien|quién|quien|qué|que|por qué|por que|cuántos|cuantos)(?![\p{L}\p{N}])/iu;
 /** In a crowd, somebody who eats two where everyone can see it may want to be caught. */
 function weightOf(s: GameState, kind: ClaimKind | null): number {
   if (s.players.length < RULES.BAIT_FROM || s.day < RULES.BAIT_FROM_DAY) return 1;
   return kind === "ATE_EXTRA" || kind === "COUNTED_TWO" ? 0.25 : 1;
 }
-const DEFENDING = /\b(clean|innocent|safe|spare|trust|believe|leave|mercy|fingers? off|not (him|her|them|a glutton)|let (him|her|them) (go|live)|don'?t throw|masum|temiz|suçsuz|atmayın|bırakın)\b/i;
-const ACCUSING = /\b(ate|eat|fat|heavy|lie|lied|liar|lying|glutton|throw|him|her|them|sus|yedi|attı|at|itti|yalan|obur)\b/i;
+const DEFENDING = /(?<![\p{L}\p{N}])(clean|innocent|safe|spare|trust|believe|leave|mercy|fingers? off|not (him|her|them|a glutton)|let (him|her|them) (go|live)|don'?t throw|masum|temiz|suçsuz|atmayın|bırakın|güven|kefil|sauber|unschuldig|sicher|vertrau|nicht werfen|in ruhe|innocent|confiance|lâchez|lachez|ne jetez pas|limpio|inocente|seguro|confío|confio|no tiréis|no tiren|dejad|dejen)(?![\p{L}\p{N}])/iu;
+const NEGATED_DEFENSE = /(?<![\p{L}\p{N}])(not|isn'?t|never|değil|degil|nicht|nie|pas|jamais|no|nunca)\s+(clean|innocent|safe|one of us|masum|temiz|suçsuz|sauber|unschuldig|sicher|limpio|inocente|seguro)(?![\p{L}\p{N}])/iu;
+const ACCUSING = /(?<![\p{L}\p{N}])(ate|eat|fat|heavy|lie|lied|liar|lying|glutton|throw|him|her|them|sus|yedi|yedin|yemiş|attı|attın|at|itti|ittin|yalan|obur|kolpa|ağır|agir|schwer|gegessen|lügt|lugt|lüge|luge|lügner|lugner|gelogen|vielfraß|vielfrass|werft|werfen|geschubst|mangé|mange|lourd|ment|menti|menteur|mytho|glouton|jetez|virez|poussé|pousse|comió|comio|comiste|pesado|mintió|mintio|mintiste|miente|mentiste|mentiroso|trola|glotón|gloton|tirad|tiren|empujó|empujo|empujaste)(?![\p{L}\p{N}])/iu;
 
 /** Something was said that this bot should not sleep through. */
 function wake(s: GameState, b: PlayerState, now: number): void {
@@ -156,7 +157,7 @@ export function botHear(s: GameState, b: PlayerState, from: PlayerState, line: C
       if (!target && talkers.indexOf(b) < 2) b.brain.asked = true;
     }
     if (!target) return;
-    const defends = DEFENDING.test(line.text) && !/\b(not|isn'?t|never) (clean|innocent|safe|one of us)\b/i.test(line.text);
+    const defends = DEFENDING.test(line.text) && !NEGATED_DEFENSE.test(line.text);
     if (!defends && !ACCUSING.test(line.text)) return;
     // The same accusation typed five times is still one accusation
     const again = s.chat.some((l) => l !== line && l.day === s.day && l.fromId === from.id && !l.claim && l.text.toUpperCase().includes(target!.name));
@@ -451,7 +452,8 @@ function talk(s: GameState, p: PlayerState, now: number): void {
   if (pointAtCrack(s, p, now)) return;
   if (roll(s, 0.12)) {
     b.spoke += 1;
-    say(s, p, now, asideText(s, p));
+    const aside = asideLine(s, p);
+    say(s, p, now, aside.text, undefined, aside.spec);
   }
 }
 
@@ -463,7 +465,8 @@ function pointAtCrack(s: GameState, p: PlayerState, now: number): boolean {
     (r.clash || (r.clashAbove && k > 0)) && !r.slept.includes(p.id) && !new RegExp(`LEVELS? ${r.floor}\\b|AND ${r.floor}\\b`, "i").test(spoken));
   if (i < 0) return false;
   p.brain!.spoke += 1;
-  say(s, p, now, crackText(s, p, board[i].floor, board[i].clash ? null : board[i - 1].floor));
+  const crack = crackLine(s, p, board[i].floor, board[i].clash ? null : board[i - 1].floor);
+  say(s, p, now, crack.text, undefined, crack.spec);
   return true;
 }
 

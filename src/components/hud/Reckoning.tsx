@@ -1,15 +1,17 @@
 "use client";
 
 import React from "react";
-import { JobIcon, SkullIcon } from "@/components/icons/PrisonIcons";
-import { JOBS, RECKON, RULES } from "@/game/rules";
+import { JobIcon } from "@/components/icons/PrisonIcons";
+import { RECKON, RULES } from "@/game/rules";
 import type { PitView } from "@/game/types";
+import { useI18n } from "@/i18n/react";
 import { Portrait } from "./Portrait";
 import { Ladder, useBeats } from "./parts";
 import { nameOf } from "./words";
 
 /** The one ending nobody saw coming. The whole screen is theirs. */
 function Hooked({ view, id }: { view: PitView; id: string }) {
+  const { locale, m, fmt } = useI18n();
   const mine = id === view.me.id;
   const look = view.players.find((p) => p.id === id)?.look ?? 0;
   return (
@@ -21,13 +23,13 @@ function Hooked({ view, id }: { view: PitView; id: string }) {
       </div>
       <div className="absolute right-[6vw] top-1/2 w-[50vw] -translate-y-1/2 touch:inset-x-5 touch:top-auto touch:bottom-[8vh] touch:w-auto touch:translate-y-0 touch:text-center land:bottom-auto land:left-[42vw] land:right-4 land:top-1/2 land:-translate-y-1/2 land:text-left">
         <div className="pit-rise font-display text-[min(5vw,7vh)] uppercase leading-none touch:text-4xl" style={{ animationDelay: "0.5s" }}>
-          {mine ? "YOU WANTED THIS" : `${nameOf(view, id)} WANTED THIS`}
+          {mine ? m.reckoning.youWantedThis : fmt(m.reckoning.otherWantedThis, { name: nameOf(view, id, locale) })}
         </div>
         <div className="pit-slam pit-stencil mt-2 font-display text-[min(15vw,30vh)] uppercase leading-[0.9] touch:text-[24vw] land:text-[17vw]" style={{ animationDelay: "0.9s" }}>
-          THE BAIT
+          {m.common.theBait}
         </div>
         <div className="pit-rise mt-4 inline-block bg-pit-void px-5 pb-3 pt-2 font-display text-[min(6vw,8vh)] uppercase leading-none text-pit-amber touch:text-4xl" style={{ animationDelay: "1.6s" }}>
-          {mine ? "YOU WIN ALONE" : "WINS ALONE"}
+          {mine ? m.reckoning.youWinAlone : m.reckoning.winsAlone}
         </div>
       </div>
     </div>
@@ -36,6 +38,7 @@ function Hooked({ view, id }: { view: PitView; id: string }) {
 
 /** Follows RECKON to the millisecond. Until NAME_AT there is only the picture. */
 export function Reckoning({ view }: { view: PitView }) {
+  const { locale, m, fmt } = useI18n();
   const { report, me } = view;
   const t = report?.thrownId ? RECKON.THROW : RECKON.CALM;
   const beat = useBeats(view.phaseStartedAt, [t.NAME_AT, t.ROLE_AT, t.CLIMB_AT, t.CLIMB_AT + 40]);
@@ -48,7 +51,7 @@ export function Reckoning({ view }: { view: PitView }) {
   const climbs = report.climbed > 0;
   const goodClimb = climbs !== iAmGlutton;
   const spared = !thrown && view.doomed ? view.doomed : null;
-  const job = report.thrownJob && report.thrownJob !== "NONE" ? JOBS[report.thrownJob].title : "";
+  const job = report.thrownJob && report.thrownJob !== "NONE" ? m.jobs[report.thrownJob].title : "";
   const snapped = report.outcome === "WRONG";
   const gone = view.snapped >= view.cables;
   const big = "font-display uppercase leading-none";
@@ -67,7 +70,7 @@ export function Reckoning({ view }: { view: PitView }) {
         {beat < 3 ? (
           thrown ? (
             <>
-              <div className={`pit-slam pit-onscene ${big} text-[min(17vw,20vh)] text-pit-bone`}>{nameOf(view, thrown.id)}</div>
+              <div className={`pit-slam pit-onscene ${big} text-[min(17vw,20vh)] text-pit-bone`}>{nameOf(view, thrown.id, locale)}</div>
               <div className="flex min-h-[min(13vw,15vh)] flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-3">
                 {beat >= 2 && (
                   <>
@@ -75,7 +78,7 @@ export function Reckoning({ view }: { view: PitView }) {
                       className={`pit-stamp px-5 pb-2 pt-1.5 ${big} text-[min(11vw,11vh)] ${goodThrow ? "bg-pit-signal text-pit-void" : "bg-pit-blood text-[#fff6ea]"}`}
                       style={{ "--tilt": "-2.5deg" } as React.CSSProperties}
                     >
-                      {caught ? "GLUTTON" : "INNOCENT"}
+                      {caught ? m.common.glutton : m.common.innocent}
                     </span>
                     {job && !report.hooked && (
                       <span
@@ -91,7 +94,11 @@ export function Reckoning({ view }: { view: PitView }) {
             </>
           ) : (
             <div className={`pit-slam pit-onscene ${big} text-[min(14vw,17vh)] text-pit-bone`}>
-              {spared ? `${nameOf(view, spared)} ${spared === me.id ? "LIVE" : "LIVES"}` : "NOBODY THROWN"}
+              {spared
+                ? spared === me.id
+                  ? m.reckoning.youLive
+                  : fmt(m.reckoning.otherLives, { name: nameOf(view, spared, locale) })
+                : m.reckoning.nobodyThrown}
             </div>
           )
         ) : snapped ? (
@@ -100,20 +107,20 @@ export function Reckoning({ view }: { view: PitView }) {
               className={`pit-stamp flex items-center gap-5 px-6 pb-3 pt-2 ${big} text-[min(13vw,15vh)] ${iAmGlutton ? "bg-pit-signal text-pit-void" : "bg-pit-blood text-[#fff6ea]"}`}
               style={{ "--tilt": "-2deg" } as React.CSSProperties}
             >
-              {gone ? "THE LIFT FALLS" : "CABLE SNAPPED"}
+              {gone ? m.reckoning.theLiftFalls : m.reckoning.cableSnapped}
             </div>
             {!gone && (
               <div className={`pit-rise pit-onscene mt-4 flex items-center gap-3 ${big} text-[min(7vw,6vh)] ${iAmGlutton ? "text-pit-signal" : "text-pit-alarm"}`} style={{ animationDelay: "0.7s" }}>
-                ONE MORE AND IT FALLS
+                {m.reckoning.oneMoreFalls}
               </div>
             )}
           </>
         ) : (
           <div className="flex items-end gap-8">
-            <span className={`pit-slam pit-onscene ${big} text-[min(20vw,24vh)] tabular-nums ${goodClimb ? "text-pit-signal" : "text-pit-alarm"}`}>UP {report.climbed}</span>
+            <span className={`pit-slam pit-onscene ${big} text-[min(20vw,24vh)] tabular-nums ${goodClimb ? "text-pit-signal" : "text-pit-alarm"}`}>{fmt(m.common.upN, { n: report.climbed })}</span>
             {report.outcome === "STRAINED" && me.alive && (
               <span className={`pit-rise pit-onscene pb-3 ${big} text-[min(9vw,8vh)] text-pit-alarm`} style={{ animationDelay: "0.5s" }}>
-                −{RULES.LIFE_STRAINED} LIFE
+                {fmt(m.common.minusLife, { n: RULES.LIFE_STRAINED })}
               </span>
             )}
           </div>

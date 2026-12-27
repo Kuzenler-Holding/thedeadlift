@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
 import { CrowdIcon, MenuIcon, PageIcon } from "@/components/icons/PrisonIcons";
 import type { PitSession, PitView, PitVoice } from "@/game/types";
+import { useI18n } from "@/i18n/react";
 import { pitAudio } from "@/lib/audio";
 import { ChalkDefs } from "./chalk";
 import { EndScreen } from "./EndScreen";
@@ -34,6 +35,7 @@ export interface MatchHudProps {
 }
 
 export function MatchHud(props: MatchHudProps) {
+  const { m, err } = useI18n();
   const { view, act, leave, voice, error, ctx, controls, selectedId, onSelect, onTyping, onInsets, onHelp } = props;
   usePitAudio(view, voice.speaking.length > 0);
   useEffect(() => {
@@ -92,7 +94,7 @@ export function MatchHud(props: MatchHudProps) {
 
       {error && (
         <div role="alert" className="pit-stamp absolute inset-x-0 top-[30%] mx-auto w-fit bg-pit-blood px-4 py-2 font-display text-2xl uppercase leading-none text-[#fff6ea]">
-          {error}
+          {err(error)}
         </div>
       )}
 
@@ -100,15 +102,15 @@ export function MatchHud(props: MatchHudProps) {
         <MicButton view={view} />
         {!bare && phase !== "WAKE" && (
           <>
-            <button type="button" aria-label="Menu" onClick={() => open("MENU")} className={corner}>
+            <button type="button" aria-label={m.common.menu} onClick={() => open("MENU")} className={corner}>
               <MenuIcon className="h-7 w-7" />
             </button>
             {phase !== "ENDED" && (
               <>
-                <button type="button" aria-label="Who can be in the pit" onClick={() => open("ROSTER")} className={corner}>
+                <button type="button" aria-label={m.notebook.rosterButtonAria} onClick={() => open("ROSTER")} className={corner}>
                   <CrowdIcon className="h-7 w-7" />
                 </button>
-                <button type="button" aria-label="What you know" onClick={() => open("NOTES")} className={corner}>
+                <button type="button" aria-label={m.notebook.buttonAria} onClick={() => open("NOTES")} className={corner}>
                   <PageIcon className="h-7 w-7" />
                   {news > read && <span className="absolute right-1 top-1 h-3 w-3 bg-pit-alarm" />}
                 </button>

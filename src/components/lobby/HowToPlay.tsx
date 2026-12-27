@@ -7,54 +7,43 @@ import { ChalkDefs } from "@/components/hud/chalk";
 import { NO_INSETS, useCover, useLayout, type Insets } from "@/components/hud/layout";
 import { Key, Keycap, Ladder } from "@/components/hud/parts";
 import { RECKON, RULES } from "@/game/rules";
+import { useI18n } from "@/i18n/react";
 import type { LiveRemotePosition } from "@/types/game";
 import { pitAudio } from "@/lib/audio";
 import { DEMO_REPORT, demoView, type Demo } from "./demoView";
 
-const PAGES: { demo: Demo; title: string; lines: string[]; keys?: [string, string][] }[] = [
-  {
-    demo: "FEED",
-    title: "ONE PLATE EACH",
-    lines: ["Eat one and you live.", "One each, and the lift holds.", "Gluttons eat more. They weigh double."],
-    keys: [["WASD", "WALK"], ["E", "EAT"], ["SPACE", "SHOVE"]],
-  },
-  {
-    demo: "SWEAR",
-    title: "EVERYBODY SWEARS",
-    lines: ["How much food came? How much was left over?", "Red crack: somebody lied."],
-  },
-  {
-    demo: "POINT",
-    title: "POINT AT A LIAR",
-    lines: ["Whoever gets the most fingers falls.", "Throw an innocent and a cable snaps.", "There are two cables."],
-  },
-  {
-    demo: "CLIMB",
-    title: "A LIGHT LIFT CLIMBS",
-    lines: [`Get out in ${RULES.MAX_DAYS} nights and you win.`, "Still down here? The gluttons win."],
-  },
-];
+const PAGE_DEMOS: readonly Demo[] = ["FEED", "SWEAR", "POINT", "CLIMB"];
 
 const nothing = () => {};
 
 /** Four pages, played out by the real pit behind the words. */
 export function HowToPlay({ onClose }: { onClose: () => void }) {
+  const { m, fmt } = useI18n();
   const [page, setPage] = useState(0);
   const [run, setRun] = useState(0);
-  const [view, setView] = useState(() => demoView(PAGES[0].demo));
+  const [view, setView] = useState(() => demoView(PAGE_DEMOS[0]));
   const [insets, setInsets] = useState<Insets>(NO_INSETS);
   const cover = useCover(setInsets);
   const layout = useLayout();
   const nobody = useRef(new Map<string, LiveRemotePosition>());
   const next = useRef<HTMLButtonElement | null>(null);
-  const { demo, title, lines, keys } = PAGES[page];
-  const last = page === PAGES.length - 1;
+  const demo = PAGE_DEMOS[page];
+  const { title, lines } = m.howToPlay.pages[page];
+  const keys: [string, string][] | undefined =
+    demo === "FEED"
+      ? [
+          ["WASD", m.howToPlay.keys.walk],
+          ["E", m.howToPlay.keys.eat],
+          ["SPACE", m.howToPlay.keys.shove],
+        ]
+      : undefined;
+  const last = page === PAGE_DEMOS.length - 1;
 
   const go = useCallback((to: number) => {
-    const at = Math.max(0, Math.min(PAGES.length - 1, to));
+    const at = Math.max(0, Math.min(PAGE_DEMOS.length - 1, to));
     pitAudio.playClick();
     setPage(at);
-    setView(demoView(PAGES[at].demo));
+    setView(demoView(PAGE_DEMOS[at]));
   }, []);
 
   // The throw plays again and again
@@ -86,7 +75,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
 
   const side = layout !== "PHONE";
   return (
-    <div role="dialog" aria-modal="true" aria-label="How to play" className="pointer-events-auto fixed inset-0 z-[58] bg-pit-void text-pit-bone">
+    <div role="dialog" aria-modal="true" aria-label={m.howToPlay.dialogAria} className="pointer-events-auto fixed inset-0 z-[58] bg-pit-void text-pit-bone">
       <ChalkDefs />
       <PitCanvas view={view} act={nothing} move={nothing} livePositionsRef={nobody} inputEnabled={false} insets={insets} />
       <div
@@ -100,7 +89,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
           <h2 className="pit-stencil font-display text-[clamp(2.8rem,6vw,6rem)] uppercase leading-[0.92] land:text-4xl">{title}</h2>
           {lines.map((l) => (
             <p key={l} className="mt-4 font-mono text-lg font-medium leading-snug touch:mt-3 touch:text-base land:mt-2 land:text-sm">
-              {l}
+              {fmt(l, { days: RULES.MAX_DAYS })}
             </p>
           ))}
           {keys && (
@@ -116,11 +105,11 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
         </div>
         <div className="mt-10 flex items-center gap-5 touch:mt-auto touch:pt-6 land:mt-4 land:pt-0">
           <Key ref={next} tone="go" className="min-h-14 min-w-36 px-7 text-3xl land:min-h-11 land:min-w-0 land:text-xl" onClick={() => (last ? onClose() : go(page + 1))}>
-            {last ? "PLAY" : "NEXT"}
+            {last ? m.common.play : m.common.next}
           </Key>
           <span className="flex gap-2.5" aria-hidden="true">
-            {PAGES.map((p, i) => (
-              <button key={p.demo} type="button" tabIndex={-1} onClick={() => go(i)} className={`h-3 w-7 ${i === page ? "bg-pit-bone" : "bg-pit-bone/30 hover:bg-pit-bone/60"}`} />
+            {PAGE_DEMOS.map((d, i) => (
+              <button key={d} type="button" tabIndex={-1} onClick={() => go(i)} className={`h-3 w-7 ${i === page ? "bg-pit-bone" : "bg-pit-bone/30 hover:bg-pit-bone/60"}`} />
             ))}
           </span>
         </div>
@@ -134,7 +123,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
       <button
         type="button"
         onClick={onClose}
-        aria-label="Close"
+        aria-label={m.common.close}
         className="pit-onscene absolute right-3 top-2 grid h-12 w-12 place-items-center font-display text-4xl leading-none hover:text-pit-signal"
       >
         ×

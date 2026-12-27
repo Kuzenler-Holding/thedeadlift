@@ -7,9 +7,11 @@ import { MatchHud } from "@/components/hud/MatchHud";
 import { HowToPlay } from "@/components/lobby/HowToPlay";
 import { LobbyScreen } from "@/components/lobby/LobbyScreen";
 import { TitleScreen } from "@/components/lobby/TitleScreen";
+import { useI18n } from "@/i18n/react";
 import { usePitSession } from "@/lib/usePitSession";
 
 export function GameShell() {
+  const { m } = useI18n();
   const session = usePitSession();
   const { view, act, leave, error, busy } = session;
   const controls = useRef<PitCanvasHandle | null>(null);
@@ -87,7 +89,7 @@ export function GameShell() {
       {help && <HowToPlay onClose={() => setHelp(false)} />}
       {session.offline && (
         <div role="alert" className="fixed inset-x-0 top-0 z-[59] bg-pit-amber py-1 text-center font-display text-lg uppercase leading-none tracking-wide text-pit-void">
-          RECONNECTING
+          {m.common.reconnecting}
         </div>
       )}
     </>

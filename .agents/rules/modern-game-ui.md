@@ -24,4 +24,5 @@ Approach every screen as an indie/AA game UI designer inspired by *Left 4 Dead 2
    - Internal version tags (`V2`, `V3`, `DEC-XXX`, `@ 8P`)
    - Math formulas (`×N`, algebra expressions)
    - Hardcoded game title strings (always import `GAME_TITLE` / `GAME_SUBTITLE` from `@/config/game`)
+   - Hardcoded player-facing copy outside `src/i18n/locales/{en,tr,de,fr,es}.ts` (`DEC-034`): every new or changed string must ship natural, idiomatically localized translations for all 5 languages in the same commit, passing `tests/local/i18n.test.ts`.
 4. **Mandatory Screenshot Check:** Run a local build/dev capture against headless Chromium at desktop (`1440×900`) and mobile (`390×844`) viewports, open every screenshot directly, and fix any clipping, overlap, low contrast, or box-soup before committing and pushing to `main`.

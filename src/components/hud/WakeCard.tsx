@@ -2,8 +2,9 @@
 
 import React, { useState } from "react";
 import { DownIcon, JobIcon, PlateIcon, SkullIcon, UpIcon } from "@/components/icons/PrisonIcons";
-import { JOBS, RULES, TWISTS } from "@/game/rules";
+import { RULES } from "@/game/rules";
 import type { PitView } from "@/game/types";
+import { useI18n } from "@/i18n/react";
 import { pitAudio } from "@/lib/audio";
 import { NoteScrap } from "./FeedHud";
 import { Portrait } from "./Portrait";
@@ -14,6 +15,7 @@ import { nameOf } from "./words";
 
 /** One thing at a time. First morning: who could be here, who you are, where you woke up. After that: which day, where. */
 export function WakeCard({ view, act }: { view: PitView; act: Act }) {
+  const { m } = useI18n();
   const { me, day } = view;
   const news = view.starvedLastNight.length > 0 || view.twist !== "NONE";
   const auto = useBeats(view.phaseStartedAt, day === 1 ? [RULES.ROSTER_MS, RULES.ROSTER_MS + 7000] : [news ? 2800 : 1500]);
@@ -45,7 +47,7 @@ export function WakeCard({ view, act }: { view: PitView; act: Act }) {
                 else pitAudio.playClick();
                 setPushed(step + 1);
               }}>
-              NEXT
+              {m.common.next}
             </Key>
           )}
         </div>
@@ -55,13 +57,14 @@ export function WakeCard({ view, act }: { view: PitView; act: Act }) {
 }
 
 function Day({ view }: { view: PitView }) {
-  const twist = TWISTS[view.twist];
-  const starved = view.starvedLastNight.map((id) => nameOf(view, id));
+  const { locale, m, fmt } = useI18n();
+  const twist = m.twists[view.twist];
+  const starved = view.starvedLastNight.map((id) => nameOf(view, id, locale));
   const lastOne = view.day === view.maxDays;
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 px-5 pb-16 text-center land:gap-3">
       <div className="pit-slam pit-stencil font-display text-[min(34vw,46vh)] uppercase leading-[0.9] text-pit-bone">
-        {lastOne ? "LAST DAY" : `DAY ${view.day}`}
+        {lastOne ? m.common.lastDay : fmt(m.common.day, { n: view.day })}
       </div>
       {view.twist !== "NONE" && (
         <div className="pit-rise bg-pit-amber px-6 py-3 text-pit-void" style={{ animationDelay: "0.35s" }}>
@@ -72,7 +75,7 @@ function Day({ view }: { view: PitView }) {
       {starved.length > 0 && (
         <p className="pit-rise flex items-center gap-3 font-display text-3xl uppercase leading-none text-pit-alarm touch:text-2xl" style={{ animationDelay: "0.7s" }}>
           <SkullIcon className="h-8 w-8 shrink-0" />
-          {starved.join(", ")} STARVED
+          {fmt(m.wake.starved, { names: starved.join(", ") })}
         </p>
       )}
     </div>
@@ -80,19 +83,20 @@ function Day({ view }: { view: PitView }) {
 }
 
 function Who({ view }: { view: PitView }) {
+  const { m, fmt } = useI18n();
   const { me } = view;
   const glutton = me.role === "GLUTTON";
   const bait = me.job === "BAIT";
   const look = view.players.find((p) => p.id === me.id)?.look ?? 0;
   const partners = view.players.filter((p) => p.role === "GLUTTON" && p.id !== me.id);
-  const job = JOBS[me.job];
+  const job = m.jobs[me.job];
   return (
     <div className="absolute inset-0 flex flex-col justify-center pb-16 land:pb-0">
       <div className={`pit-slam relative ${glutton ? "bg-pit-blood text-[#fff6ea]" : bait ? "bg-pit-amber text-pit-void" : "bg-pit-bone text-pit-void"}`}>
         <div className="mx-auto flex max-w-5xl items-end justify-between px-6">
           <div className="py-5 land:py-2">
-            <div className="font-display text-3xl uppercase leading-none land:text-xl">{glutton ? "YOU ARE A" : bait ? "YOU ARE THE" : "YOU ARE AN"}</div>
-            <div className="pit-stencil font-display text-[min(24vw,30vh)] uppercase leading-[0.95]">{glutton ? "GLUTTON" : bait ? "BAIT" : "INMATE"}</div>
+            <div className="font-display text-3xl uppercase leading-none land:text-xl">{glutton ? m.wake.youAreA : bait ? m.wake.youAreThe : m.wake.youAreAn}</div>
+            <div className="pit-stencil font-display text-[min(24vw,30vh)] uppercase leading-[0.95]">{glutton ? m.common.glutton : bait ? m.common.bait : m.common.inmate}</div>
           </div>
           <Portrait look={look} width={190} height={250} still={false} className="-mb-1 hidden shrink-0 sm:block land:hidden" />
         </div>
@@ -100,7 +104,7 @@ function Who({ view }: { view: PitView }) {
       <div className="mx-auto w-full max-w-5xl px-6">
         {bait && (
           <div className="pit-rise mt-6 font-display text-5xl uppercase leading-none text-pit-amber touch:text-4xl land:mt-3 land:text-3xl" style={{ animationDelay: "0.2s" }}>
-            ALONE AGAINST EVERYBODY
+            {m.wake.aloneAgainstAll}
           </div>
         )}
         <p className="pit-rise mt-5 font-mono text-lg font-semibold text-pit-bone touch:text-base land:mt-3" style={{ animationDelay: "0.35s" }}>
@@ -108,15 +112,15 @@ function Who({ view }: { view: PitView }) {
             job.line
           ) : glutton ? (
             <>
-              Keep the lift down for {view.maxDays} nights.
+              {fmt(m.wake.gluttonGoalLine1, { days: view.maxDays })}
               <br />
-              You weigh double. Don&apos;t get caught.
+              {m.wake.gluttonGoalLine2}
             </>
           ) : (
             <>
-              Get the lift out in {view.maxDays} nights.
+              {fmt(m.wake.inmateGoalLine1, { days: view.maxDays })}
               <br />
-              More than one plate each and it is too heavy.
+              {m.wake.inmateGoalLine2}
             </>
           )}
         </p>
@@ -135,7 +139,7 @@ function Who({ view }: { view: PitView }) {
               {partners.map((p) => (
                 <div key={p.id} className="flex flex-col items-center">
                   <Portrait look={p.look} width={72} height={76} head className="bg-pit-blood" />
-                  <span className="mt-1.5 font-display text-xl uppercase leading-none text-pit-alarm">{p.name} TOO</span>
+                  <span className="mt-1.5 font-display text-xl uppercase leading-none text-pit-alarm">{fmt(m.wake.partnerToo, { name: p.name })}</span>
                 </div>
               ))}
             </div>
@@ -143,7 +147,7 @@ function Who({ view }: { view: PitView }) {
           {glutton && me.cover && (
             <div className="pit-rise" style={{ animationDelay: "0.55s" }}>
               <div className="pit-paper px-5 py-3 font-mono text-base font-bold" style={{ rotate: "-1.5deg" }}>
-                Say you are {JOBS[me.cover].title.toLowerCase()}.
+                {fmt(m.wake.coverLine, { job: m.jobs[me.cover].claim })}
               </div>
             </div>
           )}
@@ -154,10 +158,11 @@ function Who({ view }: { view: PitView }) {
 }
 
 function Where({ view }: { view: PitView }) {
+  const { m, fmt } = useI18n();
   const { me } = view;
   const flipped = view.twist === "INVERTED";
   const plates = (
-    <div className="flex items-center gap-2 py-2 text-pit-bone" aria-label={`${view.platesToday} plates today`}>
+    <div className="flex items-center gap-2 py-2 text-pit-bone" aria-label={fmt(m.common.platesTodayAria, { n: view.platesToday })}>
       <PlateIcon className="h-11 w-11 land:h-8 land:w-8" />
       <span className="font-display text-5xl leading-none tabular-nums land:text-3xl">{view.platesToday}</span>
       {flipped ? <UpIcon className="h-7 w-7 text-pit-signal" /> : <DownIcon className="h-7 w-7 text-pit-signal" />}
@@ -188,7 +193,7 @@ function Where({ view }: { view: PitView }) {
       </div>
       <div className="flex flex-col items-start gap-8 land:gap-4">
         <div className="pit-slam pit-stencil font-display text-[min(8vw,13vh)] uppercase leading-[0.95] text-pit-bone touch:text-[13vw] land:text-[16vh]">
-          LEVEL
+          {m.common.level}
           <span className="block text-[3em] leading-[0.95] text-pit-signal">{me.floor}</span>
         </div>
         <div className="pit-rise" style={{ animationDelay: "0.6s" }}>

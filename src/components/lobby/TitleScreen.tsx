@@ -5,6 +5,7 @@ import { VolumeOffIcon, VolumeOnIcon } from "@/components/icons/PrisonIcons";
 import { useMuted } from "@/components/hud/Menu";
 import { GAME_TITLE, ROOM_CODE_LENGTH } from "@/config/game";
 import type { PitSession } from "@/game/types";
+import { LanguageStrip, useI18n } from "@/i18n/react";
 import { pitAudio } from "@/lib/audio";
 import { savedLook, savedName } from "./you";
 
@@ -14,6 +15,7 @@ type Door = "REJOIN" | "SOLO" | "FRIENDS" | "JOIN";
 
 /** The poster. One name, a few words to press, nothing to fill in. */
 export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: () => void }) {
+  const { m, fmt, err } = useI18n();
   const { busy, error, create, join, rejoin } = session;
   const [code, setCode] = useState("");
   const [joining, setJoining] = useState(false);
@@ -41,7 +43,7 @@ export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: 
     error &&
     door === d && (
       <p role="alert" className="pit-stamp my-1 w-fit bg-pit-blood px-3 py-1.5 font-display text-2xl uppercase leading-none text-[#fff6ea]">
-        {error}
+        {err(error)}
       </p>
     );
   const lead = rejoin ? "REJOIN" : invited ? "JOIN" : "SOLO";
@@ -57,7 +59,7 @@ export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: 
       <span className="w-0 overflow-hidden transition-[width] duration-100 group-hover:w-7 group-focus-visible:w-7" aria-hidden="true">
         ▸
       </span>
-      {busy && door === d ? "OPENING" : label}
+      {busy && door === d ? m.title.opening : label}
     </button>
   );
 
@@ -71,28 +73,28 @@ export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: 
             {GAME_TITLE.split(" ").slice(2).join(" ")}
           </h1>
 
-          <nav aria-label="Main menu" className="mt-10 flex flex-col items-start gap-2 max-sm:mt-6 short:mt-6 land:mt-3 land:gap-0">
+          <nav aria-label={m.title.mainMenuAria} className="mt-10 flex flex-col items-start gap-2 max-sm:mt-6 short:mt-6 land:mt-3 land:gap-0">
             {rejoin && (
               <>
-                {item("REJOIN", "REJOIN", () => go("REJOIN", rejoin.go))}
+                {item("REJOIN", m.title.rejoin, () => go("REJOIN", rejoin.go))}
                 {trouble("REJOIN")}
               </>
             )}
             {invited ? (
               <>
-                {item("JOIN", `JOIN ${code}`, () => enter("JOIN"))}
+                {item("JOIN", fmt(m.title.joinCode, { code }), () => enter("JOIN"))}
                 {trouble("JOIN")}
               </>
             ) : (
               <>
-                {item("SOLO", "PLAY SOLO", () => enter("SOLO"))}
+                {item("SOLO", m.title.playSolo, () => enter("SOLO"))}
                 {trouble("SOLO")}
               </>
             )}
-            {item("FRIENDS", "PLAY WITH FRIENDS", () => enter("FRIENDS"))}
+            {item("FRIENDS", m.title.playWithFriends, () => enter("FRIENDS"))}
             {trouble("FRIENDS")}
             {invited ? (
-              item("SOLO", "PLAY SOLO", () => enter("SOLO"))
+              item("SOLO", m.title.playSolo, () => enter("SOLO"))
             ) : joining ? (
               <>
                 <form
@@ -109,8 +111,8 @@ export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: 
                     autoCapitalize="characters"
                     spellCheck={false}
                     maxLength={ROOM_CODE_LENGTH}
-                    placeholder="CODE"
-                    aria-label="Room code"
+                    placeholder={m.title.codePlaceholder}
+                    aria-label={m.title.roomCodeAria}
                     onKeyDown={(e) => e.key === "Escape" && setJoining(false)}
                     onChange={(e) => setCode(cleanCode(e.target.value))}
                     onBlur={() => !code && setJoining(false)}
@@ -121,32 +123,35 @@ export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: 
                     disabled={busy || code.length < ROOM_CODE_LENGTH}
                     className="min-h-11 font-display text-4xl uppercase leading-none tracking-wide text-pit-signal hover:text-pit-bone disabled:text-pit-bone/40"
                   >
-                    {busy && door === "JOIN" ? "OPENING" : "JOIN"}
+                    {busy && door === "JOIN" ? m.title.opening : m.title.join}
                   </button>
                 </form>
                 {trouble("JOIN")}
               </>
             ) : (
-              item("JOIN", "JOIN", () => {
+              item("JOIN", m.title.join, () => {
                 pitAudio.playClick();
                 setJoining(true);
               })
             )}
-            {item("HOW", "HOW TO PLAY", () => {
+            {item("HOW", m.common.howToPlay, () => {
               pitAudio.playClick();
               onHelp();
             })}
           </nav>
         </div>
-        <button
-          type="button"
-          aria-label={muted ? "Turn sound on" : "Turn sound off"}
-          aria-pressed={muted}
-          onClick={toggle}
-          className="pit-onscene pointer-events-auto absolute right-4 top-3 grid h-11 w-11 place-items-center text-pit-bone/80 hover:text-pit-bone"
-        >
-          {muted ? <VolumeOffIcon className="h-7 w-7" /> : <VolumeOnIcon className="h-7 w-7" />}
-        </button>
+        <div className="pointer-events-auto absolute right-4 top-3 flex items-center gap-2 max-sm:right-3 max-sm:top-3">
+          <LanguageStrip variant="corner" />
+          <button
+            type="button"
+            aria-label={muted ? m.common.soundUnmuteAria : m.common.soundMuteAria}
+            aria-pressed={muted}
+            onClick={toggle}
+            className="pit-onscene grid h-11 w-11 place-items-center text-pit-bone/80 hover:text-pit-bone"
+          >
+            {muted ? <VolumeOffIcon className="h-7 w-7" /> : <VolumeOnIcon className="h-7 w-7" />}
+          </button>
+        </div>
       </main>
     </>
   );

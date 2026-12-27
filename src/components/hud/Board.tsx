@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { PlateIcon, TickIcon } from "@/components/icons/PrisonIcons";
 import type { BoardRow, NightReport, PitView, PlayerView } from "@/game/types";
+import { useI18n } from "@/i18n/react";
 import { getServerNow } from "@/lib/serverClock";
 import { ChalkNumber, Crack } from "./chalk";
 import { VoiceMark } from "./Voice";
@@ -40,6 +41,7 @@ function Name({
   onSelect?: (id: string | null) => void;
   note?: string;
 }) {
+  const { m } = useI18n();
   if (!p) return null;
   const me = p.id === view.me.id;
   const gone = view.missing.includes(p.id);
@@ -55,12 +57,12 @@ function Name({
         selected ? "bg-pit-bone text-pit-void" : tone
       }`}
     >
-      <span className="truncate">{me ? "YOU" : p.name}</span>
+      <span className="truncate">{me ? m.common.you : p.name}</span>
       <VoiceMark id={p.id} className="h-3.5" />
-      {partner && <span className="h-2 w-2 shrink-0 bg-pit-blood" aria-label="glutton" />}
+      {partner && <span className="h-2 w-2 shrink-0 bg-pit-blood" aria-label={m.common.gluttonAria} />}
       {note && <span className="shrink-0 text-xs font-medium opacity-75">{note}</span>}
       {p.condition && p.condition !== "THIN" && (
-        <span className={`shrink-0 text-xs font-bold ${p.condition === "FULL" ? "text-pit-amber" : "opacity-75"}`}>{p.condition}</span>
+        <span className={`shrink-0 text-xs font-bold ${p.condition === "FULL" ? "text-pit-amber" : "opacity-75"}`}>{m.conditions[p.condition]}</span>
       )}
       {view.stage === "SWEAR" && p.sworn && <TickIcon className="h-3.5 w-3.5 shrink-0" />}
     </button>
@@ -84,6 +86,7 @@ export function Board({
   onSelect?: (id: string | null) => void;
   className?: string;
 }) {
+  const { m, fmt } = useI18n();
   const open = report.board.some((r) => r.oaths.length > 0);
   // Written out loud once; whoever comes back to it finds it finished
   const [writing] = useState(() => view.stage === "SWEAR" || (view.stage === "TALK" && getServerNow() - view.stageStartedAt < 1500));
@@ -94,14 +97,14 @@ export function Board({
   const crackAt = () => (writing ? cracksFrom + crack++ * 0.2 : null);
 
   return (
-    <section className={`pit-slate px-4 pb-3 pt-2.5 land:px-3 ${className}`} aria-label="What they swore">
+    <section className={`pit-slate px-4 pb-3 pt-2.5 land:px-3 ${className}`} aria-label={m.lift.boardAria}>
       <header className="grid grid-cols-[2.4rem_1fr_3.6rem_3.6rem] items-end pb-1 font-display text-base uppercase leading-none tracking-wide text-pit-bone/70 land:grid-cols-[2rem_1fr_3.2rem_3.2rem]">
-        <span className="col-span-2 flex items-center gap-2 text-pit-bone" aria-label={`${report.plates} plates went down`}>
+        <span className="col-span-2 flex items-center gap-2 text-pit-bone" aria-label={fmt(m.common.platesDownAria, { n: report.plates })}>
           <PlateIcon className="h-7 w-7" />
           <ChalkNumber value={report.plates} size={26} />
         </span>
-        <span className="text-center">CAME</span>
-        <span className="text-center leading-none">LEFT<br />OVER</span>
+        <span className="text-center">{m.common.came}</span>
+        <span className="whitespace-pre-line text-center leading-none">{m.common.leftOverShort}</span>
       </header>
 
       {report.board.map((row, i) => {
@@ -120,7 +123,7 @@ export function Board({
               <div className="my-1.5 h-px bg-pit-bone/20" />
             )}
             <div className="grid grid-cols-[2.4rem_1fr] items-center land:grid-cols-[2rem_1fr]">
-              <span className="pit-stencil self-center font-display text-4xl leading-none text-pit-bone/45 land:text-3xl" aria-label={`Level ${row.floor}`}>
+              <span className="pit-stencil self-center font-display text-4xl leading-none text-pit-bone/45 land:text-3xl" aria-label={fmt(m.common.levelN, { n: row.floor })}>
                 {row.floor}
               </span>
               <div className="min-w-0">
@@ -136,7 +139,7 @@ export function Board({
                             p={by(id)}
                             selected={selectedId === id}
                             onSelect={onSelect}
-                            note={row.slept.includes(id) ? undefined : `FROM ${report.board.find((r) => r.slept.includes(id))?.floor ?? "?"}`}
+                            note={row.slept.includes(id) ? undefined : fmt(m.common.fromLevel, { n: report.board.find((r) => r.slept.includes(id))?.floor ?? "?" })}
                           />
                         ))}
                       </div>
@@ -171,7 +174,7 @@ export function Board({
                         p={by(id)}
                         selected={selectedId === id}
                         onSelect={onSelect}
-                        note={view.missing.includes(id) ? "FELL" : undefined}
+                        note={view.missing.includes(id) ? m.common.fell : undefined}
                       />
                     ))}
                   </div>

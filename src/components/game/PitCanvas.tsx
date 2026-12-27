@@ -1,6 +1,7 @@
 "use client";
 
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { useI18n } from "@/i18n/react";
 import { createPitScreen, type PitScreen, type StageProps } from "./stage";
 
 export { IDLE_CONTEXT, type PitContext } from "./stage";
@@ -29,6 +30,7 @@ export interface PitCanvasHandle {
 export type PitCanvasProps = StageProps;
 
 export const PitCanvas = forwardRef<PitCanvasHandle, PitCanvasProps>(function PitCanvas(props, ref) {
+  const { m } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -67,7 +69,7 @@ export const PitCanvas = forwardRef<PitCanvasHandle, PitCanvasProps>(function Pi
     <canvas
       ref={canvasRef}
       className="block h-full w-full touch-none select-none"
-      aria-label="The pit"
+      aria-label={m.canvas.ariaLabel}
       onContextMenu={(e) => e.preventDefault()}
     />
   );

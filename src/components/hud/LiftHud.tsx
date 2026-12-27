@@ -5,6 +5,7 @@ import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
 import { KeysIcon, MouthIcon, SkullIcon, TickIcon } from "@/components/icons/PrisonIcons";
 import { boarding, boardingMs } from "@/game/rules";
 import type { PitView } from "@/game/types";
+import { useI18n } from "@/i18n/react";
 import { Board } from "./Board";
 import { AtYou, JobTool, LastWords, Needed, PartnerOaths, PointList, ReadyKey, SayBar, SwearForm, Verdict, togglePoint } from "./LiftTools";
 import { useCover, type Insets, type Layout } from "./layout";
@@ -24,21 +25,23 @@ export interface LiftHudProps {
 }
 
 function Hush() {
+  const { m } = useI18n();
   return (
     <span className="flex items-center gap-3 font-display text-2xl uppercase leading-none text-pit-amber">
       <span className="relative">
         <MouthIcon className="h-9 w-9" />
         <span className="absolute inset-x-0 top-1/2 h-1 -rotate-[24deg] bg-pit-blood" />
       </span>
-      NO TALKING
+      {m.lift.noTalking}
     </span>
   );
 }
 
 function SwornCount({ view }: { view: PitView }) {
+  const { m } = useI18n();
   const living = view.players.filter((p) => p.alive);
   return (
-    <span className="flex items-center gap-1.5 font-display text-2xl leading-none tabular-nums text-pit-bone" aria-label="People who have sworn">
+    <span className="flex items-center gap-1.5 font-display text-2xl leading-none tabular-nums text-pit-bone" aria-label={m.lift.swornCountAria}>
       <TickIcon className="h-5 w-5" />
       {living.filter((p) => p.sworn).length}/{living.length}
     </span>
@@ -46,15 +49,16 @@ function SwornCount({ view }: { view: PitView }) {
 }
 
 export function DeadKeys({ view, act }: { view: PitView; act: Act }) {
+  const { m } = useI18n();
   return (
     <span className="flex items-center gap-4">
       <span className="pit-onscene flex items-center gap-2 font-display text-2xl uppercase leading-none text-pit-alarm">
         <SkullIcon className="h-6 w-6" />
-        DEAD
+        {m.common.dead}
       </span>
       {view.me.canSkip && (
         <Key tone="bone" className="min-h-11 px-5 text-xl" onClick={() => act({ type: "SKIP" })}>
-          SKIP
+          {m.common.skip}
         </Key>
       )}
     </span>
@@ -63,13 +67,14 @@ export function DeadKeys({ view, act }: { view: PitView; act: Act }) {
 
 /** The first night explains itself, once. */
 function GetOn({ view }: { view: PitView }) {
+  const { m } = useI18n();
   const at = boarding(view.day);
   const step = useBeats(view.phaseStartedAt, [500, at.STEP_AT]);
   if (view.day > 1 || !step) return null;
   return (
     <div role="status" className="absolute inset-x-0 top-[2.5%] flex flex-wrap justify-center gap-x-4 px-16 text-center font-display text-[clamp(1.7rem,4.6vw,4.4rem)] uppercase leading-[0.98] text-pit-bone touch:top-[7%] land:top-1 land:text-3xl">
-      <span className="pit-onscene pit-rise">THE TABLE GOES BACK UP.</span>
-      <span className={`pit-onscene text-pit-amber ${step > 1 ? "pit-stamp" : "invisible"}`}>GET ON.</span>
+      <span className="pit-onscene pit-rise">{m.lift.tableBackUp}</span>
+      <span className={`pit-onscene text-pit-amber ${step > 1 ? "pit-stamp" : "invisible"}`}>{m.lift.getOn}</span>
     </div>
   );
 }
@@ -82,6 +87,7 @@ export function LiftHud(props: LiftHudProps) {
 }
 
 function Evening(props: LiftHudProps) {
+  const { m } = useI18n();
   const { view, act, ctx, controls, selectedId, onSelect, onTyping, onInsets, layout } = props;
   const { stage, me, report } = view;
   const cover = useCover(onInsets);
@@ -127,12 +133,12 @@ function Evening(props: LiftHudProps) {
   );
   const say = <SayBar view={view} act={act} target={target} onClear={() => onSelect(null)} />;
   const input = (
-    <ChatInput act={act} onFocus={onTyping} placeholder={me.alive ? "SAY SOMETHING" : "TALK TO THE DEAD"} className="w-full" />
+    <ChatInput act={act} onFocus={onTyping} placeholder={me.alive ? m.lift.sayPlaceholder : m.feed.talkToDead} className="w-full" />
   );
   const lastWords = (
     <LastWords view={view} act={act}>
       <SayBar view={view} act={act} target={undefined} onClear={() => {}} className="justify-center" />
-      <Chat view={view} act={act} onTyping={onTyping} placeholder="SAY SOMETHING" autoFocus className="w-full max-w-md" />
+      <Chat view={view} act={act} onTyping={onTyping} placeholder={m.lift.sayPlaceholder} autoFocus className="w-full max-w-md" />
     </LastWords>
   );
 
@@ -157,7 +163,7 @@ function Evening(props: LiftHudProps) {
           )}
           {!typing && stage !== "SWEAR" && !hush && (
             <span className="mt-auto">
-              <Key aria-label="Chat" className="h-12 px-4" onClick={() => setMore(true)}>
+              <Key aria-label={m.lobby.chat} className="h-12 px-4" onClick={() => setMore(true)}>
                 <KeysIcon className="h-8 w-8" />
               </Key>
             </span>
@@ -240,6 +246,7 @@ function TouchLift({
   hush: boolean;
   cover: ReturnType<typeof useCover>;
 }) {
+  const { m } = useI18n();
   const { stage, me, report } = view;
   const words = useTyping(view);
   const land = layout === "LAND";
@@ -258,11 +265,11 @@ function TouchLift({
   if (!report || !stage) return null;
 
   const tabs: { id: Tab; label: React.ReactNode }[] = [];
-  if (stage === "POINT" && me.alive) tabs.push({ id: "TOOL", label: "POINT" });
-  if (stage !== "SWEAR") tabs.push({ id: "BOARD", label: "BOARD" });
+  if (stage === "POINT" && me.alive) tabs.push({ id: "TOOL", label: m.lift.tabPoint });
+  if (stage !== "SWEAR") tabs.push({ id: "BOARD", label: m.lift.tabBoard });
   if (!me.alive || (stage === "TALK" && !hush)) {
     // Among voices the tab is only a small picture
-    tabs.push({ id: "SAY", label: words ? (me.alive ? "SAY" : "CHAT") : <KeysIcon className="h-7 w-7" /> });
+    tabs.push({ id: "SAY", label: words ? (me.alive ? m.lift.tabSay : m.lift.tabChat) : <KeysIcon className="h-7 w-7" /> });
   }
 
   return (

@@ -2,7 +2,8 @@
 
 import React, { useEffect } from "react";
 import { HeadIcon, JobIcon } from "@/components/icons/PrisonIcons";
-import { JOBS, rosterFor, type Job } from "@/game/rules";
+import { rosterFor, type Job } from "@/game/rules";
+import { useI18n } from "@/i18n/react";
 import { Key } from "./parts";
 
 const TONES = {
@@ -33,6 +34,7 @@ function Side({
   wide?: boolean;
   className?: string;
 }) {
+  const { m } = useI18n();
   return (
     <section aria-label={word} className={`min-w-0 ${className}`}>
       <div className={`pit-rise flex flex-col-reverse border-b-4 pb-2 sm:flex-col touch:border-b-[3px] land:flex-col land:pb-1 ${TONES[tone]}`} style={{ animationDelay: `${delay}s` }}>
@@ -51,8 +53,8 @@ function Side({
               <JobIcon job={job} className={`h-10 w-10 shrink-0 touch:h-6 touch:w-6 land:h-5 land:w-5 ${TONES[tone]}`} />
               <div className="min-w-0">
                 {/* The bait is its own headline */}
-                {job !== "BAIT" && <div className="font-display text-2xl uppercase leading-none text-pit-bone xl:text-3xl touch:text-xl land:text-lg">{JOBS[job].title.replace("THE ", "")}</div>}
-                <p className="mt-1 font-mono text-sm leading-snug xl:text-base xl:leading-snug text-pit-bone/85 touch:mt-0.5 touch:text-[13px] touch:leading-tight">{JOBS[job].line}</p>
+                {job !== "BAIT" && <div className="font-display text-2xl uppercase leading-none text-pit-bone xl:text-3xl touch:text-xl land:text-lg">{m.jobs[job].short}</div>}
+                <p className="mt-1 font-mono text-sm leading-snug xl:text-base xl:leading-snug text-pit-bone/85 touch:mt-0.5 touch:text-[13px] touch:leading-tight">{m.jobs[job].line}</p>
               </div>
             </li>
           ))}
@@ -64,6 +66,7 @@ function Side({
 
 /** Who could be in the pit, and never who is. Everybody sees the same card. */
 export function RosterCard({ players, className = "" }: { players: number; className?: string }) {
+  const { m, fmt } = useI18n();
   const r = rosterFor(players);
   const head = "h-16 min-w-0 flex-[0_1_3.4rem] touch:h-9 touch:flex-[0_1_1.7rem] land:h-8 land:flex-[0_1_1.6rem]";
   const row = (n: number, el: (i: number) => React.ReactNode) => Array.from({ length: n }, (_, i) => el(i));
@@ -76,11 +79,11 @@ export function RosterCard({ players, className = "" }: { players: number; class
       <Side
         tone="bone"
         count={r.inmates}
-        word={r.inmates === 1 ? "INMATE" : "INMATES"}
+        word={r.inmates === 1 ? m.common.inmate : m.common.inmates}
         heads={row(r.inmates, (i) => (
           <HeadIcon key={i} className={head} />
         ))}
-        note={r.jobs === 1 ? "1 of these is here" : `${r.jobs} of these are here`}
+        note={r.jobs === 1 ? m.roster.oneOfThese : fmt(m.roster.manyOfThese, { n: r.jobs })}
         jobs={r.inmateJobs}
         delay={0.1}
         wide
@@ -88,7 +91,7 @@ export function RosterCard({ players, className = "" }: { players: number; class
       <Side
         tone="blood"
         count={r.gluttons}
-        word={r.gluttons === 1 ? "GLUTTON" : "GLUTTONS"}
+        word={r.gluttons === 1 ? m.common.glutton : m.common.gluttons}
         heads={row(r.gluttons, (i) => (
           <HeadIcon key={i} mouth className={head} />
         ))}
@@ -99,9 +102,9 @@ export function RosterCard({ players, className = "" }: { players: number; class
         <Side
           tone="amber"
           count="1"
-          word="BAIT?"
+          word={m.roster.baitQ}
           heads={<HeadIcon asks className={head} />}
-          note={`Maybe one of the ${r.inmates}`}
+          note={fmt(m.roster.maybeBait, { n: r.inmates })}
           jobs={["BAIT"]}
           delay={1.1}
         />
@@ -112,6 +115,7 @@ export function RosterCard({ players, className = "" }: { players: number; class
 
 /** The same card, opened by hand. */
 export function RosterSheet({ players, onClose }: { players: number; onClose: () => void }) {
+  const { m } = useI18n();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -122,11 +126,11 @@ export function RosterSheet({ players, onClose }: { players: number; onClose: ()
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return (
-    <div role="dialog" aria-modal="true" aria-label="Who can be in the pit" className="pit-scroll pointer-events-auto absolute inset-0 z-30 overflow-y-auto bg-pit-void/95" onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-label={m.roster.dialogAria} className="pit-scroll pointer-events-auto absolute inset-0 z-30 overflow-y-auto bg-pit-void/95" onClick={onClose}>
       <div className="mx-auto flex min-h-full max-w-7xl flex-col items-center justify-center gap-10 px-10 py-8 touch:gap-5 touch:px-5 touch:py-4 land:gap-3 land:py-3">
         <RosterCard players={players} />
         <Key autoFocus className="min-h-14 min-w-44 px-8 text-2xl land:min-h-11" onClick={onClose}>
-          BACK
+          {m.common.back}
         </Key>
       </div>
     </div>

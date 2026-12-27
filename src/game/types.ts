@@ -54,6 +54,12 @@ export interface Claim {
   job?: Job;
 }
 
+/** Structured localization payload for bot/claim chat lines so each client renders in its own language. */
+export type ChatSpec =
+  | { kind: "CLAIM"; claim: ClaimKind; idx: number; style?: number; p?: Record<string, string | number>; job?: Job }
+  | { kind: "CRACK"; idx: number; style?: number; above: number | null; floor: number }
+  | { kind: "ASIDE"; voice: number; idx: number; style?: number };
+
 export interface ChatLine {
   id: number;
   day: number;
@@ -65,6 +71,8 @@ export interface ChatLine {
   floor: number;
   text: string;
   claim?: Claim;
+  /** Set when produced from a template so viewers can localize it client-side. */
+  spec?: ChatSpec;
   /** Set by `viewFor` on lines from another level. */
   voice?: "ABOVE" | "BELOW";
 }
@@ -168,10 +176,26 @@ export interface DayTruth {
   }[];
 }
 
+export type AwardId =
+  | "PERFECT_FALL"
+  | "KILLER"
+  | "BEST_LIAR"
+  | "BIGGEST_PIG"
+  | "SHARP_EYE"
+  | "WORST_LIAR"
+  | "ALWAYS_WRONG"
+  | "CON_ARTIST"
+  | "STONES"
+  | "DIRTY_HANDS"
+  | "SURVIVOR";
+
 export interface Award {
   playerId: string;
   title: string;
   line: string;
+  id?: AwardId;
+  n?: number;
+  job?: Job;
 }
 
 /** Something only you know. Kept as a private notebook for the whole match. */

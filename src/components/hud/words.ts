@@ -1,33 +1,35 @@
-import { JOBS, NOTES, RULES } from "@/game/rules";
+import { RULES } from "@/game/rules";
 import type { Intel, PitView } from "@/game/types";
+import { DEFAULT_LOCALE, MESSAGES, fmt, type Locale } from "@/i18n";
 
-export function nameOf(view: PitView, id: string | null | undefined): string {
+export function nameOf(view: PitView, id: string | null | undefined, locale: Locale = DEFAULT_LOCALE): string {
   if (!id) return "";
-  return id === view.me.id ? "YOU" : (view.players.find((p) => p.id === id)?.name ?? "?");
+  return id === view.me.id ? MESSAGES[locale].common.you : (view.players.find((p) => p.id === id)?.name ?? "?");
 }
 
 /** Everything a slip of news can say, as short as it goes. */
-export function intelText(view: PitView, i: Intel): string {
-  const who = i.targetId ? nameOf(view, i.targetId) : "";
+export function intelText(view: PitView, i: Intel, locale: Locale = DEFAULT_LOCALE): string {
+  const m = MESSAGES[locale];
+  const who = i.targetId ? nameOf(view, i.targetId, locale) : "";
   switch (i.kind) {
     case "WEIGHED_HEAVY":
-      return `${who}: HEAVY`;
+      return fmt(m.intel.WEIGHED_HEAVY, { who });
     case "WEIGHED_LIGHT":
-      return `${who}: LIGHT`;
+      return fmt(m.intel.WEIGHED_LIGHT, { who });
     case "COUNTED":
-      return `${who} ATE ${i.n || "NOTHING"}`;
+      return fmt(m.intel.COUNTED, { who, n: i.n || m.common.nothing });
     case "FAKE_PLATE":
-      return "THAT PLATE WAS EMPTY";
+      return m.intel.FAKE_PLATE;
     case "ROTTEN_PLATE":
-      return "THAT FOOD WAS ROTTEN";
+      return m.intel.ROTTEN_PLATE;
     case "NOTE_PAID":
-      return `NOTE DONE. +${RULES.LIFE_NOTE} LIFE`;
+      return fmt(m.intel.NOTE_PAID, { n: RULES.LIFE_NOTE });
     case "FORGED":
-      return "FAKE PLATE SET";
+      return m.intel.FORGED;
     case "PLANTED":
-      return `${who} HAS YOUR STONE`;
+      return fmt(m.intel.PLANTED, { who });
     case "STONE":
-      return "THERE IS A STONE IN YOUR POCKET";
+      return m.intel.STONE;
   }
 }
 
@@ -38,12 +40,14 @@ export function intelTone(i: Intel): "GOOD" | "BAD" | "FACT" {
   return "FACT";
 }
 
-export const noteText = (view: PitView) => (view.me.note ? NOTES[view.me.note].order : "");
+export const noteText = (view: PitView, locale: Locale = DEFAULT_LOCALE) =>
+  view.me.note ? MESSAGES[locale].notes[view.me.note] : "";
 
 /** What this player would claim to be: their own job, a glutton's cover, and nothing at all for the bait. */
 export const publicJob = (view: PitView) =>
   view.me.role === "GLUTTON" ? (view.me.cover ?? "NONE") : view.me.job === "BAIT" ? "NONE" : view.me.job;
-export const jobTitle = (view: PitView) => JOBS[view.me.job].title;
+export const jobTitle = (view: PitView, locale: Locale = DEFAULT_LOCALE) =>
+  MESSAGES[locale].jobs[view.me.job].title;
 
 /** The food reaches you from below on an upside-down day. */
 export const foodSide = (view: PitView) => (view.twist === "INVERTED" ? "BELOW" : "ABOVE");

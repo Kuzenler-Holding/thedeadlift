@@ -138,7 +138,7 @@ interface Setting {
 const settings = new Map<string, Setting>();
 
 function setText(ctx: Ctx, b: Bubble, maxW: number): Setting {
-  const key = `${b.key}|${Math.round(maxW)}`;
+  const key = `${b.key}|${b.who ?? ""}|${b.text}|${Math.round(maxW)}`;
   const hit = settings.get(key);
   if (hit) return hit;
   if (settings.size > 60) settings.clear();
