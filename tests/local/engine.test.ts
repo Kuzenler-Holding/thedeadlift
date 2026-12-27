@@ -282,6 +282,7 @@ describe("the lift", () => {
       applyAction(s, a, { type: "POINT", target: b }, now(s));
       applyAction(s, c, { type: "POINT", target: b }, now(s));
       if (tie) for (const x of [d, e]) applyAction(s, x, { type: "POINT", target: a }, now(s));
+      expect(viewFor(s, a, now(s), "r")!.goingOver).toBe(tie ? null : b);
       while (s.phase === "LIFT") advance(s, nextWake(s));
       expect(s.players.filter((p) => p.death?.cause === "THROWN").map((p) => p.id)).toEqual(tie ? [] : [b]);
     }

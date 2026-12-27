@@ -92,6 +92,14 @@ export interface PitEvent {
   targetId?: string;
 }
 
+/** As the server keeps it. Who saw it is settled when it happens: later they may have woken up on that very level. */
+export interface StoredEvent extends PitEvent {
+  /** Were in the cell, or looked down with a LOOKOUT's eyes. */
+  seenBy?: string[];
+  /** Saw shadows do it. */
+  shadowTo?: string[];
+}
+
 /* ---------- the swear board ---------- */
 
 /** null = "I did not see". */
@@ -297,7 +305,7 @@ export interface GameState {
   reports: NightReport[];
   history: DayTruth[];
   chat: ChatLine[];
-  events: PitEvent[];
+  events: StoredEvent[];
   winner: Winner | null;
   winReason: string;
   /** Who was the BAIT that got what they wanted. The match ends once the throw has played out. */
@@ -462,13 +470,15 @@ export interface PitView {
   /** Living humans who still have to press READY; 0 when nobody is waiting on anybody. */
   waitingFor: number;
   doomed: string | null;
+  /** POINT: who falls if the clock stops now. null = too few fingers, or a tie. */
+  goingOver: string | null;
   /** Set from the start of LIFT. */
   report: NightReport | null;
   reports: NightReport[];
   fingersNeeded: number;
   chat: ChatLine[];
   events: PitEvent[];
-  /** Player ids. */
+  /** Player ids. After the match: whoever starved in the very last night. */
   starvedLastNight: string[];
   /** Fell to their death today; known from the start of LIFT. Player ids. */
   missing: string[];

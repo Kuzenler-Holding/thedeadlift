@@ -4,7 +4,7 @@
  */
 import { awardsFor } from "./awards";
 import {
-  alive, byId, canSkip, doing, slabFloor, stopOrder, waitingFor,
+  alive, byId, canSkip, doing, slabFloor, stopOrder, verdict, waitingFor,
 } from "./engine";
 import { RULES, fingersNeeded } from "./rules";
 import type {
@@ -144,12 +144,13 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
     },
     waitingFor: s.phase === "WAKE" || s.stage === "TALK" ? waitingFor(s) : 0,
     doomed: s.doomed,
+    goingOver: s.stage === "POINT" ? verdict(s) : s.doomed,
     report: night ? (s.reports[s.reports.length - 1] ?? null) : null,
     reports: s.reports,
     fingersNeeded: fingersNeeded(alive(s).length),
     chat: chatFor(s, me, over, ghost),
-    events: eventsFor(s, me, facesOn, shadowsVisible ? myFloor + 1 : 0),
-    starvedLastNight: s.players.filter((p) => p.death?.cause === "STARVED" && p.death.day === s.day - 1).map((p) => p.id),
+    events: eventsFor(s, me, over || ghost),
+    starvedLastNight: s.players.filter((p) => p.death?.cause === "STARVED" && p.death.day === (over ? s.day : s.day - 1)).map((p) => p.id),
     missing: night
       ? s.players.filter((p) => p.death?.cause === "FELL" && p.death.day === s.day).map((p) => p.id)
       : [],
@@ -212,11 +213,11 @@ function chatFor(s: GameState, me: PlayerState, over: boolean, ghost: boolean): 
   return out;
 }
 
-function eventsFor(s: GameState, me: PlayerState, facesOn: (f: number) => boolean, shadowFloor: number): PitEvent[] {
+function eventsFor(s: GameState, me: PlayerState, all: boolean): PitEvent[] {
   const out: PitEvent[] = [];
-  for (const e of s.events) {
-    if (e.floor === 0 || facesOn(e.floor) || e.targetId === me.id || e.actorId === me.id) out.push(e);
-    else if (e.floor === shadowFloor) out.push({ id: e.id, at: e.at, kind: e.kind, floor: e.floor });
+  for (const { seenBy, shadowTo, ...e } of s.events) {
+    if (all || e.floor === 0 || seenBy?.includes(me.id) || e.targetId === me.id || e.actorId === me.id) out.push(e);
+    else if (shadowTo?.includes(me.id)) out.push({ id: e.id, at: e.at, kind: e.kind, floor: e.floor });
   }
   return out;
 }

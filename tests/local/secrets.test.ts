@@ -7,15 +7,24 @@ import { feeding, lobby, now, onFloor, setRoles } from "../pit";
 describe("secrets", () => {
   test("nobody living receives what they could not know", () => {
     const jobs = new Set<string>();
+    let eaten = 0;
     for (let seed = 1; seed < 25; seed++) {
       const s = lobby(8, seed);
-      s.players.forEach((p) => { p.brain = newBrain(s); });
+      // Bots, or START takes their brains away and nothing ever happens for anyone to see
+      s.players.slice(1).forEach((p) => Object.assign(p, { bot: true, brain: newBrain(s) }));
       applyAction(s, "p1", { type: "START" }, 0);
       const me = s.players[0];
-      me.brain = null;
       jobs.add(me.job);
+      const witnessed = new Set<number>();
+      let known = 0;
       for (let i = 0; i < 900 && s.phase !== "ENDED"; i++) {
+        const was = me.floor;
         advance(s, nextWake(s));
+        for (const e of s.events.filter((x) => x.id > known)) {
+          known = e.id;
+          if (e.kind === "ATE") eaten++;
+          if ([was, me.floor].includes(e.floor) || (me.job === "LOOKOUT" && e.floor === was + 1)) witnessed.add(e.id);
+        }
         if (!me.alive || (s.phase as string) === "ENDED") break;
         // Look down whenever there is something down there
         me.peeking = s.phase === "FEED" && !s.slabHere;
@@ -25,6 +34,11 @@ describe("secrets", () => {
         if (me.role === "INMATE" && me.job !== "COOK") expect(raw).not.toMatch(/"fake"/);
         if (me.job !== "COOK") expect(raw).not.toMatch(/rotten/);
         expect([v.truths, v.awards]).toEqual([null, null]);
+        // Not even hours later, on the lift or on the morning they wake up on that level
+        for (const e of v.events) {
+          if (e.floor > 0 && (e.actorId || e.targetId) && ![e.actorId, e.targetId].includes(me.id)) expect(witnessed.has(e.id)).toBe(true);
+        }
+        expect(raw).not.toMatch(/seenBy|shadowTo/);
         const cells = s.phase === "FEED" || s.phase === "WAKE";
         const below = cells && me.peeking && s.twist !== "BLACKOUT" && s.phase === "FEED";
         for (const p of v.players) {
@@ -38,10 +52,6 @@ describe("secrets", () => {
           const faces = !cells || real.floor === me.floor || (below && me.job === "LOOKOUT" && real.floor === me.floor + 1);
           if (!faces) {
             expect([p.floor, p.x, p.path, p.doing]).toEqual([null, 0, [], "IDLE"]);
-            // Their id must not turn up attached to anything that happened out of sight
-            for (const e of v.events.filter((e) => e.floor > 0 && e.floor !== me.floor && e.targetId !== me.id && e.actorId !== me.id)) {
-              if (me.job !== "LOOKOUT") expect([e.actorId, e.targetId]).toEqual([undefined, undefined]);
-            }
           }
         }
         if (me.job === "LOOKOUT" || !below) expect(v.shadows).toEqual([]);
@@ -54,6 +64,7 @@ describe("secrets", () => {
       }
     }
     expect(jobs.size).toBeGreaterThan(4);
+    expect(eaten).toBeGreaterThan(50);
   });
   test("a voice from another level has no name, except to the ear", () => {
     const s = feeding(9);
