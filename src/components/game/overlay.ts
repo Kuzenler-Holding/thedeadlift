@@ -201,7 +201,8 @@ export function drawBubbles(ctx: Ctx, bubbles: Bubble[], area: Box, taken: Box[]
         box = fit;
       }
     }
-    if (!box) continue;
+    // No room left: the newer words stay readable, the older ones are in the log
+    if (!box || put.some((o) => overlap(o.box, box!) > 40)) continue;
     s.slot = pick;
     used.push({ x: box.x - 3, y: box.y - 3, w: box.w + 6, h: box.h + 8 });
     put.push({ b, s, box });
