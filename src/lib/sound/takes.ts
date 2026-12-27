@@ -324,6 +324,31 @@ export const TAKES = {
     }),
   }),
 
+  /** An empty tin, kicked. */
+  tin: recipe({
+    group: "PEOPLE", takes: 5, db: -29, room: 0.4, shaft: 0.06,
+    make: (dice) => one(0.7, dice, (t) => {
+      const can = resize(PLATE, dice.in(1.25, 1.6), 0.34);
+      t.hit(0.004, 0.9, can, 1.1);
+      t.hit(0.004, 0.2, SLATE, 2);
+      for (let i = 0, at = dice.in(0.09, 0.13); i < 4; i++, at += dice.in(0.07, 0.12) * (1 - i * 0.12)) t.hit(at, 0.34 * 0.6 ** i, resize(PLATE, dice.in(1.2, 1.75), 0.24), 0.7);
+      t.rub(0.05, 0.4, 0.09, { rate: [[0, 210], [1, 70]], load: [[0, 0], [0.2, 1], [1, 0]], rough: 0.9, body: resize(PLATE, 1.4, 0.2) });
+    }),
+  }),
+
+  /** And down the shaft with it: every wall on the way, further and further off. */
+  tinDown: recipe({
+    group: "PEOPLE", takes: 3, db: -30, room: 0.2, shaft: 0.75,
+    make: (dice) => one(3.4, dice, (t) => {
+      let at = 0.34;
+      for (let i = 0; i < 7; i++) {
+        t.hit(at, 0.9 * 0.72 ** i, resize(PLATE, dice.in(1.1, 1.6) * (1 - i * 0.045), 0.5), 0.9);
+        t.hit(at + dice.in(0.03, 0.06), 0.3 * 0.72 ** i, resize(PLATE, dice.in(1.3, 1.7), 0.3), 0.6);
+        at += dice.in(0.26, 0.44) * (1 - i * 0.04);
+      }
+    }),
+  }),
+
   /** The same shoe on the deck of the lift. */
   stepSteel: recipe({
     group: "PEOPLE", takes: 5, db: -38, room: 0.3, shaft: 0.08,

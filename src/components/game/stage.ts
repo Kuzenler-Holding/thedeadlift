@@ -24,6 +24,7 @@ import { drawBlackout, drawBubbles, drawEdgeVignette, drawGas, drawJobMark, draw
 import { newParticles } from "./particles";
 import { BELOW_SCALE, RIM_RX, RIM_RY, SLAB_DROP, drawRoom, markRim, roomFor, type RoomSpec } from "./room";
 import { SLAB_TOP, hexRing } from "./tableArt";
+import { flick, newTin, stepTin, type Foot, type Tin, type TinNoise } from "./tin";
 import { newTable, type Hungry } from "./table";
 
 /** What the player could do this instant. */
@@ -60,6 +61,8 @@ export interface StageProps {
   selectedId?: string | null;
   insets?: Insets;
   speaking?: readonly string[];
+  /** The tin on the floor was kicked, hit a wall or went down the hole. Without somebody to hear it there is no tin. */
+  onTin?: (noise: TinNoise) => void;
 }
 
 export const IDLE_CONTEXT: PitContext = {
@@ -166,6 +169,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
 
   let seenView: PitView | null = null;
   let roomKey = "";
+  let tin: Tin | null = null;
+  let tinKey = "";
   let lastEvent = -1;
   let wasAlive = true;
   let peekAmount = 0;
@@ -732,6 +737,13 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       return;
     }
     const w = screenToWorld(sx, sy, proj);
+    if (tin && !onLift(view) && Math.hypot(tin.x - w.x, tin.y - w.y) < 26 && Math.hypot(tin.x - me.x, tin.y - me.y) < 95) {
+      const heard = flick(tin, me, clock);
+      if (heard) {
+        getProps().onTin?.(heard);
+        return;
+      }
+    }
     walkToward(view, w.x, w.y, null);
   };
 
@@ -1222,6 +1234,30 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     drawBubbles(ctx, out.slice(small ? -2 : -4), small ? { ...area, w: area.w - 54 } : area, taken);
   };
 
+  /** The tin in this cell: a new one every day, on every level. */
+  const rollTin = (view: PitView, floor: number, blocked: boolean, dt: number) => {
+    const { onTin } = getProps();
+    const key = `${view.roomId}:${view.day}:${floor}`;
+    if (!onTin || (view.phase !== "LOBBY" && view.phase !== "FEED")) {
+      tin = null;
+      tinKey = "";
+      return;
+    }
+    if (!tin || key !== tinKey) {
+      tin = newTin(view.day * 5 + floor * 3 + view.roomId.length, clock);
+      tinKey = key;
+    }
+    const feet: Foot[] = [];
+    for (const a of actors) {
+      const b = bodyFor(a);
+      if (!b || !a.walking || a.z > 4 || a.riding || a.pit) continue;
+      const way = { UP: [0, -1], DOWN: [0, 1], LEFT: [-1, 0], RIGHT: [1, 0] }[a.facing];
+      const v = a.isSelf ? Math.hypot(self.vx, self.vy) : 0;
+      feet.push({ x: a.x, y: a.y, dx: v ? self.vx / v : way[0], dy: v ? self.vy / v : way[1] });
+    }
+    for (const noise of stepTin(tin, feet, blocked, dt, clock)) onTin(noise);
+  };
+
   const renderCell = (view: PitView, now: number, dt: number) => {
     const floor = showing(view);
     trackSlab(view, floor, dt);
@@ -1229,6 +1265,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     const z = slabHeight(view, floor, now);
     const warm = z !== null && z > -30 && z < 60 ? table.full() / Math.max(1, table.served.length) : 0;
     actors = gather(view, floor, now, dt, warm);
+    rollTin(view, floor, z !== null && Math.abs(z) < 30, dt);
 
     if (view.me.riding && view.me.alive && view.phase === "FEED" && view.slab.where !== "HERE") {
       stepCamera(cam, 0, 0, false, 999, dt);
@@ -1279,7 +1316,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     }
     const frame: CellFrame = {
       proj, dpr, room: specs.own, floor, actors: [...actors].sort((a, b) => a.y - b.y), table,
-      slabZ: seenBelow ? null : z, far: seenBelow ? "DOWN" : far, farAmount, below, stains, snapped: view.snapped, time: clock, lean: peekAmount,
+      slabZ: seenBelow ? null : z, far: seenBelow ? "DOWN" : far, farAmount, below, stains, tin, snapped: view.snapped, time: clock, lean: peekAmount,
       power: dark ? 0 : 1, ring: "rgba(184,201,74,0.8)",
       lock: here ? (left < 2500 ? (blink ? BLOOD : "#5a1512") : left < 4500 ? AMBER : SIGNAL) : "#5c5d54",
       rim: here ? (left < 2500 && blink ? BLOOD : SIGNAL) : coming ? (blink ? AMBER : "#5e4c18") : RUST_LINE,

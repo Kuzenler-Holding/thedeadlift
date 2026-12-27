@@ -1,3 +1,4 @@
+import { drawTin, type Tin } from "./tin";
 import { ROOM } from "@/game/rules";
 import { drawActor, type Actor } from "./body";
 import { clamp01, ramp, reducedMotion, rolled, worldToScreen, type RoomProjection } from "./cellPhysics";
@@ -43,6 +44,8 @@ export interface CellFrame {
   lean: number;
   below: BelowFrame | null;
   stains: Stain[];
+  /** Something to kick. */
+  tin?: Tin | null;
   /** Ropes that are gone for good. */
   snapped: number;
   /** Lamp power; 0 in a blackout. */
@@ -194,6 +197,7 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
   }
   for (const s of f.stains) if (s.floor === f.floor) drawStain(ctx, proj, s);
   if (!reducedMotion()) drawDrip(ctx, proj, time, f.floor);
+  if (f.tin?.state === "FLOOR") drawTin(ctx, proj, f.tin, time);
 
   const z = f.slabZ;
   const table = f.table && f.table.served.length ? f.table : null;
@@ -202,6 +206,7 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
 
   const deep = f.far === "DOWN" ? f.farAmount * (1 - lean) : z !== null && z < 0 ? 1 - lean : 0;
   drawPit(ctx, proj, lean, deep, f.below ? () => drawBelow(ctx, f, f.below!) : undefined);
+  if (f.tin?.state === "FALL") drawTin(ctx, proj, f.tin, time);
   const mouth = hexRing(RIM_RX, RIM_RY, proj);
   if (z !== null && z < 0 && table) {
     ctx.save();

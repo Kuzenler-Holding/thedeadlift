@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import type { TinNoise } from "@/components/game/tin";
+import { pitAudio } from "@/lib/audio";
 import { IDLE_CONTEXT, PitCanvas, type PitCanvasHandle, type PitContext } from "@/components/game/PitCanvas";
 import { NO_INSETS, type Insets } from "@/components/hud/layout";
 import { MatchHud } from "@/components/hud/MatchHud";
@@ -9,6 +11,8 @@ import { LobbyScreen } from "@/components/lobby/LobbyScreen";
 import { TitleScreen } from "@/components/lobby/TitleScreen";
 import { useI18n } from "@/i18n/react";
 import { usePitSession } from "@/lib/usePitSession";
+
+const hearTin = (n: TinNoise) => pitAudio.playTin(n.kind, n.force, Math.max(-0.7, Math.min(0.7, n.x / 420)));
 
 export function GameShell() {
   const { m } = useI18n();
@@ -52,6 +56,7 @@ export function GameShell() {
           selectedId={selectedId}
           insets={view ? insets : undefined}
           speaking={session.voice.speaking}
+          onTin={hearTin}
         />
         )}
       </div>

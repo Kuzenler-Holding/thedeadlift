@@ -421,6 +421,11 @@ export class PitAudio {
     if (this.throttled("step", 210)) return;
     this.play(this.onDeck ? "stepSteel" : "step", { pan });
   }
+  /** The tin on the floor of the cell. `force` 0..1. */
+  playTin(kind: "KICK" | "WALL" | "DROP", force: number, pan = 0): void {
+    if (kind === "DROP") this.play("tinDown", { pan });
+    else if (!this.throttled("tin", 60)) this.play("tin", { pan, gain: 0.35 + 0.65 * force, rate: kind === "WALL" ? 0.88 : 1 });
+  }
   /** Somebody typed. */
   playRadioStatic(): void {
     if (!this.throttled("line", 260)) this.play("line");
