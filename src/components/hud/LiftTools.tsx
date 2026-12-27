@@ -418,10 +418,10 @@ export function AtYou({ view }: { view: PitView }) {
       >
         <span className="flex">
           {Array.from({ length: n }, (_, i) => (
-            <FingerIcon key={i} className="h-7 w-7 -scale-x-100 land:h-6 land:w-6" />
+            <FingerIcon key={i} className={`h-7 w-7 -scale-x-100 land:h-6 land:w-6 ${n > 4 ? "touch:-ml-2.5" : ""}`} />
           ))}
         </span>
-        POINTING AT YOU
+        <span className="whitespace-nowrap">POINTING AT YOU</span>
       </div>
     </>
   );
