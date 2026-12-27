@@ -22,8 +22,8 @@ A browser daemon is already running (else: `node tools/playtest/daemon.cjs &`). 
 - `frozen` (solo): time only passes while a command runs. Take short steps when it matters.
 - `live` (online rooms): real time, so chain your moves in one call.
 - `hud` output is only text. Look at pictures with Read: `shot` for layout, `film` for motion.
-- `press CRANK 2500` holds an on-screen button down like a thumb does.
-- Keys: WASD walk, E eat (press) or crank (hold), Q jam (hold), F ride, G forge, SPACE shove, ENTER chat.
+- `press EAT` taps an on-screen button like a thumb does.
+- Keys: WASD walk, E eat or pull up, SPACE shove, F ride, G forge or slip a stone, ENTER chat, M mic.
 - Use your own seat names. Close them when done.
 
 ## What to judge
