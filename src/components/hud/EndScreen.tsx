@@ -139,7 +139,7 @@ export function EndScreen({
             {lies.map((l, i) => (
               <li
                 key={i}
-                className="pit-rise font-display text-3xl uppercase leading-none text-pit-bone touch:text-2xl"
+                className="pit-rise text-balance font-display text-3xl uppercase leading-none text-pit-bone touch:text-2xl"
                 style={{ animationDelay: `${1.1 + i * 0.5}s` }}
               >
                 {list(l.ids.map((id) => nameOf(view, id)))} SWORE <span className="text-pit-alarm">{l.said ?? "NOTHING"}</span>. IT WAS {l.was}.

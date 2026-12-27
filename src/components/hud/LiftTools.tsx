@@ -437,7 +437,7 @@ export function LastWords({ view, act, children }: { view: PitView; act: Act; ch
   const pointing = me.alive && me.point === doomed && !mercy;
   const n = doomed ? countFingers(view).on(doomed) : 0;
   return (
-    <div className="flex w-full flex-col items-center gap-4 text-center land:gap-2">
+    <div className={`flex w-full flex-col items-center gap-4 text-center land:gap-2 ${mine ? "" : "land:flex-row land:justify-center land:gap-7"}`}>
       <div className="pit-onscene flex items-center gap-5">
         <span className="font-display text-6xl uppercase leading-none text-pit-bone touch:text-4xl">
           {mine ? "SPEAK" : nameOf(view, doomed)}

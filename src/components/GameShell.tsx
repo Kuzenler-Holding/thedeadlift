@@ -48,7 +48,7 @@ export function GameShell() {
           onContext={setCtx}
           onSelectPlayer={picking ? setSelectedId : undefined}
           selectedId={selectedId}
-          insets={insets}
+          insets={view ? insets : undefined}
           speaking={session.voice.speaking}
         />
         )}
