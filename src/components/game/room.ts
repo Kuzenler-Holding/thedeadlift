@@ -101,14 +101,16 @@ function paintRoom(spec: RoomSpec): Room {
 
   /* floor */
   const front = HH + 320;
-  const floorPts = [P(-HW, -HH), P(HW, -HH), P(HW, front), P(-HW, front)];
+  /** The floor runs on under any panel at the bottom of a phone. */
+  const end = HH + 760;
+  const floorPts = [P(-HW, -HH), P(HW, -HH), P(HW, front), P(HW, end), P(-HW, end), P(-HW, front)];
   quad(c, floorPts, "#59605a");
   c.save();
   trace(c, floorPts);
   c.clip();
   // Cast slabs, no two poured on the same day
   const xs = [-HW, -150, 12, 168, HW];
-  const ys = [-HH, -96, 46, 176, 320, front];
+  const ys = [-HH, -96, 46, 176, 320, 480, front, 700, 850, end];
   for (let i = 0; i < xs.length - 1; i++)
     for (let j = 0; j < ys.length - 1; j++) {
       const v = fixed();
@@ -119,6 +121,7 @@ function paintRoom(spec: RoomSpec): Room {
     }
   for (const x of xs.slice(1, -1)) {
     seg(c, P(x, -HH), P(x, front), "rgba(12,15,12,0.62)", 2.2 * k);
+    seg(c, P(x, front), P(x, end), "rgba(12,15,12,0.62)", 2.2 * k);
     seg(c, P(x + 2.4, -HH), P(x + 2.4, front), "rgba(200,206,190,0.12)", 1.1 * k);
   }
   for (const y of ys.slice(1, -1)) {
