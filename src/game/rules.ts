@@ -25,9 +25,9 @@ export const RULES = {
   WAKE_FIRST_MS: 21000,
   WAKE_MS: 8000,
   SLAB_LEAD_MS: 6000,
-  SLAB_STOP_MS: 11000,
+  SLAB_STOP_MS: 10000,
   /** You only hear the slab coming once it has left the level before yours. */
-  SLAB_TRAVEL_MS: 3500,
+  SLAB_TRAVEL_MS: 3000,
   SWEAR_MS: 25000,
   TALK_MS: 60000,
   /** SILENCE twist: nobody may speak, so nobody needs a minute. */

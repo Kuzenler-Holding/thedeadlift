@@ -1103,7 +1103,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       const a = line.voice ? undefined : list.find((p) => p.id === line.fromId);
       if (a) {
         const at = worldToScreen(a.x, a.y, proj, a.z + headHeight(a) + 20);
-        out.push({ key: String(line.id), x: at.x, y: at.y, text: line.text, alpha });
+        out.push({ key: String(line.id), x: at.x, y: at.y, who: view.phase === "LIFT" ? a.name : undefined, text: line.text, alpha });
       } else if (view.phase === "FEED" && line.floor > 0 && line.floor !== floor) {
         // A voice from another cell travels through the shaft
         const above = line.voice ? line.voice === "ABOVE" : line.floor < floor;
@@ -1112,7 +1112,10 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
         out.push({ key: String(line.id), x: at.x, y: at.y, text: `${above ? "▲" : "▼"} ${who}${line.text}`, alpha, far: true });
       }
     }
-    drawBubbles(ctx, out, freeRect(width, height, cam.inset), taken);
+    // A small screen has room for two voices, beside the column of icons
+    const small = width < 640;
+    const area = freeRect(width, height, cam.inset);
+    drawBubbles(ctx, out.slice(small ? -2 : -4), small ? { ...area, w: area.w - 54 } : area, taken);
   };
 
   const renderCell = (view: PitView, now: number, dt: number) => {

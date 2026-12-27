@@ -965,7 +965,8 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     case "SAY": {
       const text = a.text.replace(/\s+/g, " ").trim().slice(0, 140);
       need(text, "SAY SOMETHING");
-      const last = s.chat.filter((l) => l.fromId === p.id).slice(-3);
+      // One-tap lines have a limit of their own, or they would eat what somebody typed
+      const last = s.chat.filter((l) => l.fromId === p.id && !l.claim).slice(-3);
       need(last.length < 3 || now - last[0].at > 3000, "SLOW DOWN");
       const problem = voiceProblem(s, p);
       need(!problem, problem ?? "");
@@ -1034,7 +1035,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     const aboutOther = ABOUT_OTHERS.has(a.kind);
     need(!aboutOther || (a.targetId !== p.id && byId(s, a.targetId)), "NAME SOMEBODY");
     need(a.kind !== "I_AM" || (a.job && a.job in JOBS && a.job !== "FORGER"), "PICK A JOB");
-    const last = s.chat.filter((l) => l.fromId === p.id).slice(-3);
+    const last = s.chat.filter((l) => l.fromId === p.id && l.claim).slice(-3);
     need(last.length < 3 || now - last[0].at > 3000, "SLOW DOWN");
     const problem = voiceProblem(s, p);
     need(!problem, problem ?? "");

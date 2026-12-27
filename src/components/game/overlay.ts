@@ -120,6 +120,8 @@ export interface Bubble {
   /** Mouth of the speaker on screen. */
   x: number;
   y: number;
+  /** Whoever says it: in a crowd the tail alone does not tell. */
+  who?: string;
   text: string;
   alpha: number;
   /** A voice from the shaft: grey, and it belongs to nobody you can see. */
@@ -154,6 +156,7 @@ function setText(ctx: Ctx, b: Bubble, maxW: number): Setting {
     lines.length = 4;
     lines[3] = `${lines[3].slice(0, 22)}…`;
   }
+  if (b.who) lines.unshift(b.who);
   const out = { lines, w: Math.max(...lines.map((l) => ctx.measureText(l).width)) + 18, h: lines.length * 16 + 11, slot: -1 };
   settings.set(key, out);
   return out;
@@ -227,9 +230,11 @@ export function drawBubbles(ctx: Ctx, bubbles: Bubble[], area: Box, taken: Box[]
     ctx.stroke();
     ctx.fill();
     ctx.fillRect(box.x, box.y, box.w, box.h);
-    ctx.fillStyle = b.far ? "#2a281f" : "#0c0d0b";
     ctx.font = font(600, 13);
-    s.lines.forEach((l, n) => ctx.fillText(l, box.x + 9, box.y + 18 + n * 16));
+    s.lines.forEach((l, n) => {
+      ctx.fillStyle = b.who && n === 0 ? "#8f1515" : b.far ? "#2a281f" : "#0c0d0b";
+      ctx.fillText(l, box.x + 9, box.y + 18 + n * 16);
+    });
     ctx.restore();
   }
 }

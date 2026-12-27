@@ -11,7 +11,8 @@ import { viewFor } from "@/game/view";
 import { ROOM } from "@/game/rules";
 import type { Action, GameState, PitSession, PitView } from "@/game/types";
 import { applyConvexPositions, type FloorPositionRow } from "@/lib/livePositions";
-import { observeServerNow } from "@/lib/serverClock";
+import { fastForward } from "@/game/solo";
+import { forgetServerNow, observeServerNow } from "@/lib/serverClock";
 import { NO_VOICE } from "@/lib/voice";
 import { useMovementSync } from "@/lib/useMovementSync";
 import type { LiveRemotePosition, PlayerFacing } from "@/types/game";
@@ -62,13 +63,15 @@ type Core = Omit<PitSession, "mode" | "error" | "offline" | "rejoin"> & { active
 /** Solo match: the engine runs right here, no server involved. */
 function useLocalPit(setError: (e: string | null) => void): Core {
   const stateRef = useRef<GameState | null>(null);
+  // How far this match has been wound forward
+  const ahead = useRef(0);
   const [view, setView] = useState<PitView | null>(null);
   const livePositionsRef = useRef<Map<string, LiveRemotePosition>>(new Map());
 
   const publish = useCallback(() => {
     const s = stateRef.current;
     if (!s) return setView(null);
-    const now = Date.now();
+    const now = Date.now() + ahead.current;
     observeServerNow(now);
     // The engine mutates in place; React and the canvas need a snapshot
     setView(structuredClone(viewFor(s, "p1", now, "LOCAL")));
@@ -87,8 +90,8 @@ function useLocalPit(setError: (e: string | null) => void): Core {
     const loop = () => {
       const s = stateRef.current;
       if (!s) return;
-      if (advance(s, Date.now())) publish();
-      const wait = nextWake(s) - Date.now();
+      if (advance(s, Date.now() + ahead.current)) publish();
+      const wait = nextWake(s) - (Date.now() + ahead.current);
       timer = window.setTimeout(loop, Math.max(16, Math.min(wait, 120)));
     };
     loop();
@@ -100,9 +103,10 @@ function useLocalPit(setError: (e: string | null) => void): Core {
       const s = stateRef.current;
       if (!s) return;
       try {
-        const now = Date.now();
+        const now = Date.now() + ahead.current;
         advance(s, now);
-        applyAction(s, "p1", action, now);
+        if (action.type === "READY" && s.phase === "FEED") ahead.current += fastForward(s, "p1", now) - now;
+        else applyAction(s, "p1", action, now);
       } catch (err) {
         setError(errorText(err));
       }
@@ -117,6 +121,7 @@ function useLocalPit(setError: (e: string | null) => void): Core {
     busy: false,
     create: async (name, look) => {
       try {
+        ahead.current = 0;
         const now = Date.now();
         stateRef.current = createGame({
           code: generateRoomCode(), name, look, session: LOCAL_SESSION, fillBots: true, now,
@@ -132,10 +137,12 @@ function useLocalPit(setError: (e: string | null) => void): Core {
     move: useCallback((x: number, y: number) => {
       const s = stateRef.current;
       // Straight into the engine, no re-render: only bots care where you stand
-      if (s) applyMove(s, x, y);
+      if (s) applyMove(s, x, y, Date.now() + ahead.current);
     }, []),
     leave: () => {
       stateRef.current = null;
+      ahead.current = 0;
+      forgetServerNow();
       setView(null);
     },
     voice: NO_VOICE,
@@ -143,9 +150,9 @@ function useLocalPit(setError: (e: string | null) => void): Core {
   };
 }
 
-function applyMove(s: GameState, x: number, y: number): void {
+function applyMove(s: GameState, x: number, y: number, now: number): void {
   try {
-    applyAction(s, "p1", { type: "MOVE", x, y }, Date.now());
+    applyAction(s, "p1", { type: "MOVE", x, y }, now);
   } catch {
     // Dead players keep a camera, not a body
   }

@@ -79,8 +79,12 @@ export function LiftHud(props: LiftHudProps) {
   // While pointing, a tap on a body is a finger
   const latest = useRef({ view, act });
   latest.current = { view, act };
+  const pointing = useRef(false);
   useEffect(() => {
-    if (stage !== "POINT" || !selectedId) return;
+    // A name picked while talking is not a finger
+    const opened = stage === "POINT" && !pointing.current;
+    pointing.current = stage === "POINT";
+    if (stage !== "POINT" || !selectedId || opened) return;
     if (latest.current.view.me.alive && selectedId !== latest.current.view.me.id) {
       togglePoint(latest.current.view, latest.current.act, selectedId);
     }
@@ -152,7 +156,7 @@ export function LiftHud(props: LiftHudProps) {
             </div>
           )}
           <div key={stage} className="pit-rise flex w-full items-end justify-center gap-7">
-            <Clock until={view.phaseEndsAt} className="pit-onscene mr-3 border-r-4 border-pit-bone/25 pr-7 text-7xl short:text-6xl" />
+            <Clock until={view.phaseEndsAt} className="pit-onscene mr-3 min-w-[1.6em]! shrink-0 border-r-4 border-pit-bone/25 pr-7 text-7xl short:text-6xl" />
             {!me.alive ? (
               <DeadKeys view={view} act={act} />
             ) : stage === "SWEAR" ? (
@@ -178,7 +182,7 @@ export function LiftHud(props: LiftHudProps) {
                   <Verdict view={view} className="text-5xl short:text-4xl" />
                   <Needed view={view} />
                 </div>
-                <PointList view={view} act={act} className="grid grid-cols-[repeat(auto-fill,minmax(8.8rem,1fr))] gap-2" />
+                <PointList view={view} act={act} className="grid grid-cols-4 gap-2 xl:grid-cols-5" />
               </div>
             )}
           </div>

@@ -89,14 +89,14 @@ export function SwearForm({ view, act, big }: { view: PitView; act: Act; big: bo
   if (sworn) {
     return (
       <div className={`flex items-center ${big ? "gap-10" : "w-full justify-around"}`}>
-        <div className="relative px-8 py-3">
-          <span className="flex items-center gap-4 font-display text-6xl leading-none tabular-nums text-pit-bone/40">
+        <div className="flex items-center gap-6 touch:gap-4">
+          <span className="flex items-center gap-3 font-display text-6xl leading-none tabular-nums text-pit-bone touch:text-5xl">
             {came ?? "?"}
             <span className="text-2xl">▸</span>
             {left ?? "?"}
           </span>
           <span
-            className="pit-stamp absolute inset-x-0 top-1/2 -mt-7 grid h-14 place-items-center border-4 border-pit-signal font-display text-4xl uppercase leading-none text-pit-signal"
+            className="pit-stamp grid h-14 place-items-center border-4 border-pit-signal px-3 font-display text-4xl uppercase leading-none text-pit-signal touch:h-11 touch:text-2xl"
             style={{ "--tilt": "-7deg" } as React.CSSProperties}
           >
             SWORN
@@ -138,9 +138,11 @@ function linesAbout(view: PitView): Line[] {
   const lines: Line[] = [
     { kind: "LIED", label: "LIED" },
     { kind: "ATE_EXTRA", label: "ATE TWO" },
-    { kind: "SHOVED_ME", label: "SHOVED ME" },
     { kind: "TRUST", label: "CLEAN" },
   ];
+  // Offered to whoever was shoved, and to those who live off such stories
+  const shoved = view.events.some((e) => e.kind === "SHOVE" && e.targetId === view.me.id);
+  if (shoved || view.me.role === "GLUTTON" || view.me.job === "BAIT") lines.splice(2, 0, { kind: "SHOVED_ME", label: "SHOVED ME" });
   if (job === "WEIGHER") lines.push({ kind: "WEIGHED_HEAVY", label: "HEAVY" }, { kind: "WEIGHED_LIGHT", label: "LIGHT" });
   // Out of the clerk's mouth the same words are a count
   if (job === "CLERK") lines.splice(1, 1, { kind: "COUNTED_TWO", label: "ATE TWO" }, { kind: "COUNTED_ONE", label: "ATE ONE" });
@@ -304,7 +306,7 @@ export function ReadyKey({ view, act, className = "min-h-14 px-7 text-2xl" }: { 
 export function countFingers(view: PitView) {
   const living = view.players.filter((p) => p.alive);
   const on = (id: string) => living.filter((p) => p.point === id).length;
-  return { on, nobody: on("NOBODY"), most: Math.max(0, ...living.map((p) => on(p.id))), all: living.every((p) => p.point) };
+  return { on, nobody: on("NOBODY"), most: Math.max(0, ...living.map((p) => on(p.id))) };
 }
 
 /** What happens if the clock stops now, in words nobody can misread. */
@@ -333,10 +335,7 @@ export function togglePoint(view: PitView, act: Act, target: string) {
 
 /** Fingers it takes, filling up as somebody collects them. */
 export function Needed({ view }: { view: PitView }) {
-  const { most, all } = countFingers(view);
-  if (all) {
-    return <span className="pit-stamp font-display text-3xl uppercase leading-none text-pit-alarm land:text-xl touch:text-2xl">LAST CHANCE</span>;
-  }
+  const { most } = countFingers(view);
   return (
     <span className="flex items-center gap-1" role="img" aria-label={`${view.fingersNeeded} fingers throw somebody`}>
       {Array.from({ length: view.fingersNeeded }, (_, i) => (
@@ -375,7 +374,6 @@ export function PointList({ view, act, className = "" }: { view: PitView; act: A
             {p.role === "GLUTTON" && <span className="h-2 w-2 shrink-0 bg-pit-blood" aria-label="glutton" />}
             <span className="ml-auto flex shrink-0 items-center gap-1">
               {n > 0 && <Tally n={n} size={17} />}
-              {mine && <FingerIcon className="h-5 w-5" />}
             </span>
           </Key>
         );

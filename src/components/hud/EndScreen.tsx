@@ -116,7 +116,7 @@ export function EndScreen({
         )}
         <div className="pit-slam">
           <span className={`inline-block px-2.5 pb-1 pt-0.5 font-display text-2xl uppercase leading-none ${won ? "bg-pit-signal text-pit-void" : "bg-pit-blood text-[#fff6ea]"}`}>
-            {won ? (bait ? "YOU WON ALONE" : "YOU WON") : "YOU LOST"}
+            {won ? (bait ? "YOU WON ALONE" : me.alive ? "YOU WON" : "YOU WON, DEAD") : "YOU LOST"}
           </span>
           <h1 className="pit-stencil mt-2 font-display text-[clamp(2.6rem,5.6vw,6rem)] uppercase leading-[0.95] text-pit-bone">{headline(view)}</h1>
           {straw && <p className="mt-2.5 font-display text-2xl uppercase leading-tight text-pit-bone/85 touch:text-xl">{straw}</p>}

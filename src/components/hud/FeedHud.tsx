@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
 import { BonePlateIcon, DownIcon, JobIcon, PlateIcon, SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { RULES } from "@/game/rules";
+import { canWait, foodAt } from "@/game/solo";
 import type { PitView } from "@/game/types";
 import { Portrait } from "./Portrait";
 import type { Layout } from "./layout";
@@ -76,7 +77,7 @@ function Food({ view, now }: { view: PitView; now: number }) {
     return (
       <span className={`${big} text-pit-bone`}>
         {below ? <DownIcon className="h-7 w-7" /> : <UpIcon className="h-7 w-7" />}
-        FOOD {foodSide(view)}
+        FOOD IN <span className="text-6xl touch:text-5xl land:text-4xl">{secs(foodAt(view, view.me.floor), now)}</span>
       </span>
     );
   }
@@ -95,18 +96,14 @@ function coach(view: PitView, ctx: PitContext): string {
   const { me } = view;
   if (me.job === "BAIT" && view.day >= RULES.BAIT_FROM_DAY) return me.ateToday >= RULES.BAIT_PLATES ? "Now get thrown." : "Eat two.";
   if (view.day > 1 || ctx.peeking || ctx.riding) return "";
-  const glutton = me.role === "GLUTTON";
-  if (view.slab.where === "HERE") {
-    if (me.ateToday === 0) return ctx.eat ? "" : "Walk to the food.";
-    return glutton ? "Eat another. Nobody is looking." : "One is enough. Leave some.";
-  }
-  return view.floors > me.floor ? "Look down the hole." : "";
+  return view.slab.where === "HERE" && me.role === "GLUTTON" && me.ateToday > 0 ? "Eat another. Nobody is looking." : "";
 }
 
 function Life({ view, className = "" }: { view: PitView; className?: string }) {
   const { me } = view;
   const cost = RULES.LIFE_NIGHT;
   const starving = me.life <= cost;
+  const late = view.slab.where === "BELOW" || (view.slab.where === "HERE" && !view.slab.plates?.some((p) => p.state === "FULL"));
   const keep = Math.max(0, me.life - cost);
   return (
     <div className={`pit-onscene ${className}`}>
@@ -141,7 +138,7 @@ function Life({ view, className = "" }: { view: PitView; className?: string }) {
       </div>
       <div className="mt-1.5 flex font-mono text-[13px] font-bold leading-none">
         {starving ? (
-          <span className="bg-pit-blood px-1.5 py-1 font-display text-lg uppercase leading-none tracking-wide text-[#fff6ea]">EAT OR DIE</span>
+          <span className="bg-pit-blood px-1.5 py-1 font-display text-lg uppercase leading-none tracking-wide text-[#fff6ea]">{late ? "YOU STARVE TONIGHT" : "EAT OR DIE"}</span>
         ) : (
           <span className="whitespace-nowrap text-pit-bone/85" style={{ marginLeft: `min(${keep}%, 55%)` }}>
             TONIGHT −{cost}
@@ -236,7 +233,16 @@ export function FeedHud(props: FeedHudProps) {
   const hanging = view.players.find((p) => p.id !== me.id && p.doing === "HANG" && p.floor === me.floor && p.stunUntil > now);
   // Whoever took your hand, for as long as it takes to say thanks
   const saved = view.events.find((e) => e.kind === "PULL" && e.targetId === me.id && e.actorId && now - e.at < 3000);
-  const actions = <Actions {...props} now={now} />;
+  const actions = (
+    <>
+      <Actions {...props} now={now} />
+      {canWait(view, now) && (
+        <Key className="min-h-14 px-6 text-2xl" onClick={() => act({ type: "READY", on: true })}>
+          SKIP
+        </Key>
+      )}
+    </>
+  );
   const chat = !solo && <Chat view={view} act={act} onTyping={onTyping} placeholder="SHOUT" className={desk ? "w-72" : "w-44"} />;
 
   return (

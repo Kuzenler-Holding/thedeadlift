@@ -39,7 +39,7 @@ export const CLAIM_LINES: Record<ClaimKind, readonly string[]> = {
     "Nothing left on level {F} for me. Who was above us?",
   ],
   I_AM: ["I am {J}.", "Throw me and you lose {J}.", "I did not want to say it. I am {J}.", "{J}. That is me. Now leave me here."],
-  I_HAD_A_NOTE: ["There was a note under my bunk. I did what it said.", "A note made me do it.", "I had a note. Twenty life. You would have done it too."],
+  I_HAD_A_NOTE: ["There was a note under my bunk.", "I got a note. I am telling you now.", "Somebody left me a note. Ask who else got one."],
   I_HAD_A_STONE: ["Somebody put a stone in my pocket.", "That stone is not mine. Ask my cell.", "Weigh me without the stone. Somebody on level {F} put it there."],
   SAW_TWO_BELOW: ["Somebody on the level below me ate twice.", "I saw a shadow under me eat two.", "I looked down from level {F}. One of them had two."],
   NOT_ME: [
