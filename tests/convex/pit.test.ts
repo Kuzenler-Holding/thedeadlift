@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../../convex/schema";
-import { pack, unpack } from "../../convex/store";
+import { pack, seatsOf, unpack } from "../../convex/store";
 import { ROOM, RULES } from "@/game/rules";
 import type { Action, GameState, PitView } from "@/game/types";
 
@@ -54,6 +54,12 @@ async function room(people = [A, B], fillBots = true) {
       const s = unpack((await ctx.db.get(pitId)).state)!;
       fn(s);
       await ctx.db.patch(pitId, { state: pack(s) });
+      // Real changes store both together, so an edit has to as well
+      const rows = await ctx.db.query("pitSeats").collect();
+      for (const x of seatsOf(s)) {
+        const row = rows.find((o: any) => o.pitId === pitId && o.playerId === x.playerId);
+        if (row) await ctx.db.patch(row._id, x);
+      }
     });
   const pending = () =>
     t.run(async (ctx: any) =>
@@ -261,9 +267,6 @@ describe("walking", () => {
       }
     }
     await r.edit((s) => { s.players[0].alive = false; });
-    await r.t.run(async (ctx: any) => {
-      for (const x of await ctx.db.query("pitSeats").collect()) if (x.session === A) await ctx.db.patch(x._id, { alive: false });
-    });
     expect(await see(r, A, -1)).toHaveLength(4);
     expect(await step(r, A, 0, 150, floor[A])).toBeNull();
   });
@@ -273,8 +276,6 @@ describe("walking", () => {
     await r.act(A, { type: "START" });
     await r.until((v) => v.phase === "FEED");
     await r.edit((s) => s.players.forEach((p, i) => { p.floor = i ? 2 : 1; p.job = i ? "NONE" : "LOOKOUT"; }));
-    // Any action stores the seats again
-    await r.act(A, { type: "STOP" });
     await step(r, B, 100, 150, 2);
     expect(await see(r, A, 2)).toEqual([]);
     await r.act(A, { type: "PEEK", on: true }, { x: -150, y: 60 });
