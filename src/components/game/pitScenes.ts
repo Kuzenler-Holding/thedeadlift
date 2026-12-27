@@ -99,28 +99,6 @@ function drawActor(ctx: Ctx, proj: RoomProjection, a: Actor, ring: string | null
     spin: a.spin,
     shrink: a.shrink,
   });
-  if (a.cranking) {
-    // Both hands on the wheel, leaning in and out with each turn
-    const heave = Math.sin(time * 0.008) * 9;
-    const p = worldToScreen(a.x, a.y, proj, a.z);
-    const s = p.scale;
-    const w = worldToScreen(-268, ROOM.WINCH.y, proj, 52 + heave);
-    ctx.strokeStyle = a.look.outfitStyle === "SLEEVELESS_VEST" ? a.look.skinColor : a.look.jacketColor;
-    ctx.lineWidth = 6 * s;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(p.x - 10 * s, p.y - 42 * s);
-    ctx.lineTo(w.x, w.y);
-    ctx.moveTo(p.x + 6 * s, p.y - 40 * s);
-    ctx.lineTo(w.x + 4 * s, w.y + 11 * s);
-    ctx.stroke();
-    ctx.fillStyle = a.look.skinColor;
-    for (const dy of [0, 11]) {
-      ctx.beginPath();
-      ctx.arc(w.x + (dy ? 4 * s : 0), w.y + dy * s, 4 * s, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
   const head = worldToScreen(a.x, a.y, proj, a.z + 62 * a.look.heightScale);
   if (a.eating) {
     const r = 11 * head.scale;
@@ -154,122 +132,6 @@ function drawActor(ctx: Ctx, proj: RoomProjection, a: Actor, ring: string | null
   }
 }
 
-function drawWinch(ctx: Ctx, proj: RoomProjection, s: CellScene): void {
-  const wx = -280;
-  const wy = ROOM.WINCH.y;
-  const base = worldToScreen(wx, wy, proj, 0);
-  const hub = worldToScreen(wx, wy, proj, 58);
-  const k = base.scale;
-  const top = worldToScreen(-306, wy, proj, 250);
-
-  // Hoist chain into the ceiling, creeping while the wheel turns
-  ctx.lineCap = "butt";
-  ctx.strokeStyle = "#141611";
-  ctx.lineWidth = 7 * k;
-  ctx.beginPath();
-  ctx.moveTo(hub.x, hub.y);
-  ctx.lineTo(top.x, top.y);
-  ctx.stroke();
-  ctx.save();
-  ctx.setLineDash([7 * k, 5 * k]);
-  ctx.lineDashOffset = -s.winch.angle * 14 * k;
-  ctx.strokeStyle = "#7d7764";
-  ctx.lineWidth = 3.4 * k;
-  ctx.beginPath();
-  ctx.moveTo(hub.x, hub.y);
-  ctx.lineTo(top.x, top.y);
-  ctx.stroke();
-  ctx.restore();
-
-  // Pedestal
-  ctx.fillStyle = "rgba(4,6,4,0.55)";
-  ctx.beginPath();
-  ctx.ellipse(base.x, base.y + 3 * k, 32 * k, 12 * k, 0, 0, Math.PI * 2);
-  ctx.fill();
-  drawPolygon(
-    ctx,
-    [
-      { x: base.x - 22 * k, y: base.y },
-      { x: base.x + 22 * k, y: base.y },
-      { x: base.x + 11 * k, y: hub.y },
-      { x: base.x - 11 * k, y: hub.y },
-    ],
-    "#2b2e27",
-    "#121410",
-    1.5
-  );
-
-  // Rusted wheel, seen three-quarter
-  const rx = 25 * k;
-  const ry = 34 * k;
-  ctx.strokeStyle = "#1a120c";
-  ctx.lineWidth = 11 * k;
-  ctx.beginPath();
-  ctx.ellipse(hub.x, hub.y, rx, ry, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = "#7c4a2a";
-  ctx.lineWidth = 7 * k;
-  ctx.stroke();
-  ctx.strokeStyle = "#a8683c";
-  ctx.lineWidth = 2 * k;
-  ctx.beginPath();
-  ctx.ellipse(hub.x - k, hub.y - k, rx, ry, 0, Math.PI * 0.9, Math.PI * 1.7);
-  ctx.stroke();
-  ctx.strokeStyle = "#5f3a22";
-  ctx.lineWidth = 5 * k;
-  ctx.beginPath();
-  for (let i = 0; i < 5; i++) {
-    const a = s.winch.angle + (i * Math.PI * 2) / 5;
-    ctx.moveTo(hub.x, hub.y);
-    ctx.lineTo(hub.x + Math.cos(a) * rx, hub.y + Math.sin(a) * ry);
-  }
-  ctx.stroke();
-  const ha = s.winch.angle;
-  ctx.fillStyle = "#c9c2ae";
-  ctx.beginPath();
-  ctx.arc(hub.x + Math.cos(ha) * rx, hub.y + Math.sin(ha) * ry, 5 * k, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#3a2a1c";
-  ctx.beginPath();
-  ctx.arc(hub.x, hub.y, 7 * k, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Work done so far, then a green lamp
-  const gy = hub.y - 58 * k;
-  if (!s.winch.done && s.winch.progress > 0.001) {
-    ctx.lineWidth = 7 * k;
-    ctx.strokeStyle = "rgba(12,13,11,0.85)";
-    ctx.beginPath();
-    ctx.ellipse(hub.x, hub.y, rx + 11 * k, ry + 11 * k, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.lineWidth = 4 * k;
-    ctx.strokeStyle = SIGNAL;
-    ctx.beginPath();
-    ctx.ellipse(
-      hub.x,
-      hub.y,
-      rx + 11 * k,
-      ry + 11 * k,
-      0,
-      -Math.PI / 2,
-      -Math.PI / 2 + Math.PI * 2 * Math.min(1, s.winch.progress)
-    );
-    ctx.stroke();
-  }
-  ctx.fillStyle = "#161814";
-  ctx.fillRect(hub.x - 9 * k, gy - 9 * k, 18 * k, 18 * k);
-  if (s.winch.done) {
-    const g = ctx.createRadialGradient(hub.x, gy, 1, hub.x, gy, 46 * k);
-    g.addColorStop(0, "rgba(184,201,74,0.6)");
-    g.addColorStop(1, "rgba(184,201,74,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(hub.x - 46 * k, gy - 46 * k, 92 * k, 92 * k);
-  }
-  ctx.fillStyle = s.winch.done ? SIGNAL : "#4a1a16";
-  ctx.beginPath();
-  ctx.arc(hub.x, gy, 5.5 * k, 0, Math.PI * 2);
-  ctx.fill();
-}
 
 /** Everything in one cell. `inHole` paints whatever is visible down the shaft (clipped). */
 export function drawCell(
@@ -282,7 +144,6 @@ export function drawCell(
   drawConcreteRoomShell(ctx, proj, s.noise, s.floor, font(400, Math.round(54 * proj.baseScale), "display"));
   drawBackConcreteBunk(ctx, proj);
   drawRightWallFixtures(ctx, proj);
-  drawWinch(ctx, proj, s);
   drawCentralShaftAbyss(ctx, proj, s.rimColor);
   if (inHole) {
     ctx.save();

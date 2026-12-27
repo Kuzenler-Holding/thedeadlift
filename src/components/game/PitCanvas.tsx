@@ -2,7 +2,7 @@
 
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { INMATE_ARCHETYPES } from "@/components/game/inmateAppearance";
-import { RECKON, RULES, ROOM, atEdge, atWinch, clampWalk, inHole } from "@/game/rules";
+import { RECKON, RULES, ROOM, atEdge, clampWalk, inHole } from "@/game/rules";
 import type { Action, PitEvent, PitSession, PitView, Plate, PlayerView } from "@/game/types";
 import { pitAudio } from "@/lib/audio";
 import { extrapolationSec, isLiveMoving } from "@/lib/livePositions";
@@ -394,8 +394,6 @@ function createPitScreen(
       }
     } else if (e.kind === "ATE" && actor) {
       say(actor.x, actor.y, `+${RULES.LIFE_PER_PLATE}`, SIGNAL);
-    } else if (e.kind === "WINCH") {
-      say(ROOM.WINCH.x, ROOM.WINCH.y, "WINCH SET", SIGNAL);
     } else if (e.kind === "SLAB_ARRIVE") {
       cam.shake = Math.max(cam.shake, 0.55);
       for (let i = 0; i < 10; i++) {
@@ -461,10 +459,6 @@ function createPitScreen(
     wantUntil = 0;
     const view = getProps().view;
     // Letting go drops the crank handle; a mouthful already taken gets swallowed
-    if (!down && view && (sentCrank || view.me.cranking)) {
-      getProps().act({ type: "STOP" });
-      sentCrank = false;
-    }
   };
 
   const ride = () => {
@@ -617,13 +611,6 @@ function createPitScreen(
     const wasWalking = self.walking;
     self.walking = free && len > 0.12;
     if (self.walking) {
-      if (view.me.cranking || view.me.doing === "EAT" || sentCrank) {
-        if (performance.now() > wantUntil || sentCrank) {
-          getProps().act({ type: "STOP" });
-          wantUntil = performance.now() + 400;
-        }
-        sentCrank = false;
-      }
       const speed = ROOM.SPEED * Math.min(1, len);
       const next = bound(self.x + (mx / len) * speed * dt, self.y + (my / len) * speed * dt);
       self.vx = (next.x - self.x) / dt;
@@ -669,7 +656,7 @@ function createPitScreen(
     const slabHere = view.slab.where === "HERE" && view.slab.floor === view.me.floor;
     const nearSlab = slabHere && (riding || inHole(self.x, self.y, ROOM.SLAB_REACH));
     const foodLeft = (view.slab.plates ?? plates).some((p) => p.state === "FULL");
-    const nearWinch = !riding && atWinch(self.x, self.y) && (!view.winch.done || view.winch.jammed);
+    const nearWinch = false;
     let shoveTarget: string | null = null;
     if (free && now >= view.me.shoveReadyAt) {
       let best: number = RULES.SHOVE_REACH;
@@ -705,15 +692,11 @@ function createPitScreen(
     }
 
     // Holding E or Q keeps asking until the server says we are at it
-    const busy = view.me.doing === "EAT" || view.me.cranking !== null;
+    const busy = view.me.doing === "EAT";
     if (free && !busy && !self.walking && performance.now() > wantUntil) {
       if (held.USE && context.eat) {
         getProps().act({ type: "EAT" });
         wantUntil = performance.now() + 450;
-      } else if ((held.USE && context.crank) || (held.JAM && context.jam)) {
-        getProps().act({ type: "CRANK", jam: held.JAM && context.jam });
-        sentCrank = true;
-        wantUntil = performance.now() + 700;
       }
     }
   };
@@ -805,7 +788,7 @@ function createPitScreen(
               ? (now - w.eatSince) / RULES.EAT_MS
               : 0
         ),
-        cranking: doing === "CRANK" && !walking,
+        cranking: false,
         // Someone eating while aboard still stands on the slab, not in the hole
         riding:
           !everywhere && (doing === "RIDE" || inHole(w ? w.x : self.x, w ? w.y : self.y, -12)),
@@ -854,9 +837,7 @@ function createPitScreen(
             : "#5e4c18"
           : "#2c3028",
       winch:
-        floor === view.me.floor
-          ? { progress: view.winch.progress, done: view.winch.done, angle: winchAngle }
-          : { progress: 0, done: false, angle: list.some((a) => a.cranking) ? time * 0.004 : 0.6 },
+        { progress: 0, done: false, angle: winchAngle },
       noise,
       time,
     };
