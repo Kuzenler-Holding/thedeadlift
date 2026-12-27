@@ -2,6 +2,7 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
 import { ROOM } from "../src/game/rules";
 import type { GameState, PlayerState } from "../src/game/types";
+import { voiceWord, type VoiceWord } from "../src/lib/voiceRules";
 
 /** Three decimals are plenty for a spot or a hunch, and long fractions are most of what will not compress. */
 const short = (_: string, v: unknown) =>
@@ -33,6 +34,7 @@ export interface Seat {
   day: number;
   floor: number;
   spyFloor: number;
+  voice: VoiceWord | null;
 }
 
 export function seatOf(s: GameState, p: PlayerState): Seat {
@@ -43,6 +45,7 @@ export function seatOf(s: GameState, p: PlayerState): Seat {
     day: s.day,
     floor: syncFloor(s, p.floor),
     spyFloor: looking && p.floor < s.floors ? p.floor + 1 : -1,
+    voice: voiceWord(s, p),
   };
 }
 

@@ -231,7 +231,7 @@ export const create = mutation({
       if (!clash) break;
       code = generateRoomCode();
     }
-    const s = guarded(() => createGame({ ...args, code, now, seed: Math.floor(Math.random() * 2 ** 31) }));
+    const s = guarded(() => createGame({ ...args, comms: "VOICE", code, now, seed: Math.floor(Math.random() * 2 ** 31) }));
     const pitId = await ctx.db.insert("pits", { code, state: pack(s), wakeAt: 0, tickToken: 0, touchedAt: now });
     await syncSeats(ctx, pitId, [], s, now);
     return { pitId };
@@ -413,7 +413,7 @@ export const channel = query({
   handler: async (ctx, { seat }) => {
     const id = ctx.db.normalizeId("pitSeats", seat);
     const x = id && (await ctx.db.get(id));
-    return x ? { pitId: x.pitId as string, id: x.playerId, day: x.day, floor: x.floor, alive: x.alive, spy: x.spyFloor } : null;
+    return x ? { pitId: x.pitId as string, id: x.playerId, day: x.day, floor: x.floor, alive: x.alive, spy: x.spyFloor, voice: x.voice } : null;
   },
 });
 

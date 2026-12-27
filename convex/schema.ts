@@ -37,6 +37,8 @@ export default defineSchema({
     floor: v.number(),
     /** Extra channel they may read right now (LOOKOUT looking down); -1 = none. */
     spyFloor: v.number(),
+    /** Where their voice goes and what they hear (src/lib/voiceRules.ts). null = no microphones in this room. */
+    voice: v.union(v.null(), v.object({ say: v.string(), hear: v.array(v.string()), wall: v.array(v.string()) })),
   })
     .index("by_pit_session", ["pitId", "session"])
     .index("by_pit_gone", ["pitId", "goneAt"]),

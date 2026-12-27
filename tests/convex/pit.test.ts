@@ -290,7 +290,7 @@ describe("walking", () => {
     const r = await room();
     const v = await r.view(B);
     const key = (await r.here(B)).seat;
-    expect(await r.t.query(q("channel"), { seat: key })).toEqual({ pitId: r.pitId, id: v.me.id, day: 0, floor: 0, alive: true, spy: -1 });
+    expect(await r.t.query(q("channel"), { seat: key })).toEqual({ pitId: r.pitId, id: v.me.id, day: 0, floor: 0, alive: true, spy: -1, voice: { say: "all", hear: ["all"], wall: [] } });
     for (const guess of [v.me.id, r.pitId, B, "", "x"]) expect(await r.t.query(q("channel"), { seat: guess })).toBeNull();
     expect(JSON.stringify([v, await r.view(A)])).not.toContain(key);
   });
