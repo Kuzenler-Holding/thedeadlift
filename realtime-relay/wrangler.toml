@@ -2,6 +2,12 @@ name = "the-dead-lift-relay"
 main = "src/index.ts"
 compatibility_date = "2026-03-01"
 
+# The game server the relay asks who may hear whom. Public: it is the same address as the site's
+# NEXT_PUBLIC_CONVEX_URL. Without it the relay lets nobody in and the game walks through Convex.
+# Local: put CONVEX_URL=http://127.0.0.1:3210 into realtime-relay/.dev.vars
+[vars]
+CONVEX_URL = "https://marvelous-dolphin-511.eu-west-1.convex.cloud"
+
 [durable_objects]
 bindings = [
   { name = "ROOM_RELAY", class_name = "RoomRelayDO" }

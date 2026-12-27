@@ -1,70 +1,96 @@
 import { DurableObject } from "cloudflare:workers";
 
+/**
+ * Forwards steps between people who stand in the same place, and tells nobody else anything:
+ * who is on which level is the secret of the game. The relay trusts no browser about that. It
+ * gets a seat key and asks the game server (Convex `pit:channel`) who that is and what they may hear.
+ */
 export interface Env {
   ROOM_RELAY: DurableObjectNamespace<RoomRelayDO>;
+  /** The game server, e.g. https://name.eu-west-1.convex.cloud */
+  CONVEX_URL?: string;
 }
 
 type Facing = "UP" | "DOWN" | "LEFT" | "RIGHT";
 
-interface PlayerAttachment {
-  playerId: string;
+/** The server's word on one player. Mirrors `channel` in convex/pit.ts. */
+interface Place {
+  pitId: string;
+  id: string;
+  day: number;
+  floor: number;
+  alive: boolean;
+  /** One more level they may listen to; -1 = none. */
+  spy: number;
+}
+
+interface Pose {
   x: number;
   y: number;
   vx: number;
   vy: number;
   facing: Facing;
-  floor: number;
   seq: number;
-  updatedAt: number;
+}
+
+interface Attachment {
+  seat: string;
+  place: Place;
+  askedAt: number;
+  /** A question from the browser is waiting for ASK_GAP_MS to pass. */
+  waiting?: boolean;
+  /** null until their first step on this channel. */
+  pose: Pose | null;
+  movedAt: number;
+  /** Deaf and mute: another connection took over, or the server no longer vouches for them. */
   replaced?: boolean;
 }
 
+/** Part of the address, so a browser and a relay of different ages never talk past each other. */
+const PROTOCOL = "v5";
 const VALID_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const VALID_FACINGS = new Set<Facing>(["UP", "DOWN", "LEFT", "RIGHT"]);
+const VALID_FACINGS = new Set<unknown>(["UP", "DOWN", "LEFT", "RIGHT"]);
+const LIFT_FLOOR = 20;
+/** On the levels the server's word goes stale: somebody fell, or stopped looking down. */
+const RECHECK_MS = 15_000;
+/** One browser cannot make the relay ask more often than this. */
+const ASK_GAP_MS = 200;
+/** Close codes a browser understands (src/lib/useMovementSync.ts). */
+const REPLACED = 4001;
+const NO_WORD = 4002;
 
-function clamp(n: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, n));
-}
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
+/** null = the server says no such seat. Throws when the server cannot be reached. */
+async function askServer(env: Env, seat: string): Promise<Place | null> {
+  const res = await fetch(`${(env.CONVEX_URL ?? "").replace(/\/+$/, "")}/api/query`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ path: "pit:channel", args: { seat }, format: "json" }),
+  });
+  const body = (await res.json()) as { status?: string; value?: Place | null };
+  if (body.status !== "success") throw new Error("no answer");
+  return body.value ?? null;
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-
     if (url.pathname === "/health") {
-      return new Response(
-        JSON.stringify({ ok: true, service: "the-dead-lift-relay" }),
-        {
-          status: 200,
-          headers: {
-            "content-type": "application/json",
-            "access-control-allow-origin": "*",
-          },
-        }
+      return Response.json(
+        { ok: Boolean(env.CONVEX_URL), service: "the-dead-lift-relay", protocol: PROTOCOL, server: Boolean(env.CONVEX_URL) },
+        { headers: { "access-control-allow-origin": "*" } }
       );
     }
-
-    const match = url.pathname.match(/^\/room\/([^/]+)$/);
-    if (!match) {
-      return new Response("Not found", { status: 404 });
-    }
-
-    const roomId = decodeURIComponent(match[1] ?? "");
-    const playerId = url.searchParams.get("playerId") ?? "";
-    if (!VALID_ID_RE.test(roomId) || !VALID_ID_RE.test(playerId)) {
-      return new Response("Invalid roomId or playerId", { status: 400 });
-    }
-
+    const [, protocol, pitId, extra] = url.pathname.split("/");
+    if (protocol !== PROTOCOL || !pitId || extra !== undefined) return new Response("Not found", { status: 404 });
+    const seat = url.searchParams.get("seat") ?? "";
+    if (!VALID_ID_RE.test(pitId) || !VALID_ID_RE.test(seat)) return new Response("Bad request", { status: 400 });
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("Expected Upgrade: websocket", { status: 426 });
     }
-
-    const id = env.ROOM_RELAY.idFromName(roomId);
-    const stub = env.ROOM_RELAY.get(id);
-    return stub.fetch(request);
+    return env.ROOM_RELAY.get(env.ROOM_RELAY.idFromName(pitId)).fetch(request);
   },
 };
 
@@ -72,214 +98,176 @@ export class RoomRelayDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // Keepalive ping/pong is handled at the edge without waking the hibernated DO
-    this.ctx.setWebSocketAutoResponse(
-      new WebSocketRequestResponsePair("ping", "pong")
-    );
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const playerId = url.searchParams.get("playerId") ?? "";
-    if (!VALID_ID_RE.test(playerId)) {
-      return new Response("Invalid playerId", { status: 400 });
-    }
-
-    // Close any stale socket for the same playerId (mark replaced so close won't broadcast leave)
-    for (const stale of this.ctx.getWebSockets(playerId)) {
-      const staleAtt = stale.deserializeAttachment() as PlayerAttachment | null;
-      if (staleAtt) {
-        try {
-          stale.serializeAttachment({ ...staleAtt, replaced: true });
-        } catch {
-          // Ignore already-closed sockets
-        }
-      }
-      try {
-        stale.close(1000, "Replaced by newer connection");
-      } catch {
-        // Ignore already-closed sockets
-      }
-    }
-
-    const pair = new WebSocketPair();
-    const [client, server] = Object.values(pair);
-
-    this.ctx.acceptWebSocket(server, [playerId]);
-
-    const initial: PlayerAttachment = {
-      playerId,
-      x: 0,
-      y: 0,
-      vx: 0,
-      vy: 0,
-      facing: "UP",
-      floor: -1,
-      seq: 0,
-      updatedAt: 0,
-    };
-    server.serializeAttachment(initial);
-
-    // Send current room snapshot to the newly connected player
-    const players: Array<{
-      p: string;
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      f: Facing;
-      fl: number;
-      s: number;
-    }> = [];
-
-    for (const sock of this.ctx.getWebSockets()) {
-      if (sock === server) continue;
-      const att = sock.deserializeAttachment() as PlayerAttachment | null;
-      if (!att || att.replaced || att.playerId === playerId || att.updatedAt <= 0) continue;
-      players.push({
-        p: att.playerId,
-        x: att.x,
-        y: att.y,
-        vx: att.vx,
-        vy: att.vy,
-        f: att.facing,
-        fl: att.floor,
-        s: att.seq,
-      });
-    }
-
+    const seat = url.searchParams.get("seat") ?? "";
+    let place: Place | null;
     try {
-      server.send(JSON.stringify({ t: "snap", players }));
+      place = await askServer(this.env, seat);
     } catch {
-      // Ignore send failure on immediate disconnect
+      return new Response("The game server does not answer", { status: 503 });
+    }
+    if (!place || place.pitId !== url.pathname.split("/")[2]) return new Response("Not your pit", { status: 403 });
+
+    for (const stale of this.ctx.getWebSockets(seat)) {
+      const att = this.read(stale);
+      if (att) stale.serializeAttachment({ ...att, replaced: true });
+      this.close(stale, REPLACED, "Replaced by a newer connection");
     }
 
-    return new Response(null, {
-      status: 101,
-      webSocket: client,
-    });
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server, [seat]);
+    this.write(server, { seat, place, askedAt: Date.now(), pose: null, movedAt: 0 });
+    this.sendSnapshot(server, place);
+    return new Response(null, { status: 101, webSocket: client });
   }
 
-  async webSocketMessage(
-    ws: WebSocket,
-    message: string | ArrayBuffer
-  ): Promise<void> {
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== "string" || message.length > 512) return;
-
-    const prev = ws.deserializeAttachment() as PlayerAttachment | null;
-    if (!prev || prev.replaced || !VALID_ID_RE.test(prev.playerId)) return;
-
+    const att = this.read(ws);
+    if (!att || att.replaced) return;
     let msg: Record<string, unknown>;
     try {
       msg = JSON.parse(message) as Record<string, unknown>;
     } catch {
       return;
     }
+    // "I have moved to another level": only the server can say where to
+    if (msg.t === "c") return this.recheck(ws, true);
+    if (msg.t === "m") this.step(ws, att, msg);
+  }
 
-    if (msg.t !== "m") return;
-    if (
-      !isFiniteNumber(msg.x) ||
-      !isFiniteNumber(msg.y) ||
-      !isFiniteNumber(msg.vx) ||
-      !isFiniteNumber(msg.vy) ||
-      !isFiniteNumber(msg.fl) ||
-      !isFiniteNumber(msg.s) ||
-      typeof msg.f !== "string" ||
-      !VALID_FACINGS.has(msg.f as Facing)
-    ) {
-      return;
-    }
-
-    const seq = Math.floor(msg.s);
-    if (seq < 0 || (seq < prev.seq && seq !== 1)) return;
-
-    const x = Math.round(clamp(msg.x, -288, 288) * 10) / 10;
-    const y = Math.round(clamp(msg.y, -195, 212) * 10) / 10;
-    const vx = Math.round(clamp(msg.vx, -220, 220));
-    const vy = Math.round(clamp(msg.vy, -220, 220));
-    const facing = msg.f as Facing;
-    const floor = Math.round(clamp(msg.fl, 0, 20));
+  private step(ws: WebSocket, att: Attachment, msg: Record<string, unknown>): void {
+    const { place } = att;
+    if (!place.alive || msg.fl !== place.floor) return;
+    if (![msg.x, msg.y, msg.vx, msg.vy, msg.s].every(finite) || !VALID_FACINGS.has(msg.f)) return;
+    const seq = Math.floor(msg.s as number);
+    if (seq < 0 || (att.pose && seq < att.pose.seq && seq !== 1)) return;
     const now = Date.now();
-
-    // Drop rapid burst packets while moving, but always pass stop packets immediately
-    const isStop = vx === 0 && vy === 0;
-    if (!isStop && now - prev.updatedAt < 25) return;
-
-    const next: PlayerAttachment = {
-      playerId: prev.playerId,
-      x,
-      y,
-      vx,
-      vy,
-      facing,
-      floor,
+    const pose: Pose = {
+      x: Math.round(clamp(msg.x as number, -288, 288) * 10) / 10,
+      y: Math.round(clamp(msg.y as number, -195, 212) * 10) / 10,
+      vx: Math.round(clamp(msg.vx as number, -220, 220)),
+      vy: Math.round(clamp(msg.vy as number, -220, 220)),
+      facing: msg.f as Facing,
       seq,
-      updatedAt: now,
     };
-    ws.serializeAttachment(next);
+    // Drop rapid burst packets while moving, but always pass stop packets immediately
+    if ((pose.vx !== 0 || pose.vy !== 0) && now - att.movedAt < 25) return;
+    this.write(ws, { ...att, pose, movedAt: now });
 
-    const payload = JSON.stringify({
-      t: "m",
-      p: prev.playerId,
-      x,
-      y,
-      vx,
-      vy,
-      f: facing,
-      fl: floor,
-      s: seq,
-    });
-
+    const payload = JSON.stringify({ t: "m", ...this.wire(place, pose) });
     for (const sock of this.ctx.getWebSockets()) {
       if (sock === ws) continue;
-      try {
-        sock.send(payload);
-      } catch {
-        // Runtime cleans up dead sockets automatically
-      }
+      const other = this.read(sock);
+      if (!other || other.replaced || !this.hears(other.place, place)) continue;
+      this.send(sock, payload);
+      const onLevel = place.floor > 0 && place.floor < LIFT_FLOOR;
+      if (onLevel && other.place.alive && now - other.askedAt > RECHECK_MS) this.ctx.waitUntil(this.recheck(sock, false));
     }
   }
 
-  async webSocketClose(
-    ws: WebSocket,
-    code: number,
-    reason: string
-  ): Promise<void> {
-    this.broadcastLeave(ws);
+  /** The dead hear the whole pit; the living hear their own cell, and the one they are allowed to look into. */
+  private hears(who: Place, from: Place): boolean {
+    if (who.day !== from.day) return false;
+    return !who.alive || who.floor === from.floor || who.spy === from.floor;
+  }
+
+  /** Asks the server again where this player is. `asked`: by the browser, which waits for an answer. */
+  private async recheck(ws: WebSocket, asked: boolean): Promise<void> {
+    const before = this.read(ws);
+    if (!before || before.replaced) return;
+    const soon = before.askedAt + ASK_GAP_MS - Date.now();
+    if (asked && soon > 0) {
+      if (before.waiting) return;
+      this.write(ws, { ...before, waiting: true });
+      await new Promise((ok) => setTimeout(ok, soon));
+    }
+    const att = this.read(ws);
+    if (!att || att.replaced) return;
+    const askedAt = Math.max(Date.now(), att.askedAt + 1);
+    this.write(ws, { ...att, askedAt, waiting: false });
+    let place: Place | null = null;
+    try {
+      place = await askServer(this.env, att.seat);
+    } catch {
+      // Without the server's word nobody hears anything; the browser comes back later
+    }
+    const cur = this.read(ws);
+    // A newer question is on its way: this answer may already be old
+    if (!cur || cur.replaced || cur.askedAt !== askedAt) return;
+    if (!place) {
+      this.tellGone(ws, cur);
+      this.write(ws, { ...cur, replaced: true });
+      return this.close(ws, NO_WORD, "No word from the game server");
+    }
+    const moved = (["day", "floor", "alive"] as const).some((k) => cur.place[k] !== place[k]);
+    if (!asked && !moved && cur.place.spy === place.spy) return;
+    if (moved) this.tellGone(ws, cur);
+    this.write(ws, { ...cur, place, pose: moved ? null : cur.pose });
+    this.sendSnapshot(ws, place);
+  }
+
+  /** Everybody they can hear right now. Replaces whatever the browser knew. */
+  private sendSnapshot(ws: WebSocket, place: Place): void {
+    const players = this.ctx.getWebSockets().flatMap((sock) => {
+      const att = sock === ws ? null : this.read(sock);
+      return att?.pose && !att.replaced && att.place.id !== place.id && this.hears(place, att.place)
+        ? [this.wire(att.place, att.pose)]
+        : [];
+    });
+    this.send(ws, JSON.stringify({ t: "snap", fl: place.floor, players }));
+  }
+
+  private wire(place: Place, p: Pose) {
+    return { p: place.id, x: p.x, y: p.y, vx: p.vx, vy: p.vy, f: p.facing, fl: place.floor, s: p.seq };
+  }
+
+  webSocketClose(ws: WebSocket, code: number): void {
+    const att = this.read(ws);
+    if (att && !att.replaced) this.tellGone(ws, att);
+    this.close(ws, code === 1005 || code === 1006 ? 1000 : code, "");
+  }
+
+  webSocketError(ws: WebSocket): void {
+    const att = this.read(ws);
+    if (att && !att.replaced) this.tellGone(ws, att);
+    this.close(ws, 1011, "Internal relay error");
+  }
+
+  private tellGone(ws: WebSocket, att: Attachment): void {
+    if (!att.pose) return;
+    const payload = JSON.stringify({ t: "l", p: att.place.id });
+    for (const sock of this.ctx.getWebSockets()) {
+      const other = sock === ws ? null : this.read(sock);
+      if (other && !other.replaced && this.hears(other.place, att.place)) this.send(sock, payload);
+    }
+  }
+
+  private read(ws: WebSocket): Attachment | null {
+    return ws.deserializeAttachment() as Attachment | null;
+  }
+
+  private write(ws: WebSocket, att: Attachment): void {
+    ws.serializeAttachment(att);
+  }
+
+  private send(ws: WebSocket, payload: string): void {
+    try {
+      ws.send(payload);
+    } catch {
+      // Runtime cleans up dead sockets automatically
+    }
+  }
+
+  private close(ws: WebSocket, code: number, reason: string): void {
     try {
       ws.close(code, reason);
     } catch {
-      // Ignore already-closed sockets
-    }
-  }
-
-  async webSocketError(ws: WebSocket): Promise<void> {
-    this.broadcastLeave(ws);
-    try {
-      ws.close(1011, "Internal relay error");
-    } catch {
-      // Ignore already-closed sockets
-    }
-  }
-
-  private broadcastLeave(ws: WebSocket): void {
-    const att = ws.deserializeAttachment() as PlayerAttachment | null;
-    if (!att?.playerId || att.replaced) return;
-    const hasReplacement = this.ctx
-      .getWebSockets(att.playerId)
-      .some((sock) => {
-        if (sock === ws) return false;
-        const other = sock.deserializeAttachment() as PlayerAttachment | null;
-        return Boolean(other && !other.replaced);
-      });
-    if (hasReplacement) return;
-    const payload = JSON.stringify({ t: "l", p: att.playerId });
-    for (const sock of this.ctx.getWebSockets()) {
-      if (sock === ws) continue;
-      try {
-        sock.send(payload);
-      } catch {
-        // Ignore dead peer
-      }
+      // Already closed
     }
   }
 }
