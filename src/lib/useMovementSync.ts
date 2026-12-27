@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  RELAY_HEARTBEAT_MS,
+  applyRelayPosition,
+  dropRelayPositions,
+} from "@/lib/livePositions";
 import type { LiveRemotePosition, PlayerFacing } from "@/types/game";
 
 const RAW_WS_URL = process.env.NEXT_PUBLIC_MOVEMENT_WS_URL?.trim() || "";
@@ -32,7 +37,15 @@ export interface UseMovementSyncParams {
     facing: PlayerFacing,
     vx: number,
     vy: number
-  ) => void;
+  ) => Promise<void>;
+}
+
+interface Pose {
+  x: number;
+  y: number;
+  facing: PlayerFacing;
+  vx: number;
+  vy: number;
 }
 
 export function useMovementSync({
@@ -47,6 +60,11 @@ export function useMovementSync({
 
   const wsRef = useRef<WebSocket | null>(null);
   const seqRef = useRef<number>(0);
+  const poseRef = useRef<Pose | null>(null);
+  const convexQueueRef = useRef<{ busy: boolean; next: Pose | null }>({
+    busy: false,
+    next: null,
+  });
   const floorRef = useRef<number>(floor);
   floorRef.current = floor;
 
@@ -77,9 +95,56 @@ export function useMovementSync({
   // Clear cached positions whenever switching rooms
   useEffect(() => {
     livePositionsRef.current.clear();
-    seqRef.current = 0;
+    // Time-based so a page reload continues above the numbers peers already saw
+    seqRef.current = Date.now();
+    poseRef.current = null;
+    convexQueueRef.current.next = null;
     lastSentRef.current.floor = -1;
   }, [roomId]);
+
+  // One write in flight, newest pose wins: a slow link must not build a backlog of old positions
+  const sendConvex = useCallback((pose: Pose) => {
+    const queue = convexQueueRef.current;
+    queue.next = pose;
+    if (queue.busy) return;
+    queue.busy = true;
+    void (async () => {
+      while (queue.next) {
+        const p = queue.next;
+        queue.next = null;
+        try {
+          await fallbackRef.current(p.x, p.y, p.facing, p.vx, p.vy);
+        } catch {
+          // The next pose supersedes this one
+        }
+      }
+      queue.busy = false;
+    })();
+  }, []);
+
+  const sendRelay = useCallback((pose: Pose): boolean => {
+    const socket = wsRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    seqRef.current += 1;
+    try {
+      socket.send(
+        JSON.stringify({
+          t: "m",
+          x: Math.round(pose.x * 10) / 10,
+          y: Math.round(pose.y * 10) / 10,
+          vx: Math.round(pose.vx),
+          vy: Math.round(pose.vy),
+          f: pose.facing,
+          fl: floorRef.current,
+          s: seqRef.current,
+        })
+      );
+      lastSentRef.current.wsAt = performance.now();
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
 
   useEffect(() => {
     if (!enabled || !MOVEMENT_WS_BASE || !roomId || !playerId) {
@@ -90,6 +155,7 @@ export function useMovementSync({
     let cancelled = false;
     let reconnectTimer: number | null = null;
     let pingTimer: number | null = null;
+    let heartbeatTimer: number | null = null;
     let attempt = 0;
 
     const applyIncoming = (entry: Record<string, unknown>) => {
@@ -107,9 +173,7 @@ export function useMovementSync({
       ) {
         return;
       }
-      const prev = livePositionsRef.current.get(p);
-      if (prev && entry.s < prev.seq && entry.s !== 1) return;
-      livePositionsRef.current.set(p, {
+      applyRelayPosition(livePositionsRef.current, p, {
         x: entry.x,
         y: entry.y,
         vx: entry.vx,
@@ -144,6 +208,16 @@ export function useMovementSync({
         }
         attempt = 0;
         setRelayConnected(true);
+        if (poseRef.current) sendRelay(poseRef.current);
+        // Keeps idle players visible to late joiners and after a peer's reconnect
+        heartbeatTimer = window.setInterval(() => {
+          if (
+            poseRef.current &&
+            performance.now() - lastSentRef.current.wsAt >= RELAY_HEARTBEAT_MS - 500
+          ) {
+            sendRelay(poseRef.current);
+          }
+        }, RELAY_HEARTBEAT_MS);
         // Send raw "ping" every 25s — answered by Cloudflare edge auto-response without waking DO
         pingTimer = window.setInterval(() => {
           if (socket.readyState === WebSocket.OPEN) {
@@ -183,7 +257,15 @@ export function useMovementSync({
           window.clearInterval(pingTimer);
           pingTimer = null;
         }
+        if (heartbeatTimer !== null) {
+          window.clearInterval(heartbeatTimer);
+          heartbeatTimer = null;
+        }
         setRelayConnected(false);
+        if (!cancelled) {
+          dropRelayPositions(livePositionsRef.current);
+          if (poseRef.current) sendConvex(poseRef.current);
+        }
         if (!cancelled) scheduleReconnect();
       };
 
@@ -206,6 +288,7 @@ export function useMovementSync({
       setRelayConnected(false);
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       if (pingTimer !== null) window.clearInterval(pingTimer);
+      if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
       if (wsRef.current) {
         try {
           wsRef.current.close(1000, "Leaving room");
@@ -215,13 +298,15 @@ export function useMovementSync({
         wsRef.current = null;
       }
     };
-  }, [enabled, roomId, playerId]);
+  }, [enabled, roomId, playerId, sendConvex, sendRelay]);
 
   const sendMove = useCallback(
-    (x: number, y: number, facing: PlayerFacing, vx = 0, vy = 0) => {
+    (x: number, y: number, facing: PlayerFacing, vx = 0, vy = 0, force = false) => {
       const now = performance.now();
       const curFloor = floorRef.current;
       const last = lastSentRef.current;
+      const pose: Pose = { x, y, facing, vx, vy };
+      poseRef.current = pose;
 
       const isStop = Math.hypot(vx, vy) < 1;
       const isStart = last.stopped && !isStop;
@@ -236,61 +321,45 @@ export function useMovementSync({
           if (dot < 0.9) directionChanged = true;
         }
       }
+      const urgent =
+        force ||
+        floorChanged ||
+        (isStop && (!last.stopped || directionChanged));
 
-      const socket = wsRef.current;
-      if (socket && socket.readyState === WebSocket.OPEN) {
+      const relayOpen = wsRef.current?.readyState === WebSocket.OPEN;
+      let sent = false;
+      if (relayOpen) {
         const elapsed = now - last.wsAt;
-        const shouldSend =
-          isStop ||
-          floorChanged ||
+        if (
+          urgent ||
           ((isStart || directionChanged) && elapsed >= 35) ||
-          elapsed >= 100;
-        if (!shouldSend) return;
-
-        seqRef.current += 1;
-        const payload = JSON.stringify({
-          t: "m",
-          x: Math.round(x * 10) / 10,
-          y: Math.round(y * 10) / 10,
-          vx: Math.round(vx),
-          vy: Math.round(vy),
-          f: facing,
-          fl: curFloor,
-          s: seqRef.current,
-        });
-        try {
-          socket.send(payload);
-          last.wsAt = now;
-          last.vx = vx;
-          last.vy = vy;
-          last.facing = facing;
-          last.floor = curFloor;
-          last.stopped = isStop;
-        } catch {
-          // Fall through cleanly on next frame once socket closes
+          elapsed >= 100
+        ) {
+          sent = sendRelay(pose);
         }
-        return;
       }
 
-      // Fallback to split Convex `playerPositions` table (never hits `getRoomState`)
-      const elapsed = now - last.convexAt;
-      const shouldFallbackSend =
-        (isStop && (!last.stopped || directionChanged || floorChanged)) ||
-        floorChanged ||
-        ((isStart || directionChanged) && elapsed >= 120) ||
-        elapsed >= 350;
+      // Convex `playerPositions` (never hits `getRoomState`): the main transport without
+      // a relay. With one, a slow copy for peers off the relay and for server-side melee.
+      const convexElapsed = now - last.convexAt;
+      if (
+        urgent ||
+        (!relayOpen && (isStart || directionChanged) && convexElapsed >= 120) ||
+        convexElapsed >= (relayOpen ? 1500 : 350)
+      ) {
+        last.convexAt = now;
+        sendConvex(pose);
+        sent = true;
+      }
 
-      if (!shouldFallbackSend) return;
-
-      last.convexAt = now;
+      if (!sent) return;
       last.vx = vx;
       last.vy = vy;
       last.facing = facing;
       last.floor = curFloor;
       last.stopped = isStop;
-      fallbackRef.current(x, y, facing, vx, vy);
     },
-    []
+    [sendConvex, sendRelay]
   );
 
   return {

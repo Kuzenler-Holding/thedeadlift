@@ -27,6 +27,7 @@ import type {
   ThermalChoice,
   PlayerFacing,
 } from "@/types/game";
+import { observeServerNow } from "@/lib/serverClock";
 import { useMovementSync } from "@/lib/useMovementSync";
 
 export type { UseGameSessionResult };
@@ -112,7 +113,7 @@ const updatePlayerPositionRef = makeFunctionReference<
     vy?: number;
     floor?: number;
   },
-  null
+  { serverNow: number } | null
 >("game:updatePlayerPosition");
 
 const startMatchRef = makeFunctionReference<
@@ -381,9 +382,9 @@ function useConvexGameSession(): UseGameSessionResult {
     roomState?.phase === "LOBBY" ? 0 : (roomState?.self.floor ?? 0);
 
   const handleConvexFallbackMove = useCallback(
-    (x: number, y: number, facing: PlayerFacing, vx: number, vy: number) => {
+    async (x: number, y: number, facing: PlayerFacing, vx: number, vy: number) => {
       if (!roomId || !sessionId) return;
-      void updatePlayerPositionMut({
+      const res = await updatePlayerPositionMut({
         roomId,
         sessionId,
         x,
@@ -392,7 +393,8 @@ function useConvexGameSession(): UseGameSessionResult {
         vx,
         vy,
         floor: activeFloor,
-      }).catch(() => {});
+      });
+      if (res) observeServerNow(res.serverNow);
     },
     [roomId, sessionId, activeFloor, updatePlayerPositionMut]
   );
@@ -527,10 +529,11 @@ function useConvexGameSession(): UseGameSessionResult {
         y: number,
         facing: PlayerFacing,
         vx = 0,
-        vy = 0
+        vy = 0,
+        force = false
       ) => {
         if (!roomId || !sessionId) return;
-        sendMove(x, y, facing, vx, vy);
+        sendMove(x, y, facing, vx, vy, force);
       },
       takeRation: async (dishId?: string) => {
         if (!roomId || !sessionId) return;

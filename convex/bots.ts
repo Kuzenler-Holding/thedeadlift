@@ -49,6 +49,8 @@ import {
   type PlayerId,
   type RoomDoc,
   type TableDishDoc,
+  getLivePosition,
+  setLivePosition,
 } from "./game";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
@@ -659,7 +661,7 @@ export const runBotTick = internalMutation({
             );
             const attkHp = clamp(bot.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
             const st = getStats(bot);
-            const melee = computeMeleeSpot(cellmate);
+            const melee = computeMeleeSpot(await getLivePosition(ctx, cellmate));
 
             bot.shoveUsedThisDrop = true;
             bot.hp = attkHp;
@@ -762,7 +764,8 @@ export const runBotTick = internalMutation({
               bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
               room.bloodyFloors = bloodyFloors;
             } else {
-              const kb = computeShoveKnockback(cellmate);
+              const kb = computeShoveKnockback(await getLivePosition(ctx, cellmate));
+              await setLivePosition(ctx, cellmate, kb, now);
               const shovedUntil = now + GAME_CONFIG.SHOVE_KNOCKBACK_MS;
               cellmate.hp = vicHp;
               cellmate.panic = clamp(
@@ -1573,7 +1576,7 @@ export const runBotTick = internalMutation({
               bloodyFloors,
               totalHostileActs: room.totalHostileActs ?? 0,
             });
-            const melee = computeMeleeSpot(cellmate);
+            const melee = computeMeleeSpot(await getLivePosition(ctx, cellmate));
             bot.posX = melee.x;
             bot.posY = melee.y;
             bot.facing = melee.facing;
@@ -1677,7 +1680,7 @@ export const runBotTick = internalMutation({
             const attkHp = clamp(bot.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
             const markBlood = brawlGate.isAmbush || brawlGate.isUnprovoked;
             const st = getStats(bot);
-            const melee = computeMeleeSpot(cellmate);
+            const melee = computeMeleeSpot(await getLivePosition(ctx, cellmate));
 
             bot.brawlUsedThisLockdown = true;
             bot.hp = attkHp;

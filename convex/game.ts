@@ -590,6 +590,53 @@ function sanitizeNickname(raw: string): string {
   return cleaned;
 }
 
+/** Walking only writes `playerPositions`; `players.posX/posY` stay at the last server-set spot. */
+export async function getLivePosition(
+  ctx: MutationCtx,
+  player: PlayerDoc
+): Promise<{ posX?: number; posY?: number }> {
+  const row = await ctx.db
+    .query("playerPositions")
+    .withIndex("by_player", (q) => q.eq("playerId", player._id))
+    .first();
+  return row && row.floor === player.floor
+    ? { posX: row.x, posY: row.y }
+    : { posX: player.posX, posY: player.posY };
+}
+
+/** Moves a walking player's row so peers see a server-side push at once. */
+export async function setLivePosition(
+  ctx: MutationCtx,
+  player: PlayerDoc,
+  spot: { x: number; y: number; facing: string },
+  now: number
+): Promise<void> {
+  const row = await ctx.db
+    .query("playerPositions")
+    .withIndex("by_player", (q) => q.eq("playerId", player._id))
+    .first();
+  if (!row) return;
+  await ctx.db.patch(row._id, {
+    x: spot.x,
+    y: spot.y,
+    vx: 0,
+    vy: 0,
+    facing: spot.facing,
+    updatedAt: Math.max(now, row.updatedAt + 1),
+  });
+}
+
+async function clearPlayerPosition(
+  ctx: MutationCtx,
+  playerId: PlayerDoc["_id"]
+): Promise<void> {
+  const row = await ctx.db
+    .query("playerPositions")
+    .withIndex("by_player", (q) => q.eq("playerId", playerId))
+    .first();
+  if (row) await ctx.db.delete(row._id);
+}
+
 async function clearRoomPositions(
   ctx: MutationCtx,
   roomId: RoomId
@@ -2111,7 +2158,7 @@ export async function executeIssueWarrantCore(
     GAME_CONFIG.MAX_TEMP_HP
   );
   const st = getStats(player);
-  const melee = computeMeleeSpot(cellmate);
+  const melee = computeMeleeSpot(await getLivePosition(ctx, cellmate));
   const bloodyFloors = addBloodyFloor(room.bloodyFloors, player.floor);
 
   player.warrantUsedToday = true;
@@ -4439,7 +4486,7 @@ export const shoveCellmate = mutation({
       (room.totalHostileActs ?? 0) +
       (gate.isAmbush ? teamHostileGain(player.alignment) : 0);
     const st = getStats(player);
-    const melee = computeMeleeSpot(cellmate);
+    const melee = computeMeleeSpot(await getLivePosition(ctx, cellmate));
 
     if (gate.isAmbush) {
       await ctx.db.patch(room._id, {
@@ -4505,7 +4552,8 @@ export const shoveCellmate = mutation({
         now + 1
       );
     } else {
-      const kb = computeShoveKnockback(cellmate);
+      const kb = computeShoveKnockback(await getLivePosition(ctx, cellmate));
+      await setLivePosition(ctx, cellmate, kb, now);
       const shovedUntil = now + GAME_CONFIG.SHOVE_KNOCKBACK_MS;
       await ctx.db.patch(cellmate._id, {
         hp: vicNewHp,
@@ -4653,7 +4701,7 @@ export const brawlCellmate = mutation({
       (gate.isAmbush ? teamHostileGain(player.alignment) : 0);
     const markBlood = gate.isAmbush || gate.isUnprovoked;
     const st = getStats(player);
-    const melee = computeMeleeSpot(cellmate);
+    const melee = computeMeleeSpot(await getLivePosition(ctx, cellmate));
 
     await ctx.db.patch(room._id, {
       bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
@@ -5228,7 +5276,7 @@ export const useItem = mutation({
       const markBlood = gate.isAmbush || gate.isUnprovoked;
       const usedWarrant = gate.reason === "JUSTICE WARRANT";
       const st = getStats(player);
-      const melee = computeMeleeSpot(cellmate);
+      const melee = computeMeleeSpot(await getLivePosition(ctx, cellmate));
 
       await ctx.db.patch(room._id, {
         bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
@@ -5461,7 +5509,9 @@ export const useItem = mutation({
         grudgeTargetIds: appendUniqueId(target.grudgeTargetIds, player._id),
         lastAction: `DRAGGED TO ${formatFloorCode(actorFloor)}`,
       });
-      await clearRoomPositions(ctx, room._id);
+      // Only the swapped pair moved; everyone else keeps their spot
+      await clearPlayerPosition(ctx, player._id);
+      await clearPlayerPosition(ctx, target._id);
       await logEvent(ctx, {
         roomId: room._id,
         day: room.day,
@@ -6340,12 +6390,16 @@ export const updatePlayerPosition = mutation({
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase === "ENDED") return null;
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player || !player.alive || Date.now() < player.restrainedUntil) return null;
-    const c = clampToCellWalkable(args.x, args.y);
-    const vx = clamp(args.vx ?? 0, -220, 220);
-    const vy = clamp(args.vy ?? 0, -220, 220);
-    const floor = room.phase === "LOBBY" ? 0 : player.floor;
+    if (!player || !player.alive) return null;
     const now = Date.now();
+    const floor = room.phase === "LOBBY" ? 0 : player.floor;
+    // Sent before the client learned about a floor change: the spot belongs to the old cell
+    if (args.floor !== undefined && args.floor !== floor) return { serverNow: now };
+    const c = clampToCellWalkable(args.x, args.y);
+    // The stop packet of a player who was just restrained must land, or peers see them walk on
+    const restrained = now < player.restrainedUntil;
+    const vx = restrained ? 0 : clamp(args.vx ?? 0, -220, 220);
+    const vy = restrained ? 0 : clamp(args.vy ?? 0, -220, 220);
     // Write strictly to split `playerPositions` table so walking NEVER invalidates `getRoomState`
     const existing = await ctx.db
       .query("playerPositions")
@@ -6359,7 +6413,7 @@ export const updatePlayerPosition = mutation({
         vx,
         vy,
         facing: args.facing,
-        updatedAt: now,
+        updatedAt: Math.max(now, existing.updatedAt + 1),
       });
     } else {
       await ctx.db.insert("playerPositions", {
@@ -6374,6 +6428,6 @@ export const updatePlayerPosition = mutation({
         updatedAt: now,
       });
     }
-    return null;
+    return { serverNow: now };
   },
 });

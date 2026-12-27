@@ -16,7 +16,6 @@ export default function HomePage() {
     joinRoom,
     actions,
     livePositionsRef,
-    relayConnected,
   } = useGameSession();
 
   const floorToWatch = !room
@@ -33,7 +32,7 @@ export default function HomePage() {
       roomId={room.roomId}
       floor={floorToWatch}
       selfId={room.self.id}
-      enabled={mode === "CONVEX" && !relayConnected}
+      enabled={mode === "CONVEX"}
       livePositionsRef={livePositionsRef}
     />
   ) : null;

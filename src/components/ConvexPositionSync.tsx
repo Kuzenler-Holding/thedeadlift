@@ -3,18 +3,8 @@
 import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { Component, useEffect, type ReactNode, type RefObject } from "react";
-import type { LiveRemotePosition, PlayerFacing } from "@/types/game";
-
-interface FloorPositionRow {
-  playerId: string;
-  floor: number;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  facing: PlayerFacing;
-  updatedAt: number;
-}
+import { applyConvexPositions, type FloorPositionRow } from "@/lib/livePositions";
+import type { LiveRemotePosition } from "@/types/game";
 
 const getFloorPositionsRef = makeFunctionReference<
   "query",
@@ -83,26 +73,18 @@ function ConvexPositionSyncInner({
 
   useEffect(() => {
     if (!enabled || !rows) return;
-    const map = livePositionsRef.current;
-    if (!map) return;
-    const nowPerf = performance.now();
-    for (const row of rows) {
-      if (row.playerId === selfId) continue;
-      const prev = map.get(row.playerId);
-      const nextSeq = row.updatedAt;
-      if (prev && nextSeq < prev.seq) continue;
-      map.set(row.playerId, {
-        x: row.x,
-        y: row.y,
-        vx: row.vx,
-        vy: row.vy,
-        facing: row.facing,
-        floor: row.floor,
-        seq: nextSeq,
-        receivedAt: nowPerf,
-      });
-    }
-  }, [enabled, rows, selfId, livePositionsRef]);
+    const receivedAt = performance.now();
+    const apply = () => {
+      const map = livePositionsRef.current;
+      if (map) {
+        applyConvexPositions(map, rows, selfId, floor, receivedAt, performance.now());
+      }
+    };
+    apply();
+    // A row skipped in favour of a fresh relay entry is picked up once that entry expires
+    const id = window.setInterval(apply, 1000);
+    return () => window.clearInterval(id);
+  }, [enabled, rows, selfId, floor, livePositionsRef]);
 
   return null;
 }
@@ -110,7 +92,7 @@ function ConvexPositionSyncInner({
 export function ConvexPositionSync(props: ConvexPositionSyncProps) {
   if (!props.enabled) return null;
   return (
-    <PositionSyncErrorBoundary resetKey={props.roomId}>
+    <PositionSyncErrorBoundary resetKey={`${props.roomId}:${props.floor}`}>
       <ConvexPositionSyncInner {...props} />
     </PositionSyncErrorBoundary>
   );

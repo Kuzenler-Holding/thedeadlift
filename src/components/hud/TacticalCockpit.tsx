@@ -11,6 +11,7 @@ import {
   type RepTier,
   getHostileTargets,
 } from "@/config/game";
+import { getServerNow, observeServerNow } from "@/lib/serverClock";
 import type {
   ClientPactView,
   ClientRoomState,
@@ -101,17 +102,16 @@ export function TacticalCockpit({
   const shoutToggleRef = useRef<HTMLButtonElement | null>(null);
 
   // Server-anchored smooth countdown clock
-  const clockOffsetRef = useRef<number>(room.serverNow - Date.now());
   const [now, setNow] = useState<number>(room.serverNow);
 
   useEffect(() => {
-    clockOffsetRef.current = room.serverNow - Date.now();
-    setNow(room.serverNow);
+    observeServerNow(room.serverNow);
+    setNow(getServerNow());
   }, [room.serverNow]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setNow(Date.now() + clockOffsetRef.current);
+      setNow(getServerNow());
     }, 100);
     return () => window.clearInterval(id);
   }, []);
