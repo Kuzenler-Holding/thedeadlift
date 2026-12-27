@@ -138,7 +138,7 @@ const TITLE_SHOWCASE_DISHES: ClientSlabDishView[] = generateCircularBanquet(
   trustDelta: d.trustDelta,
 }));
 
-const CIRCLE_SEGMENTS = 36;
+const CIRCLE_SEGMENTS = 8; // octagonal shaft + slab
 
 function buildCircleRingPoints(
   radius: number,
@@ -148,7 +148,7 @@ function buildCircleRingPoints(
 ): { x: number; y: number; wx: number; wy: number; angle: number }[] {
   const pts: { x: number; y: number; wx: number; wy: number; angle: number }[] = [];
   for (let i = 0; i < segments; i++) {
-    const angle = (i / segments) * Math.PI * 2;
+    const angle = (i / segments) * Math.PI * 2 + Math.PI / segments;
     const wx = Math.cos(angle) * radius;
     const wy = Math.sin(angle) * radius;
     const p = worldToScreen(wx, wy, proj, z);
