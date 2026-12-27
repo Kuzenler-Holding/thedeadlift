@@ -17,7 +17,7 @@ export interface TurnEnv {
 export const TURN_TTL_S = 60 * 60;
 /** A connection made in the last minute outlives its credentials by up to one TURN lifetime. */
 const TAIL_S = 10 * 60;
-/** What one voice costs at the very most, headers and all. Real speech is far below (see README). */
+/** What one voice to one listener costs at the very most, headers and all. Measured: 29 kbps without a pause, 3 when silent. */
 const VOICE_BPS = 50_000;
 export const SEAT_PER_HOUR = 10;
 
@@ -26,7 +26,7 @@ export const hasTurn = (env: TurnEnv): boolean => Boolean(env.TURN_KEY_ID && env
 /**
  * Bytes to set aside when somebody joins `others` people: all of them talk to the newcomer without
  * a pause for as long as the credentials last, and the newcomer to them. Cloudflare counts what it
- * sends out, so every voice counts once per listener. Too high on purpose, by a factor of ten or so.
+ * sends out, so every voice counts once per listener. Far too high on purpose: real use is nearer a twentieth.
  */
 export function setAside(others: number): number {
   return Math.ceil((2 * others * VOICE_BPS * (TURN_TTL_S + TAIL_S)) / 8);
