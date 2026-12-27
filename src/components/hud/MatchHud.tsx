@@ -29,10 +29,11 @@ export interface MatchHudProps {
   onSelect: (id: string | null) => void;
   onTyping: (typing: boolean) => void;
   onInsets: (insets: Insets) => void;
+  onHelp: () => void;
 }
 
 export function MatchHud(props: MatchHudProps) {
-  const { view, act, leave, voice, error, ctx, controls, selectedId, onSelect, onTyping, onInsets } = props;
+  const { view, act, leave, voice, error, ctx, controls, selectedId, onSelect, onTyping, onInsets, onHelp } = props;
   usePitAudio(view);
   const layout = useLayout();
   const [page, setPage] = useState<"NONE" | "MENU" | "NOTES">("NONE");
@@ -107,7 +108,7 @@ export function MatchHud(props: MatchHudProps) {
         )}
       </div>
       {page === "NOTES" && <Notebook view={view} onClose={() => setPage("NONE")} />}
-      {page === "MENU" && <Menu onClose={() => setPage("NONE")} leave={leave} />}
+      {page === "MENU" && <Menu onClose={() => setPage("NONE")} onHelp={onHelp} leave={leave} />}
     </main>
     </VoiceProvider>
   );

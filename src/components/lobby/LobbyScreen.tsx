@@ -25,6 +25,7 @@ export function LobbyScreen({
   controls,
   onTyping,
   onInsets,
+  onHelp,
 }: {
   view: PitView;
   act: PitSession["act"];
@@ -35,6 +36,7 @@ export function LobbyScreen({
   controls: React.RefObject<PitCanvasHandle | null>;
   onTyping: (typing: boolean) => void;
   onInsets: (insets: Insets) => void;
+  onHelp: () => void;
 }) {
   const layout = useLayout();
   const cover = useCover(onInsets);
@@ -167,7 +169,7 @@ export function LobbyScreen({
           </div>
         </>
       )}
-      {menu && <Menu onClose={() => setMenu(false)} leave={leave} />}
+      {menu && <Menu onClose={() => setMenu(false)} onHelp={onHelp} leave={leave} />}
     </main>
     </VoiceProvider>
   );

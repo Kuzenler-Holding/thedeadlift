@@ -6,7 +6,6 @@ import { useMuted } from "@/components/hud/Menu";
 import { GAME_TITLE, ROOM_CODE_LENGTH } from "@/config/game";
 import type { PitSession } from "@/game/types";
 import { pitAudio } from "@/lib/audio";
-import { HowToPlay } from "./HowToPlay";
 import { savedLook, savedName } from "./you";
 
 const cleanCode = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, ROOM_CODE_LENGTH);
@@ -14,12 +13,11 @@ const cleanCode = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "").s
 type Door = "REJOIN" | "SOLO" | "FRIENDS" | "JOIN";
 
 /** The poster. One name, a few words to press, nothing to fill in. */
-export function TitleScreen({ session }: { session: PitSession }) {
+export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: () => void }) {
   const { busy, error, create, join, rejoin } = session;
   const [code, setCode] = useState("");
   const [joining, setJoining] = useState(false);
   const [invited, setInvited] = useState(false);
-  const [codex, setCodex] = useState(false);
   const [door, setDoor] = useState<Door | null>(null);
   const [muted, toggle] = useMuted();
 
@@ -136,7 +134,7 @@ export function TitleScreen({ session }: { session: PitSession }) {
             )}
             {item("HOW", "HOW TO PLAY", () => {
               pitAudio.playClick();
-              setCodex(true);
+              onHelp();
             })}
           </nav>
         </div>
@@ -150,7 +148,6 @@ export function TitleScreen({ session }: { session: PitSession }) {
           {muted ? <VolumeOffIcon className="h-7 w-7" /> : <VolumeOnIcon className="h-7 w-7" />}
         </button>
       </main>
-      {codex && <HowToPlay onClose={() => setCodex(false)} />}
     </>
   );
 }
