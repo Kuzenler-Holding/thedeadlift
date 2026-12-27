@@ -1153,7 +1153,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       need(!a.jam || p.role === "GLUTTON", "GLUTTONS ONLY");
       need(!a.jam || p.jamsLeft > 0, "NO JAMS LEFT");
       need(!p.riding && atWinch(at.x, at.y), "GET CLOSER");
-      need(fix || !winchDone(w), "THE WINCH IS UP");
+      need(fix || !winchDone(w), "CHAIN IS DONE");
       stopHands(s, p);
       p.peeking = false;
       p.cranking = a.jam ? "JAM" : fix ? "REPAIR" : "RAISE";

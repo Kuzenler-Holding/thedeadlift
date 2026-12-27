@@ -123,7 +123,7 @@ export const JOBS: Record<Job, { title: string; line: string }> = {
   NONE: { title: "NO JOB", line: "Watch. Talk. Survive." },
   WEIGHER: { title: "THE WEIGHER", line: "Weigh one person a night." },
   LOOKOUT: { title: "THE LOOKOUT", line: "Look down. You see faces." },
-  MECHANIC: { title: "THE MECHANIC", line: "Spot a jammed winch. Fix it." },
+  MECHANIC: { title: "THE MECHANIC", line: "Spot a jammed chain. Fix it." },
   EAR: { title: "THE EAR", line: "Know every voice. Count the jams." },
   MEDIC: { title: "THE MEDIC", line: "See who is full, and what the dead were." },
   CLERK: { title: "THE CLERK", line: "Check one oath a night." },
@@ -139,7 +139,7 @@ export type NoteId = "TWO" | "IDLE" | "LIE" | "PUSH";
 /** A dirty note: do it and somebody pays you in life. It makes honest people look guilty. */
 export const NOTES: Record<NoteId, { order: string }> = {
   TWO: { order: "Eat two plates." },
-  IDLE: { order: "Leave the winch alone." },
+  IDLE: { order: "Leave the chain alone." },
   LIE: { order: "Swear a lie." },
   PUSH: { order: "Shove somebody." },
 };
