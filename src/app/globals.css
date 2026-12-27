@@ -1,7 +1,11 @@
 @import "tailwindcss";
 
 /* Fingers, a phone on its side, or a narrow window. Same test as useLayout(). */
-@custom-variant touch (@media (pointer: coarse), (max-height: 500px), (max-width: 819px));
+@custom-variant touch {
+  @media (pointer: coarse), (max-height: 500px), (max-width: 819px) {
+    @slot;
+  }
+}
 /* A phone on its side */
 @custom-variant land (@media (max-height: 500px) and (min-aspect-ratio: 1/1));
 /* Short laptop windows: same layout as desktop, less height to spend */
