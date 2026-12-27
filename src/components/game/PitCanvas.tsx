@@ -82,6 +82,8 @@ export interface PitCanvasProps {
   onContext?: (context: PitContext) => void;
   onSelectPlayer?: (id: string) => void;
   selectedId?: string | null;
+  /** Pixels of the screen the interface covers right now. The scene centres itself in what is left. */
+  insets?: { top: number; right: number; bottom: number; left: number };
 }
 
 interface Walker {
