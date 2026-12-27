@@ -769,6 +769,8 @@ function step(s: GameState, t: number): void {
     if (s.phase === "WAKE") startFeed(s, t);
     else if (s.phase === "FEED") {
       finishMeals(s, t);
+      // The last level sees the slab off too, or nobody could ever swear what was left there
+      if (s.slabHere) slabStep(s, t);
       if (!checkWin(s, t, false)) startLift(s, t);
     } else if (s.phase === "LIFT") endStage(s, t);
     else if (s.phase === "RECKONING") endNight(s, t);

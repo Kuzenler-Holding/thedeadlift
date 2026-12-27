@@ -9,11 +9,10 @@ export type Winner = "INMATES" | "GLUTTONS";
 export type DeathCause = "THROWN" | "FELL" | "STARVED";
 /**
  * How this table talks. Changes the screen, never the rules.
- * VOICE: microphones in the game; you hear only who stands where you stand.
- * CALL: the friends sit on Discord. On the lift they talk there; in the cells everyone types, because a call has no walls.
+ * VOICE: microphones in the game; you hear only who stands where you stand. Typing still works.
  * TEXT: everybody types.
  */
-export const COMMS = ["VOICE", "CALL", "TEXT"] as const;
+export const COMMS = ["VOICE", "TEXT"] as const;
 export type Comms = (typeof COMMS)[number];
 /** What a body is visibly doing. */
 export type Doing = "IDLE" | "EAT" | "PEEK" | "RIDE" | "STUNNED";
