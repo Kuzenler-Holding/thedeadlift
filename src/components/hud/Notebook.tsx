@@ -9,7 +9,7 @@ import { intelText, intelTone, nameOf } from "./words";
 
 const NEWS_MS = 4500;
 /** What clears your name deserves a second look. */
-const STONE_MS = 8000;
+const STONE_MS = 5000;
 
 /** A slip of paper only you can read, for a few seconds. */
 export function News({ view }: { view: PitView }) {
@@ -18,7 +18,7 @@ export function News({ view }: { view: PitView }) {
   if (!last || now - last.at > (last.kind === "STONE" ? STONE_MS : NEWS_MS)) return null;
   const tone = intelTone(last);
   return (
-    <div className="absolute inset-x-0 top-[24%] flex justify-center px-6 land:top-[30%]" role="status">
+    <div className={`absolute inset-x-0 flex justify-center px-6 ${view.stage === "SWEAR" ? "top-[4%] touch:top-[9%] land:top-[3%]" : "top-[24%] land:top-[30%]"}`} role="status">
       <div
         key={last.at}
         className="pit-stamp pit-paper flex items-center gap-4 px-8 pb-5 pt-4 font-display text-4xl uppercase leading-none touch:text-3xl land:px-5 land:py-3 land:text-2xl"

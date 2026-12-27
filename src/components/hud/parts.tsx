@@ -167,6 +167,9 @@ export function Sign({ view, report, className = "" }: { view: PitView; report: 
           >
             {{ HOLDS: "IT HOLDS", HEAVY: "TOO HEAVY", CRUSHING: "WAY TOO HEAVY" }[report.load]}
           </div>
+          {over && view.day === 1 && (
+            <p className="mt-1 text-center font-mono text-sm font-bold leading-none text-pit-bone land:text-xs">Somebody has to go.</p>
+          )}
         </div>
         {cut && (
           <div className="ml-[7%] mt-1.5 flex w-fit items-center gap-1.5 bg-pit-blood px-2 py-1 font-display text-lg uppercase leading-none text-pit-bone land:text-base">
@@ -249,8 +252,12 @@ export function ChatLog({ view, max = 60, className = "", fade = 0 }: { view: Pi
   }, [lastId]);
   return (
     <ul aria-live="polite" className={`pit-scroll min-h-0 space-y-1.5 overflow-y-auto font-mono text-[13px] leading-snug text-pit-bone ${className}`}>
-      {lines.map((l) => (
-        <li key={l.id} ref={l.id === lastId ? end : undefined} className="break-words">
+      {lines.map((l, i) => (
+        <li
+          key={l.id}
+          ref={l.id === lastId ? end : undefined}
+          className={`break-words ${i > 0 && lines[i - 1].day !== l.day ? "border-t-2 border-pit-bone/30 pt-1.5" : ""} ${l.day < view.day ? "opacity-60" : ""}`}
+        >
           <b className={l.fromId === view.me.id ? "text-pit-signal" : l.floor < 0 ? "text-pit-stencil" : "text-pit-amber"}>
             {l.fromId === view.me.id ? "YOU" : l.fromName}
           </b>{" "}
@@ -279,6 +286,7 @@ export function ChatInput({
 }) {
   const [text, setText] = useState("");
   const input = useRef<HTMLInputElement | null>(null);
+  const sent = useRef<number[]>([]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -297,7 +305,13 @@ export function ChatInput({
       onSubmit={(e) => {
         e.preventDefault();
         const line = text.trim();
-        if (line) act({ type: "SAY", text: line });
+        if (line) {
+          // Three lines in three seconds is the limit; what is typed stays typed
+          const at = Date.now();
+          if (sent.current.length >= 3 && at - sent.current[0] < 3200) return;
+          sent.current = [...sent.current, at].slice(-3);
+          act({ type: "SAY", text: line });
+        }
         setText("");
         if (!line || onDone) input.current?.blur();
         onDone?.();
@@ -323,9 +337,6 @@ export function ChatInput({
         placeholder={placeholder}
         className="h-11 w-full min-w-0 bg-transparent px-3 font-mono text-base text-pit-bone placeholder:text-pit-bone/55"
       />
-      <span className="pr-2.5 text-pit-bone/60">
-        <Keycap>ENTER</Keycap>
-      </span>
     </form>
   );
 }

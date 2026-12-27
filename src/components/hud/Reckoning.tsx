@@ -104,8 +104,7 @@ export function Reckoning({ view }: { view: PitView }) {
             </div>
             {!gone && (
               <div className={`pit-rise pit-onscene mt-4 flex items-center gap-3 ${big} text-[min(7vw,6vh)] ${iAmGlutton ? "text-pit-signal" : "text-pit-alarm"}`} style={{ animationDelay: "0.7s" }}>
-                1 LEFT
-                <SkullIcon className="h-[1em] w-[1em]" />
+                ONE MORE AND IT FALLS
               </div>
             )}
           </>

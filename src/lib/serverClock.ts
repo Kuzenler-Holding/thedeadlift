@@ -11,6 +11,11 @@ export function observeServerNow(serverNow: number): void {
   if (offset === null || sample > offset) offset = sample;
 }
 
+/** A match played alone may run ahead of the world; the next room must not inherit that. */
+export function forgetServerNow(): void {
+  offset = null;
+}
+
 export function getServerNow(): number {
   return offset === null ? Date.now() : performance.now() + offset;
 }

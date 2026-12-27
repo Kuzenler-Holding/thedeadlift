@@ -38,7 +38,8 @@ export function WakeCard({ view, act }: { view: PitView; act: Act }) {
           {step === last ? (
             <ReadyKey view={view} act={act} className="min-h-14 min-w-44 px-8 text-3xl land:min-h-12 land:text-2xl" />
           ) : (
-            <Key className="min-h-14 min-w-44 px-8 text-2xl land:min-h-12" onClick={() => {
+            // A day card goes by itself
+            day === 1 && <Key className="min-h-14 min-w-44 px-8 text-2xl land:min-h-12" onClick={() => {
                 // The roster gives way to your own card early
                 if (day === 1 && step === 0) pitAudio.playCard();
                 else pitAudio.playClick();
@@ -98,16 +99,30 @@ function Who({ view }: { view: PitView }) {
       </div>
       <div className="mx-auto w-full max-w-5xl px-6">
         {bait && (
-          <div className="pit-rise mt-6 font-display text-5xl uppercase leading-none text-pit-amber touch:text-4xl land:mt-3 land:text-3xl" style={{ animationDelay: "0.35s" }}>
+          <div className="pit-rise mt-6 font-display text-5xl uppercase leading-none text-pit-amber touch:text-4xl land:mt-3 land:text-3xl" style={{ animationDelay: "0.2s" }}>
             ALONE AGAINST EVERYBODY
           </div>
         )}
         <p className="pit-rise mt-5 font-mono text-lg font-semibold text-pit-bone touch:text-base land:mt-3" style={{ animationDelay: "0.35s" }}>
-          {glutton ? "You weigh double. Don't get caught." : bait ? job.line : "One plate each and the lift holds."}
+          {bait ? (
+            job.line
+          ) : glutton ? (
+            <>
+              Keep the lift down for {view.maxDays} nights.
+              <br />
+              You weigh double. Don&apos;t get caught.
+            </>
+          ) : (
+            <>
+              Get the lift out in {view.maxDays} nights.
+              <br />
+              More than one plate each and it is too heavy.
+            </>
+          )}
         </p>
         <div className="mt-6 flex flex-wrap items-start gap-x-14 gap-y-5 land:mt-3">
           {me.job !== "NONE" && !bait && (
-            <div className="pit-rise" style={{ animationDelay: "1.1s" }}>
+            <div className="pit-rise" style={{ animationDelay: "0.35s" }}>
               <div className="flex items-center gap-3 font-display text-4xl uppercase leading-none text-pit-signal touch:text-3xl">
                 <JobIcon job={me.job} className="h-9 w-9 touch:h-7 touch:w-7" />
                 {job.title}
@@ -116,7 +131,7 @@ function Who({ view }: { view: PitView }) {
             </div>
           )}
           {partners.length > 0 && (
-            <div className="pit-rise flex items-end gap-3" style={{ animationDelay: "1.7s" }}>
+            <div className="pit-rise flex items-end gap-3" style={{ animationDelay: "0.45s" }}>
               {partners.map((p) => (
                 <div key={p.id} className="flex flex-col items-center">
                   <Portrait look={p.look} width={72} height={76} head className="bg-pit-blood" />
@@ -126,7 +141,7 @@ function Who({ view }: { view: PitView }) {
             </div>
           )}
           {glutton && me.cover && (
-            <div className="pit-rise" style={{ animationDelay: "2.3s" }}>
+            <div className="pit-rise" style={{ animationDelay: "0.55s" }}>
               <div className="pit-paper px-5 py-3 font-mono text-base font-bold" style={{ rotate: "-1.5deg" }}>
                 Say you are {JOBS[me.cover].title.toLowerCase()}.
               </div>
