@@ -8,12 +8,17 @@ import {
   GAME_TITLE,
   LOADOUT_ITEMS,
   MAX_DAYS_OPTIONS,
+  ROOM_CODE_LENGTH,
   SLAB_DISH_CATALOG,
   type DishDef,
   type DishKind,
   type ItemId,
 } from "@/config/game";
-import type { ClientRoomState, GameActions } from "@/types/game";
+import type {
+  ClientRoomState,
+  GameActions,
+  LiveRemotePosition,
+} from "@/types/game";
 import {
   ItemIcon,
   VolumeOffIcon,
@@ -36,6 +41,7 @@ export interface LobbyViewProps {
   onCreateRoom: (nickname: string, fillWithBots: boolean) => Promise<void>;
   onJoinRoom: (code: string, nickname: string) => Promise<void>;
   actions: GameActions;
+  livePositionsRef?: React.RefObject<Map<string, LiveRemotePosition>>;
 }
 
 export function LobbyView({
@@ -46,6 +52,7 @@ export function LobbyView({
   onCreateRoom,
   onJoinRoom,
   actions,
+  livePositionsRef,
 }: LobbyViewProps) {
   const [nickname, setNickname] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
@@ -66,9 +73,7 @@ export function LobbyView({
     const saved = getSavedSelfAppearanceIndex();
     if (saved !== null) setSelfLookIdx(saved);
     const id = window.setInterval(() => setNow(Date.now()), 250);
-    const displayError = nameError ?? error;
-
-  return () => window.clearInterval(id);
+    return () => window.clearInterval(id);
   }, []);
 
   useEffect(() => {
@@ -88,9 +93,7 @@ export function LobbyView({
       }
     };
     window.addEventListener("keydown", onKey);
-    const displayError = nameError ?? error;
-
-  return () => window.removeEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [showBriefing]);
 
   const handleCycleLook = (delta: 1 | -1) => {
@@ -120,7 +123,7 @@ export function LobbyView({
     .trim()
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "")
-    .slice(0, 4);
+    .slice(0, ROOM_CODE_LENGTH);
 
   const requireNickname = (): boolean => {
     if (hasNickname) {
@@ -161,7 +164,7 @@ export function LobbyView({
   const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!requireNickname()) return;
-    if (cleanCode.length < 4) return;
+    if (cleanCode.length < ROOM_CODE_LENGTH) return;
     pitAudio.playClick();
     await onJoinRoom(cleanCode, cleanNickname);
   };
@@ -226,6 +229,7 @@ export function LobbyView({
         actions={actions}
         now={now}
         projectedLobbyBots={projectedBots}
+        livePositionsRef={livePositionsRef}
         className="absolute inset-0 w-full h-full"
       />
 
@@ -359,14 +363,14 @@ export function LobbyView({
                         e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "")
                       )
                     }
-                    maxLength={4}
+                    maxLength={ROOM_CODE_LENGTH}
                     placeholder="CODE"
-                    aria-label="4-letter room code"
-                    className="w-28 bg-pit-void/85 border-b-2 border-pit-signal px-2 py-1 font-mono text-xl text-center tracking-[0.3em] uppercase tabular-nums text-pit-bone focus:outline-none"
+                    aria-label="6-character room code"
+                    className="w-36 bg-pit-void/85 border-b-2 border-pit-signal px-2 py-1 font-mono text-xl text-center tracking-[0.22em] uppercase tabular-nums text-pit-bone focus:outline-none"
                   />
                   <button
                     type="submit"
-                    disabled={busy || cleanCode.length < 4}
+                    disabled={busy || cleanCode.length < ROOM_CODE_LENGTH}
                     className="font-display text-xl uppercase tracking-wider text-pit-signal hover:text-pit-bone disabled:opacity-35 px-2"
                   >
                     ENTER ▸
@@ -418,7 +422,7 @@ export function LobbyView({
               <span className="text-[10px] font-mono uppercase tracking-widest text-pit-bone/75">
                 CODE
               </span>
-              <span className="font-mono text-lg font-bold tracking-[0.25em] tabular-nums text-pit-signal leading-none">
+              <span className="font-mono text-lg font-bold tracking-[0.2em] tabular-nums text-pit-signal leading-none">
                 {room.code}
               </span>
               {copied && (

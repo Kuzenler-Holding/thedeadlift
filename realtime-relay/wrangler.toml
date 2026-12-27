@@ -1,0 +1,12 @@
+name = "the-dead-lift-relay"
+main = "src/index.ts"
+compatibility_date = "2026-03-01"
+
+[durable_objects]
+bindings = [
+  { name = "ROOM_RELAY", class_name = "RoomRelayDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomRelayDO"]

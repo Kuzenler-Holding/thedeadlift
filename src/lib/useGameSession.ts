@@ -27,6 +27,7 @@ import type {
   ThermalChoice,
   PlayerFacing,
 } from "@/types/game";
+import { useMovementSync } from "@/lib/useMovementSync";
 
 export type { UseGameSessionResult };
 
@@ -107,6 +108,9 @@ const updatePlayerPositionRef = makeFunctionReference<
     x: number;
     y: number;
     facing: PlayerFacing;
+    vx?: number;
+    vy?: number;
+    floor?: number;
   },
   null
 >("game:updatePlayerPosition");
@@ -371,7 +375,35 @@ function useConvexGameSession(): UseGameSessionResult {
   const peekCctvMut = useMutation(peekCctvRef);
   const sendIntercomMut = useMutation(sendIntercomRef);
   const resetMatchMut = useMutation(resetMatchRef);
-  const lastMoveSentAtRef = useRef<number>(0);
+
+  const activePlayerId = roomState?.self.id ?? null;
+  const activeFloor =
+    roomState?.phase === "LOBBY" ? 0 : (roomState?.self.floor ?? 0);
+
+  const handleConvexFallbackMove = useCallback(
+    (x: number, y: number, facing: PlayerFacing, vx: number, vy: number) => {
+      if (!roomId || !sessionId) return;
+      void updatePlayerPositionMut({
+        roomId,
+        sessionId,
+        x,
+        y,
+        facing,
+        vx,
+        vy,
+        floor: activeFloor,
+      }).catch(() => {});
+    },
+    [roomId, sessionId, activeFloor, updatePlayerPositionMut]
+  );
+
+  const { livePositionsRef, relayConnected, sendMove } = useMovementSync({
+    enabled: Boolean(roomId && sessionId && roomState && roomState.phase !== "ENDED"),
+    roomId,
+    playerId: activePlayerId,
+    floor: activeFloor,
+    onConvexFallbackMove: handleConvexFallbackMove,
+  });
 
   const ensureSessionId = useCallback((): string => {
     if (sessionId) return sessionId;
@@ -490,14 +522,15 @@ function useConvexGameSession(): UseGameSessionResult {
           await startMatchMut({ roomId, sessionId });
         });
       },
-      moveSelf: (x: number, y: number, facing: PlayerFacing) => {
+      moveSelf: (
+        x: number,
+        y: number,
+        facing: PlayerFacing,
+        vx = 0,
+        vy = 0
+      ) => {
         if (!roomId || !sessionId) return;
-        const now = Date.now();
-        if (now - lastMoveSentAtRef.current < 200) return;
-        lastMoveSentAtRef.current = now;
-        void updatePlayerPositionMut({ roomId, sessionId, x, y, facing }).catch(
-          () => {}
-        );
+        sendMove(x, y, facing, vx, vy);
       },
       takeRation: async (dishId?: string) => {
         if (!roomId || !sessionId) return;
@@ -654,6 +687,7 @@ function useConvexGameSession(): UseGameSessionResult {
       runMutation,
       scrapeTrayMut,
       sendIntercomMut,
+      sendMove,
       sendQuickPingMut,
       sessionId,
       setChosenPlateMut,
@@ -726,6 +760,9 @@ function useConvexGameSession(): UseGameSessionResult {
     createRoom,
     joinRoom,
     actions,
+    livePositionsRef,
+    relayConnected,
+    movementTransport: relayConnected ? "CLOUDFLARE_WS" : "CONVEX",
   };
 }
 

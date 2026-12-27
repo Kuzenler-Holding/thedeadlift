@@ -16,6 +16,7 @@ import type {
   GameActions,
   IntercomChannel,
   ItemUseMode,
+  LiveRemotePosition,
   ThermalChoice,
 } from "@/types/game";
 import {
@@ -47,6 +48,7 @@ export interface TacticalCockpitProps {
   actions: GameActions;
   busy: boolean;
   error: string | null;
+  livePositionsRef?: React.RefObject<Map<string, LiveRemotePosition>>;
 }
 
 const PACT_KINDS: readonly { kind: PactKind; label: string }[] = [
@@ -83,6 +85,7 @@ export function TacticalCockpit({
   actions,
   busy,
   error,
+  livePositionsRef,
 }: TacticalCockpitProps) {
   const [muted, setMuted] = useState(false);
   const [shoutOpen, setShoutOpen] = useState(false);
@@ -646,6 +649,7 @@ export function TacticalCockpit({
           actions={actions}
           now={now}
           onNearestDishChange={setNearestDishId}
+          livePositionsRef={livePositionsRef}
           className="w-full h-full"
         />
       </main>

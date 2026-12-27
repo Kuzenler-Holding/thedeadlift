@@ -18,6 +18,7 @@ import type {
   ClientRoomState,
   ClientSlabDishView,
   GameActions,
+  LiveRemotePosition,
   PlayerFacing,
 } from "@/types/game";
 import {
@@ -49,6 +50,7 @@ export interface ConcreteCellCanvasProps {
   now: number;
   projectedLobbyBots?: readonly { id: string; nickname: string; slotIndex: number }[];
   onNearestDishChange?: (dishId: string | null) => void;
+  livePositionsRef?: React.RefObject<Map<string, LiveRemotePosition>>;
   className?: string;
 }
 
@@ -95,13 +97,113 @@ interface PendingTableAction {
 interface LocalAvatarState {
   x: number;
   y: number;
+  vx: number;
+  vy: number;
   facing: PlayerFacing;
   walking: boolean;
+  wasWalking: boolean;
+  lastSentFacing: PlayerFacing;
+  lastShovedUntil: number;
   walkCycle: number;
   lastFloor: number;
   lastPhase: string;
   target: { x: number; y: number } | null;
   pendingAction: PendingTableAction | null;
+}
+
+interface RemoteAvatarSmoothState {
+  x: number;
+  y: number;
+  facing: PlayerFacing;
+  walkCycle: number;
+}
+
+function stepRemoteAvatar(
+  otherMap: Map<string, RemoteAvatarSmoothState>,
+  playerId: string,
+  isBot: boolean,
+  fallbackX: number,
+  fallbackY: number,
+  fallbackFacing: PlayerFacing,
+  liveMap: Map<string, LiveRemotePosition> | null | undefined,
+  expectedFloor: number,
+  perfNow: number,
+  dt: number
+): { x: number; y: number; facing: PlayerFacing; walkCycle: number; isWalking: boolean } {
+  const live = !isBot && liveMap ? liveMap.get(playerId) : undefined;
+  const hasLive = live !== undefined && live.floor === expectedFloor;
+
+  let targetX = fallbackX;
+  let targetY = fallbackY;
+  let targetFacing: PlayerFacing = fallbackFacing;
+  let liveMoving = false;
+
+  if (hasLive && live) {
+    targetFacing = live.facing;
+    const speed = Math.hypot(live.vx, live.vy);
+    liveMoving = speed > 6;
+    if (liveMoving) {
+      // Short dead-reckoning clamped to 280ms so avatars glide smoothly without overshooting walls
+      const ageSec = Math.min(0.28, Math.max(0, (perfNow - live.receivedAt) / 1000));
+      const predicted = moveWithCellCollisions(
+        live.x,
+        live.y,
+        live.vx * ageSec,
+        live.vy * ageSec
+      );
+      targetX = predicted.x;
+      targetY = predicted.y;
+    } else {
+      targetX = live.x;
+      targetY = live.y;
+    }
+  }
+
+  let other = otherMap.get(playerId);
+  if (!other) {
+    other = {
+      x: targetX,
+      y: targetY,
+      facing: targetFacing,
+      walkCycle: 0,
+    };
+    otherMap.set(playerId, other);
+  }
+
+  const dx = targetX - other.x;
+  const dy = targetY - other.y;
+  const dist = Math.hypot(dx, dy);
+
+  let isWalking = false;
+  if (dist > 220) {
+    // Teleport/spawn snap so avatars never streak across the concrete room
+    other.x = targetX;
+    other.y = targetY;
+    other.facing = targetFacing;
+  } else if (dist > 2) {
+    const alpha = 1 - Math.exp(-16 * dt);
+    other.x += dx * alpha;
+    other.y += dy * alpha;
+    other.walkCycle += dt * 9.2;
+    other.facing = liveMoving ? targetFacing : facingToward(other.x, other.y, targetX, targetY);
+    isWalking = true;
+  } else {
+    other.x = targetX;
+    other.y = targetY;
+    other.facing = targetFacing;
+    isWalking = liveMoving;
+    if (liveMoving) {
+      other.walkCycle += dt * 9.2;
+    }
+  }
+
+  return {
+    x: other.x,
+    y: other.y,
+    facing: other.facing,
+    walkCycle: other.walkCycle,
+    isWalking,
+  };
 }
 
 function isDrinkItem(dish: ClientSlabDishView): boolean {
@@ -222,6 +324,7 @@ export function ConcreteCellCanvas({
   now,
   projectedLobbyBots = [],
   onNearestDishChange,
+  livePositionsRef,
   className = "",
 }: ConcreteCellCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -231,6 +334,7 @@ export function ConcreteCellCanvas({
   const modeRef = useRef<ConcreteCellMode>(mode);
   const projectedBotsRef = useRef(projectedLobbyBots);
   const onNearestDishChangeRef = useRef(onNearestDishChange);
+  const livePositionsRefObj = useRef(livePositionsRef);
 
   roomRef.current = room;
   actionsRef.current = actions;
@@ -238,6 +342,7 @@ export function ConcreteCellCanvas({
   modeRef.current = mode;
   projectedBotsRef.current = projectedLobbyBots;
   onNearestDishChangeRef.current = onNearestDishChange;
+  livePositionsRefObj.current = livePositionsRef;
 
   const keysRef = useRef<Set<string>>(new Set());
   const hoverDishIdRef = useRef<string | null>(null);
@@ -257,17 +362,21 @@ export function ConcreteCellCanvas({
   const localAvatarRef = useRef<LocalAvatarState>({
     x: CELL_WORLD.SPAWN_SLOTS[0].x,
     y: CELL_WORLD.SPAWN_SLOTS[0].y,
+    vx: 0,
+    vy: 0,
     facing: "UP",
     walking: false,
+    wasWalking: false,
+    lastSentFacing: "UP",
+    lastShovedUntil: 0,
     walkCycle: 0,
     lastFloor: 0,
     lastPhase: "",
     target: null,
     pendingAction: null,
   });
-  const otherAvatarsRef = useRef<
-    Map<string, { x: number; y: number; facing: PlayerFacing; walkCycle: number }>
-  >(new Map());
+  const otherAvatarsRef = useRef<Map<string, RemoteAvatarSmoothState>>(new Map());
+  const prevRenderScopeRef = useRef<string>("");
   const lastProjRef = useRef<RoomProjection | null>(null);
   const floatingTextsRef = useRef<FloatingText[]>([]);
   const particlesRef = useRef<Particle[]>([]);
@@ -599,7 +708,7 @@ export function ConcreteCellCanvas({
       const wallNow = nowRef.current;
       const av = localAvatarRef.current;
 
-      // Sync spawn when floor changes or match starts
+      // Sync spawn when floor changes, match starts, or player gets shoved back
       if (r && curMode !== "TITLE") {
         const floorKey = `${r.phase}:${r.self.floor}:${r.day}`;
         const prevKey = `${av.lastPhase}:${av.lastFloor}`;
@@ -612,6 +721,8 @@ export function ConcreteCellCanvas({
         ) {
           av.x = r.self.posX;
           av.y = r.self.posY;
+          av.vx = 0;
+          av.vy = 0;
           av.facing = r.self.facing;
           av.target = null;
           av.pendingAction = null;
@@ -619,8 +730,21 @@ export function ConcreteCellCanvas({
         } else if (prevKey === ":0" && r.self.posX !== undefined) {
           av.x = r.self.posX;
           av.y = r.self.posY;
+          av.vx = 0;
+          av.vy = 0;
           av.facing = r.self.facing;
           av.lastFloor = r.self.floor;
+        }
+        const shovedUntil = r.self.shovedUntil ?? 0;
+        if (shovedUntil > av.lastShovedUntil && wallNow < shovedUntil) {
+          av.x = r.self.posX;
+          av.y = r.self.posY;
+          av.vx = 0;
+          av.vy = 0;
+          av.target = null;
+          av.pendingAction = null;
+          av.lastShovedUntil = shovedUntil;
+          actionsRef.current?.moveSelf(av.x, av.y, av.facing, 0, 0);
         }
         av.lastPhase = floorKey;
       }
@@ -738,12 +862,16 @@ export function ConcreteCellCanvas({
         const nx = moveX / len;
         const ny = moveY / len;
         const speed = CELL_WORLD.MOVE_SPEED;
+        const prevX = av.x;
+        const prevY = av.y;
         const moved = moveWithCellCollisions(av.x, av.y, nx * speed * dt, ny * speed * dt);
         const actuallyMoved = Math.hypot(moved.x - av.x, moved.y - av.y);
         av.x = moved.x;
         av.y = moved.y;
         av.walking = actuallyMoved > 0.25;
         if (av.walking) {
+          av.vx = (av.x - prevX) / dt;
+          av.vy = (av.y - prevY) / dt;
           av.walkCycle += dt * 9.5;
           if (Math.abs(nx) > Math.abs(ny)) {
             av.facing = nx >= 0 ? "RIGHT" : "LEFT";
@@ -751,10 +879,16 @@ export function ConcreteCellCanvas({
             av.facing = ny >= 0 ? "DOWN" : "UP";
           }
           pitAudio.playFootstep();
-          actionsRef.current?.moveSelf(av.x, av.y, av.facing);
+          actionsRef.current?.moveSelf(av.x, av.y, av.facing, av.vx, av.vy);
+          av.lastSentFacing = av.facing;
+        } else {
+          av.vx = 0;
+          av.vy = 0;
         }
       } else {
         av.walking = false;
+        av.vx = 0;
+        av.vy = 0;
         // Automatically focus on the locked table when standing right next to it
         if (
           curMode === "MATCH" &&
@@ -765,7 +899,13 @@ export function ConcreteCellCanvas({
         ) {
           av.facing = facingToward(av.x, av.y, 0, 0);
         }
+        // Flush stop packet immediately so remote players stop right where we did
+        if (av.wasWalking || av.facing !== av.lastSentFacing) {
+          actionsRef.current?.moveSelf(av.x, av.y, av.facing, 0, 0);
+          av.lastSentFacing = av.facing;
+        }
       }
+      av.wasWalking = av.walking;
 
       // Emit nearest reachable / hovered dishId so TacticalCockpit can target TAINTED_CAN (LACE_SLAB)
       let nextNearestDishId: string | null = null;
@@ -1092,6 +1232,14 @@ export function ConcreteCellCanvas({
         drawEntities.push({ sortY: 0, draw: slabDrawEntry });
       }
 
+      // Reset remote avatar interpolation caches on floor/day/phase transitions
+      const renderScopeKey = r ? `${r.phase}:${r.day}:${floorToRender}` : curMode;
+      if (prevRenderScopeRef.current !== renderScopeKey) {
+        otherAvatarsRef.current.clear();
+        prevRenderScopeRef.current = renderScopeKey;
+      }
+      const liveMap = livePositionsRefObj.current?.current ?? null;
+
       // Build inmate avatars to draw
       if (curMode === "TITLE") {
         // Exact Screenshot 2 silhouette composition: inmate bent over far side eating + inmate standing foreground
@@ -1130,7 +1278,7 @@ export function ConcreteCellCanvas({
             }),
         });
       } else if (curMode === "LOBBY" && r) {
-        // Walkable holding cell showing all humans + projected bots!
+        // Walkable holding cell showing all humans (60 FPS smooth sync!) + projected bots
         const allLobby: {
           id: string;
           nickname: string;
@@ -1139,20 +1287,50 @@ export function ConcreteCellCanvas({
           x: number;
           y: number;
           facing: PlayerFacing;
+          walkCycle: number;
+          isWalking: boolean;
         }[] = [];
 
         r.players.forEach((p, idx) => {
           const fallback =
             CELL_WORLD.LOBBY_SLOTS[idx % CELL_WORLD.LOBBY_SLOTS.length];
-          allLobby.push({
-            id: p.id,
-            nickname: p.nickname,
-            isSelf: p.isSelf,
-            isBot: p.isBot,
-            x: p.isSelf ? av.x : p.posX ?? fallback.x,
-            y: p.isSelf ? av.y : p.posY ?? fallback.y,
-            facing: p.isSelf ? av.facing : p.facing ?? fallback.facing,
-          });
+          if (p.isSelf) {
+            allLobby.push({
+              id: p.id,
+              nickname: p.nickname,
+              isSelf: true,
+              isBot: false,
+              x: av.x,
+              y: av.y,
+              facing: av.facing,
+              walkCycle: av.walkCycle,
+              isWalking: av.walking,
+            });
+          } else {
+            const stepped = stepRemoteAvatar(
+              otherAvatarsRef.current,
+              p.id,
+              p.isBot,
+              p.posX ?? fallback.x,
+              p.posY ?? fallback.y,
+              p.facing ?? fallback.facing,
+              liveMap,
+              0,
+              perfNow,
+              dt
+            );
+            allLobby.push({
+              id: p.id,
+              nickname: p.nickname,
+              isSelf: false,
+              isBot: p.isBot,
+              x: stepped.x,
+              y: stepped.y,
+              facing: stepped.facing,
+              walkCycle: stepped.walkCycle,
+              isWalking: stepped.isWalking,
+            });
+          }
         });
         projectedBotsRef.current.forEach((pb) => {
           const slot =
@@ -1165,6 +1343,8 @@ export function ConcreteCellCanvas({
             x: slot.x,
             y: slot.y,
             facing: slot.facing,
+            walkCycle: perfNow * 0.0018,
+            isWalking: false,
           });
         });
 
@@ -1176,10 +1356,10 @@ export function ConcreteCellCanvas({
                 x: p.x,
                 y: p.y,
                 facing: p.facing,
-                pose: p.isSelf && av.walking ? "WALK" : "IDLE",
+                pose: p.isWalking ? "WALK" : "IDLE",
                 nickname: p.nickname,
                 appearance: resolveInmateAppearance(p.nickname, p.isSelf),
-                walkCycle: p.isSelf ? av.walkCycle : perfNow * 0.0018,
+                walkCycle: p.walkCycle,
                 isSelf: p.isSelf,
                 showLabel: true,
                 restrained: false,
@@ -1207,30 +1387,23 @@ export function ConcreteCellCanvas({
             drawWalkCycle = av.walkCycle;
             isWalking = av.walking;
           } else {
-            let other = otherAvatarsRef.current.get(p.id);
-            if (!other) {
-              other = { x: p.posX, y: p.posY, facing: p.facing, walkCycle: 0 };
-              otherAvatarsRef.current.set(p.id, other);
-            }
-            const dx = p.posX - other.x;
-            const dy = p.posY - other.y;
-            const dist = Math.hypot(dx, dy);
-            if (dist > 3) {
-              const step = Math.min(dist, CELL_WORLD.MOVE_SPEED * 0.92 * dt);
-              other.x += (dx / dist) * step;
-              other.y += (dy / dist) * step;
-              other.walkCycle += dt * 8.5;
-              other.facing = facingToward(other.x, other.y, p.posX, p.posY);
-              isWalking = true;
-            } else {
-              other.x = p.posX;
-              other.y = p.posY;
-              other.facing = p.facing;
-            }
-            drawX = other.x;
-            drawY = other.y;
-            drawFacing = other.facing;
-            drawWalkCycle = other.walkCycle;
+            const stepped = stepRemoteAvatar(
+              otherAvatarsRef.current,
+              p.id,
+              p.isBot,
+              p.posX,
+              p.posY,
+              p.facing,
+              liveMap,
+              floorToRender,
+              perfNow,
+              dt
+            );
+            drawX = stepped.x;
+            drawY = stepped.y;
+            drawFacing = stepped.facing;
+            drawWalkCycle = stepped.walkCycle;
+            isWalking = stepped.isWalking;
           }
 
           const effectivePose = !p.alive

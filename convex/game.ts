@@ -24,6 +24,7 @@ import {
   formatFloorCode,
   GAME_CONFIG,
   generateCircularBanquet,
+  generateRoomCode,
   getTablePerimeterSpot,
   LOADOUT_ITEMS,
   QUICK_PINGS,
@@ -517,8 +518,6 @@ const pactKindValidator = v.union(
   v.literal("HOLD_THIEF")
 );
 
-const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-
 const HALLUCINATION_ALARMS = [
   "WEIGHT-SENSOR OVERRIDE // OXYGEN VENT SEALED ON YOUR LEVEL.",
   "UNSCHEDULED SLAB REVERSAL DETECTED IN CENTRAL SHAFT.",
@@ -588,12 +587,17 @@ function sanitizeNickname(raw: string): string {
   return cleaned;
 }
 
-function generateRoomCode(): string {
-  let code = "";
-  for (let i = 0; i < 4; i++) {
-    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+async function clearRoomPositions(
+  ctx: MutationCtx,
+  roomId: RoomId
+): Promise<void> {
+  const rows = await ctx.db
+    .query("playerPositions")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .collect();
+  for (const row of rows) {
+    await ctx.db.delete(row._id);
   }
-  return code;
 }
 
 function shuffleInPlace<T>(arr: T[]): T[] {
@@ -2945,6 +2949,7 @@ export const startMatch = mutation({
       .withIndex("by_room", (q) => q.eq("roomId", room._id))
       .collect();
     for (const doc of oldEvents) await ctx.db.delete(doc._id);
+    await clearRoomPositions(ctx, room._id);
 
     const oldMessages = await ctx.db
       .query("messages")
@@ -3721,6 +3726,7 @@ export const advancePhase = internalMutation({
         isDay1: false,
         prevTotalFloors,
       });
+      await clearRoomPositions(ctx, room._id);
 
       const seated = (await getRoomPlayers(ctx, room._id)).filter((p) => p.alive);
       const { tableDishes: nextDishes, manifest: nextManifest, rationsTotal: nextRations } =
@@ -5424,6 +5430,7 @@ export const useItem = mutation({
         grudgeTargetIds: appendUniqueId(target.grudgeTargetIds, player._id),
         lastAction: `DRAGGED TO ${formatFloorCode(actorFloor)}`,
       });
+      await clearRoomPositions(ctx, room._id);
       await logEvent(ctx, {
         roomId: room._id,
         day: room.day,
@@ -5636,6 +5643,7 @@ export const resetMatch = mutation({
       .withIndex("by_room", (q) => q.eq("roomId", room._id))
       .collect();
     for (const doc of oldEvents) await ctx.db.delete(doc._id);
+    await clearRoomPositions(ctx, room._id);
 
     const oldMessages = await ctx.db
       .query("messages")
@@ -6243,6 +6251,31 @@ export const setMaxDays = mutation({
   },
 });
 
+export const getFloorPositions = query({
+  args: {
+    roomId: v.id("rooms"),
+    floor: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const rows = await ctx.db
+      .query("playerPositions")
+      .withIndex("by_room_floor", (q) =>
+        q.eq("roomId", args.roomId).eq("floor", args.floor)
+      )
+      .collect();
+    return rows.map((row) => ({
+      playerId: String(row.playerId),
+      floor: row.floor,
+      x: row.x,
+      y: row.y,
+      vx: row.vx,
+      vy: row.vy,
+      facing: row.facing as "UP" | "DOWN" | "LEFT" | "RIGHT",
+      updatedAt: row.updatedAt,
+    }));
+  },
+});
+
 export const updatePlayerPosition = mutation({
   args: {
     roomId: v.id("rooms"),
@@ -6250,6 +6283,9 @@ export const updatePlayerPosition = mutation({
     x: v.number(),
     y: v.number(),
     facing: v.union(v.literal("UP"), v.literal("DOWN"), v.literal("LEFT"), v.literal("RIGHT")),
+    vx: v.optional(v.number()),
+    vy: v.optional(v.number()),
+    floor: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
@@ -6257,7 +6293,38 @@ export const updatePlayerPosition = mutation({
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.alive || Date.now() < player.restrainedUntil) return null;
     const c = clampToCellWalkable(args.x, args.y);
-    await ctx.db.patch(player._id, { posX: c.x, posY: c.y, facing: args.facing });
+    const vx = clamp(args.vx ?? 0, -220, 220);
+    const vy = clamp(args.vy ?? 0, -220, 220);
+    const floor = room.phase === "LOBBY" ? 0 : player.floor;
+    const now = Date.now();
+    // Write strictly to split `playerPositions` table so walking NEVER invalidates `getRoomState`
+    const existing = await ctx.db
+      .query("playerPositions")
+      .withIndex("by_player", (q) => q.eq("playerId", player._id))
+      .first();
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        floor,
+        x: c.x,
+        y: c.y,
+        vx,
+        vy,
+        facing: args.facing,
+        updatedAt: now,
+      });
+    } else {
+      await ctx.db.insert("playerPositions", {
+        roomId: room._id,
+        playerId: player._id,
+        floor,
+        x: c.x,
+        y: c.y,
+        vx,
+        vy,
+        facing: args.facing,
+        updatedAt: now,
+      });
+    }
     return null;
   },
 });

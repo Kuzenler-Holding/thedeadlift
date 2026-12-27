@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   BOT_CALLSIGNS,
   BOT_REACTION_GRACE_MS,
@@ -13,6 +13,7 @@ import {
   formatFloorCode,
   GAME_CONFIG,
   generateCircularBanquet,
+  generateRoomCode,
   getTablePerimeterSpot,
   LOADOUT_ITEMS,
   QUICK_PINGS,
@@ -48,6 +49,8 @@ import type {
   GamePhase,
   IntercomChannel,
   ItemUseMode,
+  LiveRemotePosition,
+  MovementTransport,
   PlayerFacing,
   PlayerPose,
   RoleId,
@@ -63,6 +66,9 @@ export interface UseGameSessionResult {
   createRoom: (nickname: string, fillWithBots: boolean) => Promise<void>;
   joinRoom: (code: string, nickname: string) => Promise<void>;
   actions: GameActions;
+  livePositionsRef: RefObject<Map<string, LiveRemotePosition>>;
+  relayConnected: boolean;
+  movementTransport: MovementTransport;
 }
 
 interface LocalManifestEntry {
@@ -245,8 +251,6 @@ interface LocalRoomData {
   smugglerEnabled: boolean;
   activePacts: LocalPact[];
 }
-
-const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 function getDropDurationMs(
   rationsRemaining: number,
@@ -618,14 +622,6 @@ function sanitizeNickname(raw: string): string {
     throw new Error("ENTER YOUR NAME TO JOIN");
   }
   return cleaned;
-}
-
-function generateRoomCode(): string {
-  let code = "";
-  for (let i = 0; i < 4; i++) {
-    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-  }
-  return code;
 }
 
 function getInitialItemCharges(item: ItemId): number {
@@ -6527,6 +6523,8 @@ export function useLocalGameSession(): UseGameSessionResult {
     [clearScheduledTimers, reconcileLockdownReadySkip, runAction, scheduleTimeout]
   );
 
+  const livePositionsRef = useRef<Map<string, LiveRemotePosition>>(new Map());
+
   return {
     mode: "LOCAL_SIM",
     room: snapshot,
@@ -6535,5 +6533,8 @@ export function useLocalGameSession(): UseGameSessionResult {
     createRoom,
     joinRoom,
     actions,
+    livePositionsRef,
+    relayConnected: false,
+    movementTransport: "LOCAL",
   };
 }

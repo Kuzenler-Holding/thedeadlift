@@ -19,6 +19,19 @@ import type {
 
 export type PlayerFacing = "UP" | "DOWN" | "LEFT" | "RIGHT";
 
+export type MovementTransport = "CLOUDFLARE_WS" | "CONVEX" | "LOCAL";
+
+export interface LiveRemotePosition {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: PlayerFacing;
+  floor: number;
+  seq: number;
+  receivedAt: number;
+}
+
 export type PlayerPose =
   | "IDLE"
   | "WALK"
@@ -298,7 +311,13 @@ export interface GameActions {
   setFillWithBots: (fill: boolean) => Promise<void>;
   setMaxDays: (maxDays: number) => Promise<void>;
   startMatch: () => Promise<void>;
-  moveSelf: (x: number, y: number, facing: PlayerFacing) => void;
+  moveSelf: (
+    x: number,
+    y: number,
+    facing: PlayerFacing,
+    vx?: number,
+    vy?: number
+  ) => void;
   takeRation: (dishId?: string) => Promise<void>;
   hoardRation: (dishId?: string) => Promise<void>;
   eatPocketRation: () => Promise<void>;
