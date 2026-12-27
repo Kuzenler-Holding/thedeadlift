@@ -479,7 +479,7 @@ export function slabScale(z: number, lean: number): { s: number; dy: number } {
   return { s: 1 - (1 - BELOW_SCALE) * d * (0.25 + 0.75 * lean), dy: -z * 0.99 * (1 - lean) + BELOW_SHIFT * d * lean };
 }
 
-export function drawSlabDeck(ctx: Ctx, proj: RoomProjection, dpr: number, lock: string, masts = true): void {
+export function drawSlabDeck(ctx: Ctx, proj: RoomProjection, dpr: number, lock: string, ropes: number | null = 2): void {
   const want = proj.baseScale;
   // Repainted only when the picture would look soft or wasteful
   if (!slabArt || slabArt.base < want * 0.72 || slabArt.base > want * 2.4) slabArt = paintSlab(want, Math.max(1.25, dpr));
@@ -494,7 +494,7 @@ export function drawSlabDeck(ctx: Ctx, proj: RoomProjection, dpr: number, lock: 
     ctx.fillStyle = lock;
     ctx.fillRect(p.x - 4.4 * s, p.y - 4.6 * s, 8.8 * s, 5.4 * s);
   }
-  if (masts) drawMasts(ctx, proj, 0);
+  if (ropes !== null) drawMasts(ctx, proj, 0, ropes);
 }
 
 /** How much of the overhead light still gets past a slab hanging at height z. */

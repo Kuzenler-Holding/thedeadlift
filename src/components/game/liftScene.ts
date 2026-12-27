@@ -198,7 +198,7 @@ export function newLiftShow() {
         drawLiftCables(ctx, proj, cables, clock, "ALL", open, 2.4 * (1 + depth / 900));
         rolled(ctx, proj, (flat) => {
           drawUnfolding(ctx, flat, dpr, view.platesToday, open);
-          drawMasts(ctx, flat, open);
+          drawMasts(ctx, flat, open, cables.count - cables.snapped);
         });
         const m = worldToScreen(0, 0, proj);
         glowAt(ctx, m.x, m.y, 300 * k, "WARM", 0.3);
@@ -316,7 +316,8 @@ export function newLiftShow() {
         drawActor(ctx, proj, a, { time: clock, ring: a.isSelf ? "rgba(184,201,74,0.8)" : a.id === q.selectedId ? AMBER : null, rim: LIFT_LIGHT });
       };
       for (const a of list) if (a.y < -14) one(a);
-      rolled(ctx, proj, (flat) => drawMasts(ctx, flat));
+      const whole = extra && extra.dropped > 0 ? 0 : cables.count - cables.snapped;
+      rolled(ctx, proj, (flat) => drawMasts(ctx, flat, 1, whole));
       if (extra && extra.dropped > 0) drawLiftCables(ctx, proj, { ...cables, snapped: cables.count, breaking: null }, clock, "STUBS");
       else drawLiftCables(ctx, proj, cables, clock);
       for (const a of list) if (a.y >= -14) one(a);
@@ -453,8 +454,9 @@ export function newLiftShow() {
     if (climbing > 0) {
       if (wrong) {
         const s = cableSide(view.snapped - 1);
-        const settle = HANG * (1 + 1.5 * Math.exp(-climbing / 420) * Math.cos(climbing / 95));
-        tilt += s * settle * ramp(climbing, 0, 90);
+        const swing = Math.exp(-climbing / 420) * Math.cos(climbing / 95);
+        // The last one leaves it as crooked as it was
+        tilt += (lost ? s * -0.4 * HANG * swing : s * HANG * (1 + 1.5 * swing)) * ramp(climbing, 0, 90);
         level = before - 0.2 * (1 - Math.exp(-climbing / 110)) - 0.09 * Math.sin(climbing / 70) * Math.exp(-climbing / 330);
         if (lost) dropped = dropDepth(climbing - 780);
       } else level = before + report.climbed * climbCurve(climbing, T.CLIMB_MS, strained);
@@ -632,7 +634,7 @@ export function newLiftShow() {
     const lift: RoomProjection = { ...proj, cy: proj.cy + rise * 120 * base, tilt: hanging(q.view.snapped, q.view.cables) * 0.75 };
     rolled(ctx, lift, (flat) => {
       drawDeck(ctx, flat, q.dpr, q.view.platesToday);
-      drawMasts(ctx, flat);
+      drawMasts(ctx, flat, 1, q.view.cables - q.view.snapped);
     });
     drawLiftCables(ctx, lift, { count: q.view.cables, snapped: q.view.snapped, strain: 0, breaking: null }, q.clock);
     const list = q.actors;

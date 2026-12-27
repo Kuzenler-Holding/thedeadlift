@@ -1,5 +1,5 @@
 import { ROOM } from "@/game/rules";
-import { bolted, clamp01, reducedMotion, worldToScreen, type RoomProjection, type ScreenPoint } from "./cellPhysics";
+import { bolted, reducedMotion, worldToScreen, type RoomProjection, type ScreenPoint } from "./cellPhysics";
 import { drawDish, plateLayout } from "./food";
 import { glowAt, quad, seg, trace, type Ctx, type Pt } from "./paint";
 
@@ -109,9 +109,15 @@ export function drawCandles(ctx: Ctx, proj: RoomProjection, time: number, power:
 
 /* ---------------- the two ropes ---------------- */
 
+/*
+ * Each rope comes down on one side, runs under the table and goes up again on the other, so each of them
+ * holds both sides. That is why one is enough: when the other goes, the table slides along the one that is
+ * left until a knot in it jams in its eye, and hangs there, crooked.
+ */
+
 export type Strain = 0 | 1 | 2;
 
-/** Which side goes first: alternating, so the deck ends up hanging by the other one. */
+/** Where rope `i` breaks, and so which side of the table drops. */
 export const cableSide = (i: number): 1 | -1 => (i % 2 ? -1 : 1);
 
 const HEMP = ["#8d7d5c", "#99794a", "#a85f3c"] as const;
@@ -140,9 +146,12 @@ export function rope(ctx: Ctx, a: Pt, b: Pt, bend: number, w: number, strain: St
   const step = w * 0.7;
   const n = Math.min(MAX_TURNS, Math.floor(len / step));
   const turns: { x: number; y: number; ux: number; uy: number }[] = [];
+  const screen = ctx.getTransform();
   for (let i = 0; i <= n; i++) {
     const u = (i * step) / len;
     const v = 1 - u;
+    // Most of a rope is above the picture
+    if ((v * v * a.y + 2 * v * u * my + u * u * b.y + w) * screen.d + screen.f < 0) continue;
     const dx = v * (mx - a.x) + u * (b.x - mx);
     const dy = v * (my - a.y) + u * (b.y - my);
     const l = Math.hypot(dx, dy) || 1;
@@ -171,23 +180,59 @@ export function rope(ctx: Ctx, a: Pt, b: Pt, bend: number, w: number, strain: St
   ctx.lineCap = "butt";
 }
 
-/** How it is made fast to the ring at `a`: a loop, and twine around the splice. */
-export function tie(ctx: Ctx, a: Pt, b: Pt, w: number, strain: Strain): void {
-  const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-  const ux = (b.x - a.x) / l;
-  const uy = (b.y - a.y) / l;
-  const p = (along: number, across: number): Pt => ({ x: a.x + (ux * along - uy * across) * w, y: a.y + (uy * along + ux * across) * w });
-  for (const [col, lw] of [["#0a0b09", 1.05], [HEMP[strain], 0.62]] as const) {
-    ctx.strokeStyle = col;
-    ctx.lineWidth = w * lw;
+/** The fist of rope that stops it from running all the way through its eye. */
+function knot(ctx: Ctx, p: Pt, w: number, strain: Strain): void {
+  ctx.fillStyle = "#0a0b09";
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, w * 1.28, w * 1.12, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = HEMP[strain];
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, w * 1.04, w * 0.88, 0, 0, TAU);
+  ctx.fill();
+  ctx.lineCap = "round";
+  for (const [dy, bow] of [[-0.42, 0.34], [0.06, 0.4], [0.52, 0.3]] as const) {
     ctx.beginPath();
-    const [s, c1, c2, e] = [p(1.9, -0.3), p(-1.1, -1.7), p(-1.1, 1.7), p(1.9, 0.3)];
-    ctx.moveTo(s.x, s.y);
-    ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, e.x, e.y);
+    ctx.moveTo(p.x - w * 0.8, p.y + (dy + 0.12) * w);
+    ctx.quadraticCurveTo(p.x, p.y + (dy - bow) * w, p.x + w * 0.8, p.y + (dy + 0.12) * w);
+    ctx.strokeStyle = "rgba(26,20,11,0.8)";
+    ctx.lineWidth = w * 0.17;
     ctx.stroke();
   }
-  seg(ctx, p(1.5, 0), p(3.3, 0), "#0a0b09", w * 1.9);
-  for (let i = 0; i < 4; i++) seg(ctx, p(1.75 + i * 0.44, -0.74), p(1.85 + i * 0.44, 0.74), i % 2 ? "#b7a883" : "#9c8d69", w * 0.32);
+  seg(ctx, { x: p.x - w * 0.5, y: p.y - w * 0.52 }, { x: p.x + w * 0.1, y: p.y - w * 0.66 }, "rgba(240,226,184,0.5)", w * 0.16);
+  ctx.lineCap = "butt";
+}
+
+/** One side of one rope, from its eye on the post (`a`) up into the dark (`b`). */
+export interface Strand {
+  a: Pt;
+  b: Pt;
+  knot: Pt;
+  w: number;
+}
+
+/** `up`: where a rope that leaves the deck at a point is going. */
+export function strandAt(proj: RoomProjection, i: number, side: number, open: number, up: (p: Pt) => Pt): Strand {
+  const m = mastAt(side, open);
+  const x = m.x + eyeOf(i, side) * m.size;
+  const a = bolted(x, m.y, proj, m.ring);
+  const b = up(a);
+  const w = 7 * m.size ** 0.6 * proj.baseScale;
+  // The rope stays where it is and the table slides along it: level, there is slack on both sides of the knots
+  const level = bolted(x, m.y, { ...proj, tilt: 0 }, m.ring);
+  const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const u = { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+  const run = Math.sin(HANG) * Math.abs(m.x) * proj.baseScale + (level.x - a.x) * u.x + (level.y - a.y) * u.y;
+  const d = Math.max(w * 1.5, run + w * 1.5);
+  return { a, b, w, knot: { x: a.x + u.x * d, y: a.y + u.y * d } };
+}
+
+export function drawStrand(ctx: Ctx, s: Strand, bend: number, strain: Strain): void {
+  const w = s.w * (strain === 2 ? 0.88 : 1);
+  rope(ctx, s.a, s.b, bend, w, strain);
+  // On the bow of the rope, not beside it
+  const t = Math.hypot(s.knot.x - s.a.x, s.knot.y - s.a.y) / (Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) || 1);
+  knot(ctx, { x: s.knot.x + 2 * t * (1 - t) * bend, y: s.knot.y }, w, strain);
 }
 
 export function frayed(ctx: Ctx, p: Pt, dir: number, k: number, time: number, n = 7): void {
@@ -227,77 +272,72 @@ export function mastAt(side: number, open: number): { x: number; y: number; z: n
   return { x: side * (ROPES[1].x + (MAST.x - ROPES[1].x) * open), y: MAST.y * open, z, size, ring: z + (MAST.z + 5) * size };
 }
 
-/** Drawn with the deck, before anybody in front of them. */
-export function drawMasts(ctx: Ctx, proj: RoomProjection, open = 1): void {
+/** Rope `i` runs through the outer eye of its posts or the inner one. World units off the middle of the post. */
+const eyeOf = (i: number, side: number): number => (i ? -1 : 1) * side * 8;
+
+/** The posts, and the ropes on their way under the table. `left`: how many of the two still hold. */
+export function drawMasts(ctx: Ctx, proj: RoomProjection, open = 1, left = 2): void {
   for (const side of [-1, 1]) {
     const m = mastAt(side, open);
     const b = worldToScreen(m.x, m.y, proj, m.z);
     const s = b.scale * m.size;
-    if (open > 0.15) {
-      const shoe = clamp01((open - 0.15) / 0.85);
-      const x0 = b.x + side * 12 * s;
-      const x1 = b.x + side * (12 + 37 * shoe) * s;
-      const xc = b.x + side * (12 + 27 * shoe) * s;
-      // Back mounting plate
-      quad(ctx, [{ x: x0, y: b.y - 20 * s }, { x: x1, y: b.y - 20 * s }, { x: x1, y: b.y + 4 * s }, { x: x0, y: b.y + 4 * s }], "#34382f", "#080908", 2 * s);
-      // Diagonal steel gusset brace
-      const gx0 = b.x + side * 8 * s;
-      const gy0 = b.y - 34 * s;
-      const gx1 = x1 - side * 10 * s;
-      const gy1 = b.y - 16 * s;
-      seg(ctx, { x: gx0, y: gy0 }, { x: gx1, y: gy1 }, "#080908", 6 * s);
-      seg(ctx, { x: gx0, y: gy0 }, { x: gx1, y: gy1 }, "#5e6355", 3 * s);
-      // Front C-clamp guide shoe wrapping the shaft rail
-      quad(ctx, [{ x: xc - 10 * s, y: b.y - 23 * s }, { x: xc + 10 * s, y: b.y - 23 * s }, { x: xc + 10 * s, y: b.y + 6 * s }, { x: xc - 10 * s, y: b.y + 6 * s }], "#5b6052", "#080908", 2 * s);
-      seg(ctx, { x: xc - 9 * s, y: b.y - 21 * s }, { x: xc + 9 * s, y: b.y - 21 * s }, "rgba(224,224,200,0.45)", 1.6 * s);
-      seg(ctx, { x: xc, y: b.y - 21 * s }, { x: xc, y: b.y + 4 * s }, "#141610", 2.4 * s);
-      for (const ry of [-14, -3]) {
-        ctx.fillStyle = "#0c0d0b";
-        ctx.beginPath();
-        ctx.arc(xc - side * 5.2 * s, b.y + ry * s, 2.2 * s, 0, TAU);
-        ctx.fill();
-        ctx.fillStyle = "rgba(214,214,192,0.45)";
-        ctx.beginPath();
-        ctx.arc(xc - side * 5.8 * s, b.y + (ry - 0.6) * s, 1 * s, 0, TAU);
-        ctx.fill();
-      }
-    }
     const y = b.y - MAST.z * s;
+    // Over the corner of the deck, on a roller, and out of sight underneath
+    const lip = worldToScreen(side * (ROOM.HOLE_RX + (300 - ROOM.HOLE_RX) * open), 0, proj, m.z);
+    const drop = (14 + 15 * open) * b.scale;
+    const w = 7 * m.size ** 0.6 * proj.baseScale;
+    for (let i = 1; i >= 2 - left; i--) {
+      const eye = { x: b.x + eyeOf(i, side) * s, y };
+      const over = { x: lip.x + (i ? -5 : 2) * side * s, y: lip.y - 4 * s };
+      rope(ctx, eye, over, side * 5 * s, w * 0.92, 0);
+      rope(ctx, over, { x: over.x - side * 3 * s, y: over.y + drop }, 0, w * 0.92, 0);
+    }
+    seg(ctx, { x: lip.x - 13 * s, y: lip.y - 1 * s }, { x: lip.x + 9 * s, y: lip.y - 1 * s }, "#080908", 10 * s);
+    seg(ctx, { x: lip.x - 11 * s, y: lip.y - 1.6 * s }, { x: lip.x + 7 * s, y: lip.y - 1.6 * s }, "#6d6a58", 5.6 * s);
+    seg(ctx, { x: lip.x - 11 * s, y: lip.y - 3 * s }, { x: lip.x + 7 * s, y: lip.y - 3 * s }, "rgba(226,222,198,0.45)", 1.4 * s);
     quad(ctx, [{ x: b.x - 17 * s, y: b.y + 5 * s }, { x: b.x + 17 * s, y: b.y + 5 * s }, { x: b.x + 9 * s, y }, { x: b.x - 9 * s, y }], "#43463b", "#080908", 2 * s);
     quad(ctx, [{ x: b.x - 11 * s, y: b.y }, { x: b.x - 3 * s, y: b.y }, { x: b.x - 2 * s, y }, { x: b.x - 6 * s, y }], "rgba(212,212,190,0.2)");
     for (const z of [18, 38]) seg(ctx, { x: b.x - 13 * s, y: b.y - z * s }, { x: b.x + 13 * s, y: b.y - z * s }, "#14160f", 3 * s);
-    ctx.fillStyle = "#1a1c16";
-    ctx.strokeStyle = "#7c7864";
-    ctx.lineWidth = 3 * s;
-    ctx.beginPath();
-    ctx.arc(b.x, y - 4 * s, 9.5 * s, 0, TAU);
-    ctx.fill();
-    ctx.stroke();
+    // Two eyes side by side, one for each rope
+    seg(ctx, { x: b.x - 15 * s, y: y - 1 * s }, { x: b.x + 15 * s, y: y - 1 * s }, "#080908", 9 * s);
+    seg(ctx, { x: b.x - 13.5 * s, y: y - 1 * s }, { x: b.x + 13.5 * s, y: y - 1 * s }, "#5b5e50", 5.4 * s);
+    for (const x of [-8, 8]) {
+      ctx.fillStyle = "#1a1c16";
+      ctx.strokeStyle = "#7c7864";
+      ctx.lineWidth = 2.8 * s;
+      ctx.beginPath();
+      ctx.arc(b.x + x * s, y - 4 * s, 6.6 * s, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 }
 
-
-/** The two ropes the slab hangs on by day, from its corners up into the dark. A snapped one stays snapped. */
+/** The same ropes by day, from the corners of the table up into the dark. A snapped one stays snapped. */
 export function drawCables(ctx: Ctx, slab: RoomProjection, hum: number, time: number, alpha: number, snapped: number): void {
   if (alpha <= 0.01) return;
   const k = slab.baseScale;
   const mid = worldToScreen(0, 0, slab);
+  // The way the corner itself came down
+  const up = (a: Pt): Pt => {
+    const rise = Math.max(560 * k, a.y + 20);
+    return { x: a.x + (a.x - mid.x) * 0.16 * (rise / (330 * k)), y: a.y - rise };
+  };
+  const still = reducedMotion();
   ctx.save();
   ctx.globalAlpha *= alpha;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 1; i >= 0; i--) {
     const side = cableSide(i);
-    const m = mastAt(side, 0);
-    const a = bolted(m.x, m.y, slab, m.ring);
+    const here = strandAt(slab, i, side, 0, up);
+    const there = strandAt(slab, i, -side, 0, up);
+    const shake = still ? 0 : Math.sin(time * 0.09 + i) * hum * 2;
     if (i < snapped) {
-      frayed(ctx, a, -1.57 + side * 0.9, k * 0.7, time);
+      drawStrand(ctx, there, -side * (12 + (still ? 0 : Math.sin(time * 0.002) * 2)) * k, 0);
+      frayed(ctx, here.a, -1.57 + side * 0.9, k * 0.7, time);
       continue;
     }
-    // The way the corner itself came down
-    const rise = Math.max(560 * k, a.y + 20);
-    const b = { x: a.x + (a.x - mid.x) * 0.16 * (rise / (330 * k)), y: a.y - rise };
-    const w = 5.4 * k;
-    rope(ctx, a, b, reducedMotion() ? 0 : Math.sin(time * 0.09 + i) * hum * 2, w, 0);
-    tie(ctx, a, b, w, 0);
+    drawStrand(ctx, there, -shake, 0);
+    drawStrand(ctx, here, shake, 0);
   }
   ctx.restore();
 }

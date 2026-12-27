@@ -991,7 +991,6 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
           eatEndsAt: isSelf ? view.me.eatEndsAt : 0,
           talking: a.loud || (!a.walking && chatting(view, p.id, now)),
           mayRest: !slabHere && (view.phase === "LOBBY" || view.phase === "FEED") && doing === "IDLE",
-          snapped: view.snapped,
         };
         poseInCell(a, b, mood);
       }
@@ -1054,7 +1053,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       a.walk = b.walk;
       a.riding = s.doing === "RIDE";
       trackHold(b, s.doing, s, now, clock);
-      poseInCell(a, b, { now, clock, dt, table, slabHere: false, doing: s.doing, eatEndsAt: 0, talking: false, mayRest: s.doing === "IDLE", snapped: view.snapped });
+      poseInCell(a, b, { now, clock, dt, table, slabHere: false, doing: s.doing, eatEndsAt: 0, talking: false, mayRest: s.doing === "IDLE" });
       return a;
     });
   };
@@ -1299,7 +1298,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       return a;
     });
     for (const a of list.sort((x, y) => x.y - y.y)) drawActor(ctx, p, a, { time: clock, rim: "rgba(255,206,140,0.5)" });
-    drawSlab(ctx, slabProjection(p, 0, 0), feastTable, [], "#5c5d54", dpr, clock);
+    drawSlab(ctx, slabProjection(p, 0, 0), feastTable, [], "#5c5d54", dpr, clock, view.snapped);
     // Everything that was meant for somebody else
     for (const [x, y, n] of [[-182, 96, 9], [-228, 60, 5], [188, 104, 11], [236, 66, 6], [140, 146, 4]] as const) {
       const s = worldToScreen(x, y, p);

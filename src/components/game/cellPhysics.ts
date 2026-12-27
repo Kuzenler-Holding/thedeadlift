@@ -150,7 +150,7 @@ export function liftProjection(w: number, h: number, cam: CameraState): RoomProj
   return {
     cx: f.x + f.w * 0.5 + cam.shakeX + cam.kickX,
     cy: f.y + f.h * (w < h ? 0.52 : 0.6) + cam.shakeY + cam.kickY,
-    baseScale: Math.max(0.42, Math.min(f.w / 640, f.h / 470)) * (1 + cam.zoom),
+    baseScale: Math.max(0.42, Math.min(f.w / 600, f.h / 470)) * (1 + cam.zoom),
     camX: cam.x,
     camY: cam.y,
   };

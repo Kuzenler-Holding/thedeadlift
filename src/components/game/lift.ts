@@ -1,9 +1,9 @@
 import type { Actor } from "./body";
 import { ROOM } from "@/game/rules";
-import { bolted, clamp01, ease, lerp, ramp, reducedMotion, seeded, worldToScreen, type RoomProjection } from "./cellPhysics";
+import { clamp01, ease, lerp, ramp, reducedMotion, seeded, worldToScreen, type RoomProjection } from "./cellPhysics";
 import { drawSlabDeck } from "./room";
 import { glowAt, makeCanvas, quad, seg, stencil, trace, weather, type Ctx, type Pt } from "./paint";
-import { COS, DECK_Z, SIN, cableSide, drawEmpties, frayed, hexRing, mastAt, paintTop, rope, tie, type Strain } from "./tableArt";
+import { COS, DECK_Z, SIN, cableSide, drawEmpties, drawStrand, frayed, hexRing, paintTop, rope, strandAt, type Strain } from "./tableArt";
 
 /**
  * The lift and the shaft it hangs in. Everything above and below the deck runs toward one point
@@ -19,9 +19,6 @@ const BL = { x: -332, y: -244 };
 const BR = { x: 332, y: -244 };
 const FL = { x: -470, y: 480 };
 const FR = { x: 470, y: 480 };
-const RAIL_T = 0.33;
-const RAIL_X = 278;
-const RAIL_Y = lerp(BL.y, FL.y, RAIL_T);
 /** World units between two painted numbers. */
 const LEVEL = 400;
 /** Corners of the table with its leaves out. The front edge lies at y = 180. */
@@ -232,70 +229,6 @@ export function drawShaft(
     }
   }
   for (const p of [BL, BR]) seg(ctx, v, out(p), "rgba(4,6,4,0.75)", 3.4 * k);
-  drawGuideRails(ctx, proj, height, last);
-}
-
-/** Vertical steel guide rails anchored to the shaft walls, catching the lift when one cable snaps. */
-function drawGuideRails(ctx: Ctx, proj: RoomProjection, height: number, last: number): void {
-  const k = proj.baseScale;
-  const v = voidPoint(proj);
-  const far = 2.6;
-  const out = (p: Pt) => pic(proj, VOID.x + (p.x - VOID.x) * far, VOID.y + (p.y - VOID.y) * far);
-  for (const side of [-1, 1] as const) {
-    const wall = mix(side < 0 ? BL : BR, side < 0 ? FL : FR, RAIL_T);
-    const rail = { x: side * RAIL_X, y: RAIL_Y };
-    // Horizontal steel wall brackets (buntons) at every floor level
-    for (let L = Math.floor(height) - 8; L <= last; L++) {
-      const top = (L - height) * LEVEL + 190;
-      if (top > EYE * 0.78) continue;
-      const s = nearness(top);
-      const dim = clamp01((s - 0.16) * 1.6);
-      if (dim <= 0) continue;
-      const pw = at(proj, wall, top);
-      const pr = at(proj, rail, top);
-      seg(ctx, pw, pr, `rgba(5,7,5,${0.88 * dim})`, 11 * k * s);
-      seg(ctx, pw, pr, `rgba(94,100,87,${dim})`, 6.5 * k * s);
-      seg(ctx, { x: pw.x, y: pw.y - 2.2 * k * s }, { x: pr.x, y: pr.y - 2.2 * k * s }, `rgba(202,208,186,${0.55 * dim})`, 1.8 * k * s);
-    }
-    // Continuous 1-point-perspective vertical steel I-beam radiating from the vanishing point
-    const R = Math.hypot(rail.x - VOID.x, rail.y - VOID.y) * k;
-    const beam = ctx.createRadialGradient(v.x, v.y, R * 0.15, v.x, v.y, R * 1.6);
-    beam.addColorStop(0, "#030403");
-    beam.addColorStop(0.28, "#1e221d");
-    beam.addColorStop(0.6, "#5c6356");
-    beam.addColorStop(0.86, "#7d8474");
-    beam.addColorStop(1, "#4e5449");
-    const track = ctx.createRadialGradient(v.x, v.y, R * 0.15, v.x, v.y, R * 1.6);
-    track.addColorStop(0, "#030403");
-    track.addColorStop(0.32, "#343930");
-    track.addColorStop(0.65, "#9ca28e");
-    track.addColorStop(0.88, "#cbcfa8");
-    track.addColorStop(1, "#828775");
-    quad(ctx, [v, out({ x: rail.x - 10, y: rail.y }), out({ x: rail.x + 10, y: rail.y })], "#070807");
-    quad(ctx, [v, out({ x: rail.x - 7.5, y: rail.y }), out({ x: rail.x + 7.5, y: rail.y })], beam);
-    quad(ctx, [v, out({ x: rail.x - side * 6.5, y: rail.y }), out({ x: rail.x - side * 2, y: rail.y })], track);
-    seg(ctx, v, out({ x: rail.x + side * 1.5, y: rail.y }), "rgba(7,9,7,0.75)", 2.2 * k);
-    // Bolted splice collars at each floor level so motion along the rails reads cleanly
-    for (let L = Math.floor(height) - 8; L <= last; L++) {
-      const top = (L - height) * LEVEL + 190;
-      if (top > EYE * 0.78) continue;
-      const s = nearness(top);
-      const dim = clamp01((s - 0.16) * 1.6);
-      if (dim <= 0.1) continue;
-      const pr = at(proj, rail, top);
-      const hw = 9.5 * k * s;
-      const hh = 3 * k * s;
-      quad(
-        ctx,
-        [{ x: pr.x - hw, y: pr.y - hh }, { x: pr.x + hw, y: pr.y - hh }, { x: pr.x + hw, y: pr.y + hh }, { x: pr.x - hw, y: pr.y + hh }],
-        `rgba(74,80,68,${dim})`,
-        `rgba(6,8,6,${0.9 * dim})`,
-        1.5 * k * s
-      );
-      ctx.fillStyle = `rgba(226,226,204,${0.62 * dim})`;
-      for (const rx of [-5, 5]) ctx.fillRect(pr.x + rx * k * s - 1.1 * k * s, pr.y - 1.1 * k * s, 2.2 * k * s, 2.2 * k * s);
-    }
-  }
 }
 
 /* ---------------- the deck ---------------- */
@@ -472,7 +405,7 @@ export function drawUnfolding(ctx: Ctx, proj: RoomProjection, dpr: number, plate
   if (open > 0) for (const i of [4, 3, 5]) one(i);
   // It sinks level with its leaves as they come up
   const table: RoomProjection = { ...proj, cy: proj.cy + DECK_Z * open * proj.baseScale };
-  drawSlabDeck(ctx, table, dpr, "#5c5d54", false);
+  drawSlabDeck(ctx, table, dpr, "#5c5d54", null);
   drawEmpties(ctx, table, plates, DECK_Z + 1.5, dpr);
   if (open > 0) for (const i of [0, 2, 1]) one(i);
 }
@@ -521,27 +454,27 @@ export function drawLiftCables(
   const still = reducedMotion();
   const k = proj.baseScale;
   const v = voidPoint(proj);
-  for (let i = 0; i < c.count; i++) {
+  // Up along the shaft: away from the point everything falls to
+  const up = (p: Pt): Pt => ({ x: v.x + (p.x - v.x) * reach, y: v.y + (p.y - v.y) * reach });
+  for (let i = c.count - 1; i >= 0; i--) {
     const side = cableSide(i);
-    const m = mastAt(side, open);
-    const b = bolted(m.x, m.y, proj, m.ring);
-    // Up along the shaft: away from the point everything falls to
-    const up = { x: v.x + (b.x - v.x) * reach, y: v.y + (b.y - v.y) * reach };
-    const w = 8.6 * k;
+    const here = strandAt(proj, i, side, open, up);
+    const there = strandAt(proj, i, -side, open, up);
+    const { a: b, b: top, w } = here;
     if (i >= c.snapped) {
       const hum = still ? 0 : c.strain ? Math.sin(time * (c.strain === 2 ? 0.19 : 0.1) + i) * (c.strain === 2 ? 5.6 : 2.6) * k : Math.sin(time * 0.0016 + i) * 0.8 * k;
-      rope(ctx, b, up, hum, w * (c.strain === 2 ? 0.86 : 1), c.strain);
-      tie(ctx, b, up, w, c.strain);
+      drawStrand(ctx, there, -hum, c.strain);
+      drawStrand(ctx, here, hum, c.strain);
       // One strand has already had enough
-      if (c.strain) frayed(ctx, mix(b, up, 0.16), side > 0 ? -0.5 : -2.6, k * 0.62, time, 3);
+      if (c.strain) frayed(ctx, mix(b, top, 0.16), side > 0 ? -0.5 : -2.6, k * 0.62, time, 3);
       if (c.strain === 2) {
         // Then a few more, and they do not hold still
         const j = still ? 0 : Math.sin(time * 0.05 + i * 2) * 0.25;
-        frayed(ctx, mix(b, up, 0.3), (side > 0 ? -2.5 : -0.6) + j, k * 0.9, time * 6, 5);
-        frayed(ctx, mix(b, up, 0.09), (side > 0 ? -0.3 : -2.8) - j, k * 0.8, time * 6, 4);
+        frayed(ctx, mix(b, top, 0.3), (side > 0 ? -2.5 : -0.6) + j, k * 0.9, time * 6, 5);
+        frayed(ctx, mix(b, top, 0.09), (side > 0 ? -0.3 : -2.8) - j, k * 0.8, time * 6, 4);
         const beat = (time * 0.0017 + i * 0.5) % 1;
         if (!still && beat < 0.4) {
-          const q = mix(b, up, 0.3);
+          const q = mix(b, top, 0.3);
           for (let n = 0; n < 6; n++) {
             const f = beat / 0.4;
             ctx.fillStyle = `rgba(255,${190 - f * 80},${96 - f * 50},${0.9 * (1 - f)})`;
@@ -552,7 +485,28 @@ export function drawLiftCables(
       continue;
     }
     const fresh = i === c.snapped - 1 ? c.breaking : null;
-    if (fresh !== null && fresh < 900) {
+    const sway = still ? 0 : Math.sin(time * 0.0012 + i);
+    if (part === "ALL" && c.snapped >= c.count && fresh !== null) drawStrand(ctx, there, 0, 2);
+    else if (part === "ALL") {
+      // Its other end is still made fast up there, with nothing left to hold
+      const jump = fresh !== null && fresh < 1200 && !still ? Math.sin(fresh / 70) * 60 * Math.exp(-fresh / 300) : 0;
+      drawStrand(ctx, there, -side * (26 + sway * 3 + jump) * k, 0);
+    }
+    if (part === "ALL" && fresh !== null && c.snapped >= c.count) {
+      // The last one does not go all at once: a single yarn holds everybody for a moment
+      const j = still ? 0 : Math.sin(time * 0.06);
+      const lo = mix(b, top, 0.17);
+      const hi = mix(b, top, 0.27);
+      drawStrand(ctx, { ...here, b: lo }, 0, 2);
+      rope(ctx, hi, top, j * 5 * k, w * 0.88, 2);
+      seg(ctx, lo, hi, "#0a0b09", w * 0.5);
+      seg(ctx, lo, hi, "#b9925a", w * 0.26);
+      const dir = Math.atan2(top.y - b.y, top.x - b.x);
+      frayed(ctx, lo, dir + j * 0.2, k * 0.9, time * 6, 8);
+      frayed(ctx, hi, dir + Math.PI - j * 0.2, k * 0.9, time * 6, 8);
+      continue;
+    }
+    if (part === "ALL" && fresh !== null && fresh < 900) {
       const t = fresh / 900;
       // Lower end whips over the deck, upper end is snatched into the dark
       const a = lerp(-1.57 + side * 0.36, -1.57 + side * 2.5, 1 - (1 - t) ** 3) + Math.sin(t * 22) * 0.3 * (1 - t);
@@ -560,12 +514,12 @@ export function drawLiftCables(
       const tip = { x: b.x + Math.cos(a) * len, y: b.y + Math.sin(a) * len };
       rope(ctx, b, tip, Math.sin(t * 17) * 78 * k * (1 - t), w, 0);
       frayed(ctx, tip, a, k, time * 9);
-      const p = mix(b, up, 0.2 + t * 1.1);
-      rope(ctx, p, up, Math.sin(t * 26) * 90 * k * (1 - t), w, 0);
+      const p = mix(b, top, 0.2 + t * 1.1);
+      rope(ctx, p, top, Math.sin(t * 26) * 90 * k * (1 - t), w, 0);
       frayed(ctx, p, 1.57, k, time * 7);
       if (!still && t < 0.5) {
         const f = t * 2;
-        const q = mix(b, up, 0.2);
+        const q = mix(b, top, 0.2);
         for (let n = 0; n < 16; n++) {
           const ang = n * 0.41 + 0.2;
           ctx.fillStyle = `rgba(255,${220 - f * 110},${120 - f * 60},${1 - f})`;
@@ -576,12 +530,16 @@ export function drawLiftCables(
     }
     // Gone for good: a stub on the mast and the rest of it swinging above
     if (part !== "ABOVE") frayed(ctx, b, -1.57 + side * 0.9, k * 1.05, time);
-    if (part === "STUBS") continue;
-    const sw = still ? 0 : Math.sin(time * 0.0012 + i);
-    const p = mix(b, up, 0.3);
-    p.x += sw * 13 * k;
-    rope(ctx, p, up, sw * -8 * k, w, 0);
-    frayed(ctx, p, 1.57 + sw * 0.1, k, time);
+    if (part === "STUBS") {
+      frayed(ctx, there.a, -1.57 - side * 0.7, k * 0.9, time);
+      continue;
+    }
+    for (const [s, at] of part === "ABOVE" ? ([[here, 0.3], [there, 0.42]] as const) : ([[here, 0.3]] as const)) {
+      const p = mix(s.a, s.b, at);
+      p.x += sway * 13 * k;
+      rope(ctx, p, s.b, sway * -8 * k, w, 0);
+      frayed(ctx, p, 1.57 + sway * 0.1, k, time);
+    }
   }
 }
 
