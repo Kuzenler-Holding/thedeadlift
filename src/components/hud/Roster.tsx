@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { HeadIcon, JobIcon } from "@/components/icons/PrisonIcons";
 import { GLUTTON_JOBS, INMATE_JOBS, rosterFor, type Job } from "@/game/rules";
 import type { Deck } from "@/game/types";
@@ -95,6 +95,9 @@ export function RosterCard({ players, deck, className = "" }: { players: number;
 /** The same card, opened by hand. */
 export function RosterSheet({ players, deck, onClose }: { players: number; deck?: Deck; onClose: () => void }) {
   const { m } = useI18n();
+  const sheet = useRef<HTMLDivElement>(null);
+  // Focus on the button would open a long list at its end
+  useEffect(() => sheet.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -105,10 +108,10 @@ export function RosterSheet({ players, deck, onClose }: { players: number; deck?
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return (
-    <div role="dialog" aria-modal="true" aria-label={m.roster.dialogAria} className="pit-scroll pointer-events-auto absolute inset-0 z-30 overflow-y-auto bg-pit-void/95" onClick={onClose}>
+    <div ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label={m.roster.dialogAria} className="pit-scroll outline-none pointer-events-auto absolute inset-0 z-30 overflow-y-auto bg-pit-void/95" onClick={onClose}>
       <div className="mx-auto flex min-h-full max-w-7xl flex-col items-center justify-center gap-10 px-10 py-8 touch:gap-5 touch:px-5 touch:py-4 land:gap-3 land:py-3">
         <RosterCard players={players} deck={deck} />
-        <Key autoFocus className="min-h-14 min-w-44 px-8 text-2xl land:min-h-11" onClick={onClose}>
+        <Key className="sticky bottom-4 min-h-14 min-w-44 px-8 text-2xl land:bottom-2 land:min-h-11" onClick={onClose}>
           {m.common.back}
         </Key>
       </div>
