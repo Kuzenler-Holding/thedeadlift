@@ -309,15 +309,15 @@ describe("walking", () => {
     vi.advanceTimersByTime(3000);
     await step(r, A, 280, 180, floor);
     expect((await at()).x).toBe(280);
-    // Same rule for the spot that comes with an action: the edge of the hole is a walk away
-    vi.advanceTimersByTime(100);
-    const peek = async () => {
-      await r.act(A, { type: "PEEK", on: true }, { x: -150, y: 60 });
-      return (await r.view(A)).me.doing;
+    // Same rule for the spot that comes with an action
+    const actFrom = async (x: number, y: number) => {
+      await r.act(A, { type: "PEEK", on: false }, { x, y });
+      return (await r.state()).players[0].x;
     };
-    expect(await peek()).toBe("IDLE");
+    vi.advanceTimersByTime(100);
+    expect(await actFrom(-150, 60)).toBeGreaterThan(100);
     vi.advanceTimersByTime(3500);
-    expect(await peek()).toBe("PEEK");
+    expect(await actFrom(-150, 60)).toBe(-150);
   });
 });
 
