@@ -1,3 +1,5 @@
+> **History only.** Replaced by [`GAME_DESIGN_V4.md`](./GAME_DESIGN_V4.md) (`DEC-023`).
+
 # GAME DESIGN V2 — The Dead Lift
 
 > Authoritative V2 gameplay, pacing, condition, protocol, scoring, and visuals-integration spec for **The Dead Lift** (`GAME_TITLE` in `src/config/game.ts`).

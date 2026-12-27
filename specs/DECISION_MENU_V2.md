@@ -1,3 +1,5 @@
+> **History only.** Replaced by [`GAME_DESIGN_V4.md`](./GAME_DESIGN_V4.md) (`DEC-023`).
+
 # DECISION MENU V2 — Core Loop, Roles & Pit Mechanics Sign-Off
 
 > **How to answer:** Tick **1 checkbox** per section (or sub-toggle), add any tweak on `Notes / Override:`, and sign at the bottom. Selecting every `(Recommended)` option locks the synced **V2 `HYBRID` blueprint** for `The Dead Lift` (`GAME_TITLE` in `src/config/game.ts`) and unblocks `src/config/game.ts` + `convex/schema.ts` updates.

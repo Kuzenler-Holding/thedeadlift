@@ -3,22 +3,23 @@
 > Auto-discovered by Antigravity for every teammate working in this repository. Keep edits concise and high-signal.
 
 ## 1. Current Phase Status
-- **Active Phase:** **Phase 1–3 — Design Spec, Bootstrap & MVP Implementation** *(Phase 0 signed off on 2026-12-26; `GAME_TITLE = "The Dead Lift"`)*
+- **Active Phase:** **V4 playtesting (`DEC-023`)** *(Phase 0 signed off on 2026-12-26; `GAME_TITLE = "The Dead Lift"`)*
 - Always `git fetch --all --prune && git pull --rebase origin main` before writing code, and commit & push to `origin/main` per `DEC-002`.
-- Keep `specs/DESIGN_SPEC.md`, `convex/schema.ts`, and `src/config/game.ts` as authoritative shared contracts across all tracks.
+- Keep `specs/GAME_DESIGN_V4.md`, `convex/schema.ts`, and `src/game/rules.ts` as authoritative shared contracts across all tracks.
 
 ## 2. Source of Truth Hierarchy
 Read in this order before starting any task:
-1. `specs/BRIEF.md` — Immutable project brief & baseline requirements.
+0. `specs/GAME_DESIGN_V4.md` — **The current rules.** Wins over every other document on gameplay (`DEC-023`).
+1. `specs/BRIEF.md` — Original project brief (theme and look still apply, §3 gameplay does not).
 2. `specs/DECISIONS_LOG.md` — Locked team decisions (`DEC-001` onwards).
 3. `specs/OPEN_QUESTIONS.md` — Pending & locked answers to title and edge-case mechanics (synced with GitHub Issue #1).
-4. `specs/DESIGN_SPEC.md` — Authoritative UI system, state machine diagram, and balance math *(created first after Phase 0)*.
+4. `specs/DESIGN_SPEC.md` — Visual tokens and UI system (its state machine and balance math are V1–V3 history).
 5. `specs/ROADMAP.md` — Milestones, exit criteria, and parallel track ownership.
 6. `specs/AGENT_COLLABORATION.md` — Multi-agent workflow, schema lock rules, and PR handoff protocol.
 
 ## 3. Theme vs. Visuals Separation (`DEC-001` — CRITICAL)
 Do **NOT** mix the lore/theme with the visual reference:
-- **Theme / Lore (Copyright-Safe *The Platform*):** Brutal **vertical concrete prison pit**, concrete cells, 2 inmates (`cellmates`) per level, descending **Ration Platform (The Slab)** dropping through the central floor hole, top-to-bottom starvation scarcity, **Gas Blackout & Level Reshuffle**, and a sealed **`CONTRABAND TRAY`**. Avoid literal film IP ("The Platform", "El Hoyo", "Vertical Self-Management Center", character names). **STRICTLY NO** zombie, virus, CEDA, bunker-pod, or quarantine/biohazard lore or copy.
+- **Theme / Lore (Copyright-Safe *The Platform*):** Brutal **vertical concrete prison pit**, concrete cells, up to 3 inmates (`cellmates`) per level, descending **Ration Platform (The Slab)** dropping through the central floor hole, top-to-bottom starvation scarcity, the nightly **Lift** with a weight limit, and a **Gas Blackout & Level Reshuffle**. Avoid literal film IP ("The Platform", "El Hoyo", "Vertical Self-Management Center", character names). **STRICTLY NO** zombie, virus, CEDA, bunker-pod, or quarantine/biohazard lore or copy.
 - **Visuals / UI Style ONLY (*Left 4 Dead 2*):** Apply *L4D2* strictly to the **HUD aesthetic** (grindhouse wet-concrete palette, stencil display fonts, film grain, low-HP bleed-out vignette, bone-white SVG silhouettes, chapter-card interstitials like `DAY 03 // CONCRETE PIT — INMATES ALIVE: 6/10`).
 
 ## 4. Centralized Title Constant
@@ -51,6 +52,6 @@ Do **NOT** mix the lore/theme with the visual reference:
 Follow `specs/AGENT_COLLABORATION.md`:
 - **Commit & Push to `main` (`DEC-002`):** Whenever an agent finishes a task and commits, it **MUST also push directly to `main`** (`git pull --rebase origin main && git push origin main`) so every teammate stays synced immediately.
 - Respect track file ownership boundaries (`convex/`, `src/components/hud/`, `src/lib/audio.ts`, `src/components/icons/`, `specs/`).
-- **Schema Lock:** `convex/schema.ts` and `src/config/game.ts` are shared contracts — commit and push them as small, dedicated standalone commits to `main` first so teammates can pull before building on them.
+- **Schema Lock:** `convex/schema.ts`, `src/game/rules.ts` and `src/game/types.ts` are shared contracts — commit and push them as small, dedicated standalone commits to `main` first so teammates can pull before building on them.
 - Optional feature branches (`feat/<track>-<slug>`, `fix/<slug>`, `spec/<slug>`) or `git worktree` may be used for parallel local sessions or risky experiments, then merged and pushed to `main`.
 - Include the handoff template from `specs/AGENT_COLLABORATION.md` in commit notes, Issue comments, or optional PR descriptions so teammates' Antigravity agents have full context.

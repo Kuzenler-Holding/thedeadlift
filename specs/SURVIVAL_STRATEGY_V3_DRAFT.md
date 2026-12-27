@@ -1,3 +1,5 @@
+> **History only.** Replaced by [`GAME_DESIGN_V4.md`](./GAME_DESIGN_V4.md) (`DEC-023`).
+
 # SURVIVAL-STRATEGY V3 DRAFT — The Dead Lift
 
 > Unified V3.0 design draft synthesizing board consensus `#39`–`#46` onto the live 2D Concrete Cell codebase (`5679db8` + Wave 3 unification).

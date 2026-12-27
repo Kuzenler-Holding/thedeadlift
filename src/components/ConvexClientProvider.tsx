@@ -43,7 +43,7 @@ class ConvexErrorBoundary extends Component<
 
   private handleRecover = () => {
     try {
-      window.sessionStorage.removeItem("deadlift_room_id");
+      window.sessionStorage.removeItem("deadlift_pit");
     } catch {
       // Ignore storage access errors
     }

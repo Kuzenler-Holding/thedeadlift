@@ -1,70 +1,70 @@
 "use client";
 
-import React from "react";
-import { useGameSession } from "@/lib/useGameSession";
-import { ConvexPositionSync } from "@/components/ConvexPositionSync";
-import { LobbyView } from "@/components/lobby/LobbyView";
-import { TacticalCockpit } from "@/components/hud/TacticalCockpit";
+import React, { useRef, useState } from "react";
+import { PitCanvas, type PitCanvasHandle, type PitContext } from "@/components/game/PitCanvas";
+import { MatchHud } from "@/components/hud/MatchHud";
+import { LobbyScreen } from "@/components/lobby/LobbyScreen";
+import { TitleScreen } from "@/components/lobby/TitleScreen";
+import { usePitSession } from "@/lib/usePitSession";
+
+const NOTHING: PitContext = {
+  eat: false,
+  crank: false,
+  jam: false,
+  ride: false,
+  riding: false,
+  peeking: false,
+  shoveTarget: null,
+};
 
 export function GameShell() {
-  const {
-    mode,
-    room,
-    error,
-    busy,
-    createRoom,
-    joinRoom,
-    actions,
-    livePositionsRef,
-  } = useGameSession();
-
-  const floorToWatch = !room
-    ? 0
-    : room.phase === "LOBBY"
-      ? 0
-      : room.self.alive
-        ? room.self.floor
-        : (room.activeCctv?.targetFloor ??
-          (room.slab.currentFloor > 0 ? room.slab.currentFloor : 1));
-
-  const positionSyncNode = room ? (
-    <ConvexPositionSync
-      roomId={room.roomId}
-      floor={floorToWatch}
-      selfId={room.self.id}
-      enabled={mode === "CONVEX"}
-      livePositionsRef={livePositionsRef}
-    />
-  ) : null;
-
-  if (!room || room.phase === "LOBBY") {
-    return (
-      <>
-        {positionSyncNode}
-        <LobbyView
-          mode={mode}
-          room={room}
-          error={error}
-          busy={busy}
-          onCreateRoom={createRoom}
-          onJoinRoom={joinRoom}
-          actions={actions}
-          livePositionsRef={livePositionsRef}
-        />
-      </>
-    );
-  }
+  const session = usePitSession();
+  const { view, act, leave, error, busy } = session;
+  const controls = useRef<PitCanvasHandle | null>(null);
+  const [ctx, setCtx] = useState<PitContext>(NOTHING);
+  const [typing, setTyping] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   return (
     <>
-      {positionSyncNode}
-      <TacticalCockpit
-        room={room}
-        actions={actions}
-        busy={busy}
-        error={error}
-        livePositionsRef={livePositionsRef}
+      <div className="fixed inset-0">
+      <PitCanvas
+        ref={controls}
+        view={view}
+        act={act}
+        move={session.move}
+        livePositionsRef={session.livePositionsRef}
+        inputEnabled={Boolean(view) && !typing}
+        onContext={setCtx}
+        onSelectPlayer={setSelectedId}
+        selectedId={selectedId}
       />
+      </div>
+      {!view ? (
+        <TitleScreen mode={session.mode} busy={busy} error={error} create={session.create} join={session.join} />
+      ) : view.phase === "LOBBY" ? (
+        <LobbyScreen
+          view={view}
+          act={act}
+          leave={leave}
+          busy={busy}
+          error={error}
+          controls={controls}
+          onTyping={setTyping}
+        />
+      ) : (
+        <MatchHud
+          view={view}
+          act={act}
+          leave={leave}
+          error={error}
+          ctx={ctx}
+          controls={controls}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onTyping={setTyping}
+        />
+      )}
     </>
   );
 }

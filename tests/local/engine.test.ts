@@ -1,183 +1,221 @@
-// @vitest-environment jsdom
-import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { useLocalGameSession } from "../../src/lib/localEngine";
-import type { ClientRoomState } from "../../src/types/game";
-import { setupFakes, teardownFakes } from "../helpers";
-import { checkOutcome } from "../invariants";
+import { describe, expect, test } from "vitest";
+import { advance, alive, applyAction, createGame, joinGame, leaveGame, nextWake, slabFloor, viewFor, weigh, whereIs } from "@/game/engine";
+import { newBrain } from "@/game/bots";
+import { ROOM, RULES, gluttonCount, inHole } from "@/game/rules";
+import type { GameState, PlayerState } from "@/game/types";
 
-afterEach(() => {
-  cleanup();
-  teardownFakes();
+function lobby(n: number, seed = 7): GameState {
+  const s = createGame({ code: "T", name: "A0", session: "s0", look: 0, fillBots: false, seed, now: 0 });
+  for (let i = 1; i < n; i++) joinGame(s, { name: `A${i}`, session: `s${i}`, look: i });
+  return s;
+}
+/** Humans only, parked at the start of FEED. */
+function feeding(n = 6, seed = 7): GameState {
+  const s = lobby(n, seed);
+  applyAction(s, "p1", { type: "START" }, 0);
+  advance(s, s.phaseEndsAt);
+  expect(s.phase).toBe("FEED");
+  return s;
+}
+const now = (s: GameState) => s.accruedAt;
+const onFloor = (s: GameState, f: number) => alive(s).filter((p) => p.floor === f);
+function stand(p: PlayerState, x: number, y: number) { p.x = x; p.y = y; p.path = []; }
+function toLift(s: GameState) { while (s.phase === "FEED") advance(s, nextWake(s)); }
+const setRoles = (s: GameState, ids: string[]) => s.players.forEach((p) => (p.role = ids.includes(p.id) ? "GLUTTON" : "INMATE"));
+
+describe("lobby", () => {
+  test("bots fill to the default and make room for people", () => {
+    const s = createGame({ code: "T", name: "can", session: "a", look: 0, fillBots: true, seed: 1, now: 0 });
+    expect(s.players).toHaveLength(RULES.DEFAULT_PLAYERS);
+    joinGame(s, { name: "can", session: "b", look: 1 });
+    expect(s.players).toHaveLength(RULES.DEFAULT_PLAYERS);
+    expect(new Set(s.players.map((p) => p.name)).size).toBe(s.players.length);
+    expect(joinGame(s, { name: "x", session: "b", look: 1 }).name).toBe("CAN 2");
+  });
+  test("needs enough people, a host, and a name", () => {
+    const s = lobby(3);
+    expect(() => applyAction(s, "p1", { type: "START" }, 0)).toThrow();
+    expect(() => applyAction(lobby(5), "p2", { type: "START" }, 0)).toThrow();
+    expect(() => joinGame(s, { name: " !! ", session: "z", look: 0 })).toThrow();
+  });
+  test("Turkish names survive", () => {
+    expect(joinGame(lobby(1), { name: "Çağrı", session: "q", look: 0 }).name).toBe("ÇAĞRI");
+  });
 });
 
-const COVERT_ACTION =
-  /LACED|AMBUSH|TENDED|STASHED|FORCE-ATE|PACT ->|CCTV|SNAG|CURED|POISONED \(|OWN DISH|RIVAL DISH|EMPTY SEAT DISH|RESTED/;
+describe("the slab", () => {
+  test("eating takes time, feeds you, and is counted against the cell", () => {
+    const s = feeding();
+    advance(s, s.slabNextAt);
+    const f = slabFloor(s);
+    const p = onFloor(s, f)[0];
+    stand(p, 140, 60);
+    applyAction(s, p.id, { type: "EAT" }, now(s));
+    expect(p.ateToday).toBe(0);
+    advance(s, now(s) + RULES.EAT_MS);
+    expect(p.ateToday).toBe(1);
+    expect(p.life).toBe(RULES.LIFE_START + RULES.LIFE_PER_PLATE);
+    expect(s.taken[f - 1]).toBe(1);
+  });
+  test("the slab leaving takes a half-eaten plate with it", () => {
+    const s = feeding();
+    advance(s, s.slabNextAt);
+    const p = onFloor(s, slabFloor(s))[0];
+    stand(p, 140, 60);
+    advance(s, s.slabNextAt - 200);
+    applyAction(s, p.id, { type: "EAT" }, now(s));
+    advance(s, now(s) + RULES.EAT_MS);
+    expect(p.ateToday).toBe(0);
+    expect(s.plates.every((x) => x.state === "FULL")).toBe(true);
+  });
+  test("nobody eats out of reach or on another level", () => {
+    const s = feeding();
+    advance(s, s.slabNextAt);
+    const [a] = onFloor(s, slabFloor(s));
+    stand(a, 280, 200);
+    expect(() => applyAction(s, a.id, { type: "EAT" }, now(s))).toThrow(/CLOSER/);
+    const [b] = onFloor(s, slabFloor(s) + 1);
+    expect(() => applyAction(s, b.id, { type: "EAT" }, now(s))).toThrow(/NOT HERE/);
+  });
+  test("riding carries you down a level", () => {
+    const s = feeding();
+    advance(s, s.slabNextAt);
+    const p = onFloor(s, 1)[0];
+    stand(p, 140, 60);
+    applyAction(s, p.id, { type: "RIDE", on: true }, now(s));
+    advance(s, s.slabNextAt);
+    expect(() => applyAction(s, p.id, { type: "RIDE", on: false }, now(s))).toThrow();
+    advance(s, s.slabNextAt);
+    expect(p.floor).toBe(2);
+    applyAction(s, p.id, { type: "RIDE", on: false }, now(s));
+    expect(inHole(p.x, p.y)).toBe(false);
+  });
+});
 
-async function session(seed: number) {
-  setupFakes(seed);
-  const hook = renderHook(() => useLocalGameSession());
-  const run = async (fn: () => unknown) => {
-    await act(async () => {
-      await fn();
-    });
-  };
-  const tick = (ms = 500) => run(() => vi.advanceTimersByTimeAsync(ms));
-  const room = () => hook.result.current.room!;
-  await run(() => hook.result.current.createRoom("SOLO", true));
-  const runUntil = async (done: (r: ClientRoomState) => boolean, each?: () => unknown) => {
-    for (let i = 0; i < 4000; i++) {
-      if (done(room())) return room();
-      await tick();
-      await each?.();
+describe("shoving", () => {
+  test("into the open hole drops one level; at the bottom it kills", () => {
+    const s = feeding(9);
+    const [a, b] = onFloor(s, 1);
+    stand(a, 235, 0); stand(b, 175, 0);
+    applyAction(s, a.id, { type: "SHOVE", targetId: b.id, x: 235, y: 0, tx: 175, ty: 0 }, now(s));
+    expect(b.floor).toBe(2);
+    expect(b.life).toBe(RULES.LIFE_START - RULES.LIFE_FALL);
+    expect(() => applyAction(s, a.id, { type: "SHOVE", targetId: b.id, x: 0, y: 0, tx: 0, ty: 0 }, now(s))).toThrow();
+    const [c, d] = onFloor(s, s.floors);
+    applyAction(s, c.id, { type: "SHOVE", targetId: d.id, x: 235, y: 0, tx: 175, ty: 0 }, now(s));
+    expect(d.death?.cause).toBe("FELL");
+  });
+  test("with the slab in the hole you only stumble", () => {
+    const s = feeding(9);
+    advance(s, s.slabNextAt);
+    const [a, b] = onFloor(s, slabFloor(s));
+    applyAction(s, a.id, { type: "SHOVE", targetId: b.id, x: 235, y: 0, tx: 175, ty: 0 }, now(s));
+    expect(b.floor).toBe(a.floor);
+    expect(inHole(b.x, b.y)).toBe(false);
+  });
+});
+
+describe("the lift", () => {
+  test("polite inmates climb clean; a glutton's plate weighs double; jams weigh the lift", () => {
+    const s = feeding();
+    setRoles(s, ["p1"]);
+    s.winches.forEach((w) => { w.work = RULES.WINCH_WORK_MS; });
+    toLift(s);
+    expect(s.phase).toBe("LIFT");
+    s.players.forEach((p) => (p.ateToday = 1));
+    const fair = weigh(s, alive(s));
+    expect(fair.loadKg).toBe(6 * (RULES.KG_BODY + RULES.KG_PLATE) + RULES.KG_PLATE);
+    expect(fair.loadKg).toBeLessThanOrEqual(fair.limitKg);
+    s.winches[0].state = "JAMMED";
+    expect(weigh(s, alive(s)).limitKg).toBe(fair.limitKg - RULES.KG_WINCH_JAM);
+  });
+  test("most fingers goes over; a tie saves everyone", () => {
+    for (const tie of [false, true]) {
+      const s = feeding();
+      setRoles(s, ["p2", "p3"]);
+      toLift(s);
+      const ids = alive(s).map((p) => p.id);
+      const [a, b, c, d, e] = ids;
+      applyAction(s, a, { type: "POINT", target: b }, now(s));
+      applyAction(s, c, { type: "POINT", target: b }, now(s));
+      if (tie) for (const x of [d, e]) applyAction(s, x, { type: "POINT", target: a }, now(s));
+      advance(s, s.phaseEndsAt);
+      expect(s.players.filter((p) => p.death?.cause === "THROWN").map((p) => p.id)).toEqual(tie ? [] : [b]);
     }
-    throw new Error(`STUCK in ${room().phase} day ${room().day}`);
-  };
-  return { hook, run, tick, room, runUntil, actions: () => hook.result.current.actions };
-}
+  });
+  test("only gluttons can jam, and the cellmates cannot tell", () => {
+    const s = feeding();
+    const [a, b] = onFloor(s, 1);
+    setRoles(s, [a.id]);
+    for (const p of [a, b]) stand(p, ROOM.WINCH.x, ROOM.WINCH.y);
+    expect(() => applyAction(s, b.id, { type: "CRANK", jam: true }, now(s))).toThrow();
+    applyAction(s, a.id, { type: "CRANK", jam: true }, now(s));
+    const seen = viewFor(s, b.id, now(s), "r")!;
+    expect(seen.players.find((p) => p.id === a.id)?.doing).toBe("CRANK");
+    expect(JSON.stringify({ ...seen, serverNow: 0 })).not.toMatch(/JAM/);
+    advance(s, now(s) + RULES.WINCH_WORK_MS);
+    expect(viewFor(s, b.id, now(s), "r")!.winch.done).toBe(true);
+    toLift(s);
+    expect(s.reports[0].ledger[0].winch).toBe("JAMMED");
+  });
+});
 
-/** Fire one random host action; refusals are part of the game. */
-async function poke(s: Awaited<ReturnType<typeof session>>) {
-  const r = s.room();
-  if (r.phase === "ENDED" || Math.random() > 0.3) return;
-  const a = s.actions();
-  const mate = r.players.find((p) => !p.isSelf && p.alive && Math.abs(p.floor - r.self.floor) === 1);
-  const moves: (() => unknown)[] = [
-    () => a.takeRation?.(),
-    () => a.hoardRation?.(),
-    () => a.resolveThermal?.("SEAL"),
-    () => a.shoveCellmate?.(),
-    () => a.brawlCellmate?.(),
-    () => a.useItem?.("STRIKE"),
-    () => a.eatPocketRation?.(),
-    () => a.passRationDown?.(),
-    () => a.restAtBunk?.(),
-    () => a.peekCctv?.(),
-    () => a.toggleReady?.(),
-    () => a.sendQuickPing?.("MERCY"),
-    () => mate && a.proposePact?.(mate.id, "SAVE_MY_PLATE"),
-  ];
-  await s.run(moves[Math.floor(Math.random() * moves.length)]);
-}
-
-function auditSecrets(r: ClientRoomState) {
-  if (r.phase === "ENDED") return;
-  const where = `day ${r.day} ${r.phase}`;
-  const others = [...r.players, ...r.floors.flatMap((f) => f.inmates), r.cellmate].filter(
-    (p) => p && !p.isSelf
-  );
-  for (const p of others as any[]) {
-    expect([p.role, p.alignment, p.subRole, p.trust], where).toEqual([null, null, null, null]);
-    for (const key of [
-      "hostileActs", "poisonedPending", "poisonedLingering", "pendingThermal", "codeBroken",
-      "gluttonQuota", "restedToday", "attackGateReason", "frameUsed", "warrantUsedToday",
-    ]) {
-      expect(p[key], `${where} ${p.nickname}.${key}`).toBeUndefined();
-    }
-    expect(p.lastAction, where).not.toMatch(COVERT_ACTION);
-    if (p.item === "TAINTED_CAN") expect(p.itemChargesLeft, where).toBe(1);
-  }
-  for (const p of r.activeCctv?.inmates ?? []) {
-    if (p.id !== r.self.id) expect(p.lastAction, where).not.toMatch(COVERT_ACTION);
-  }
-  for (const d of r.slab.tableDishes) {
-    if (d.eatenBy && d.eatenBy !== r.self.nickname) expect(d.eatenFloor, where).toBe(r.self.floor);
-  }
-  for (const e of r.events) {
-    if (e.isHallucination) continue;
-    expect(e.text, where).not.toMatch(/AMBUSH ON|PROVEN JUSTICE|GRUDGE TOKEN|STARVATION RAGE/);
-  }
-  for (const m of Object.values(r.messages).flat()) {
-    expect(m.text, where).not.toContain("[PING]");
-  }
-  for (const pact of r.activePacts ?? []) {
-    if (pact.status !== "BROKEN") expect([pact.fromId, pact.toId], where).toContain(r.self.id);
-  }
-}
-
-function invariants() {
-  let phase = "";
-  let day = 0;
-  let publicActs = 0;
-  let prevTotalFloors = 0;
-  const prevFloors = new Map<string, number>();
-
-  return (r: ClientRoomState) => {
-    const where = `day ${r.day} ${r.phase}`;
-    const alive = r.players.filter((p) => p.alive);
-    expect(r.day, where).toBeGreaterThanOrEqual(day);
-    for (const p of r.players) {
-      for (const [name, value, max] of [
-        ["hp", p.hp, 115], ["hunger", p.hunger, 100], ["panic", p.panic, 100], ["energy", p.energy!, 100],
-      ] as const) {
-        expect(value >= 0 && value <= max, `${where} ${name}=${value}`).toBe(true);
-      }
-    }
-    if (r.phase !== "ENDED") {
-      expect(alive.length, where).toBeGreaterThanOrEqual(2);
-      const seats = alive.map((p) => `${p.floor}:${p.slotIndex}`);
-      expect(new Set(seats).size, where).toBe(seats.length);
-      for (const p of alive) {
-        expect(p.floor >= 1 && p.floor <= r.totalFloors && p.slotIndex <= 1, where).toBe(true);
-      }
-      // the public team counter only moves at the blackout
-      if (r.phase !== "PURGE" && r.day === day) expect(r.totalHostileActs, where).toBe(publicActs);
-    }
-    if (r.phase === "CHAPTER_CARD" && phase !== "CHAPTER_CARD") {
-      expect(r.totalFloors, where).toBe(Math.ceil(alive.length / 2));
-      if (r.day > 1 && r.totalFloors >= 3) {
-        for (const p of alive) {
-          const prev = prevFloors.get(p.id);
-          expect(prev === 1 && p.floor === 1, `${where} LVL01 twice`).toBe(false);
-          expect(prev === prevTotalFloors && p.floor === r.totalFloors, `${where} bottom twice`).toBe(false);
+describe("secrets", () => {
+  test("a living inmate never receives roles, sessions, plate counts or far-off cells", () => {
+    for (let seed = 1; seed < 12; seed++) {
+      const s = lobby(8, seed);
+      applyAction(s, "p1", { type: "START" }, 0);
+      s.players.slice(1).forEach((p) => { p.brain = newBrain(s); });
+      for (let i = 0; i < 700 && s.phase !== "ENDED"; i++) {
+        advance(s, nextWake(s));
+        const me = s.players[0];
+        if (!me.alive || (s.phase as string) === "ENDED") break;
+        const v = viewFor(s, me.id, now(s), "r")!;
+        const raw = JSON.stringify(v);
+        expect(raw).not.toMatch(/"session"|"brain"|suspicion|"s\d"/);
+        for (const p of v.players) {
+          const real = s.players.find((x) => x.id === p.id)!;
+          if (p.id === me.id || !p.alive) continue;
+          if (!(me.role === "GLUTTON" && real.role === "GLUTTON")) expect(p.role).toBeNull();
+          expect(p.stats).toBeNull();
+          if (s.phase === "FEED" && real.floor !== me.floor && !me.peeking) {
+            expect([p.floor, p.x, p.life]).toEqual([null, 0, null]);
+          }
         }
       }
     }
-    if (r.phase === "PURGE") {
-      for (const p of alive) prevFloors.set(p.id, p.floor);
-      prevTotalFloors = r.totalFloors;
-    }
-    if (r.phase === "ENDED") checkOutcome(r, r.players);
-    phase = r.phase;
-    day = r.day;
-    publicActs = r.totalHostileActs ?? 0;
-  };
-}
+  });
+});
 
-describe("local solo matches", () => {
-  it.each([1, 2, 3, 4, 5, 6])("seed %i runs to ENDED with invariants and no leaks", async (seed) => {
-    const s = await session(seed * 37);
-    await s.run(() => s.actions().startMatch());
-    expect(s.room().players.length).toBe(8);
-    const check = invariants();
-    const end = await s.runUntil(
-      (r) => r.phase === "ENDED",
-      async () => {
-        check(s.room());
-        auditSecrets(s.room());
-        await poke(s);
+describe("whole matches", () => {
+  test("every size ends, and bots never stand in the hole or cheat death", () => {
+    for (const n of [4, 5, 7, 8, 11, 12]) for (let seed = 1; seed <= 12; seed++) {
+      const s = lobby(n, seed * 31);
+      applyAction(s, "p1", { type: "START" }, 0);
+      expect(s.players.filter((p) => p.role === "GLUTTON")).toHaveLength(gluttonCount(n));
+      s.players.forEach((p) => { p.bot = true; p.brain = newBrain(s); });
+      let guard = 0;
+      while (s.phase !== "ENDED") {
+        const t = nextWake(s);
+        advance(s, t);
+        if (++guard > 20_000) throw new Error("stuck");
+        for (const p of alive(s)) {
+          expect(p.life).toBeGreaterThan(0);
+          expect(p.life).toBeLessThanOrEqual(RULES.LIFE_MAX);
+          if (s.phase === "FEED" && !p.riding) {
+            const at = whereIs(p, t);
+            expect(inHole(at.x, at.y, -6)).toBe(false);
+          }
+        }
       }
-    );
-    expect(end.winnerType).toBeTruthy();
-    check(end);
+      expect(s.winner).toBeTruthy();
+    }
   });
-
-  it.each(["DROP", "LOCKDOWN"])("reset during %s leaves a quiet lobby", async (phase) => {
-    const s = await session(8);
-    await s.run(() => s.actions().startMatch());
-    await s.runUntil((r) => r.phase === phase);
-    await s.run(() => s.actions().resetMatch());
-    await s.tick(120_000);
-    expect(s.room()).toMatchObject({ phase: "LOBBY", day: 0, totalHostileActs: 0 });
-    expect(s.room().players.length).toBe(1);
-    expect(vi.getTimerCount()).toBe(1); // only the snapshot refresh interval
-  });
-
-  it("unmounting mid-match leaves no timers", async () => {
-    const s = await session(9);
-    await s.run(() => s.actions().startMatch());
-    await s.runUntil((r) => r.phase === "DROP");
-    s.hook.unmount();
-    expect(vi.getTimerCount()).toBe(0);
+  test("walking out hands your body to a bot and the host seat to a person", () => {
+    const s = feeding(5);
+    leaveGame(s, "p1", now(s));
+    expect(s.players[0].bot).toBe(true);
+    expect(s.hostId).toBe(s.players[1].id);
+    while (s.phase !== "ENDED") advance(s, nextWake(s));
   });
 });

@@ -1,3 +1,5 @@
+> **History only.** Replaced by [`GAME_DESIGN_V4.md`](./GAME_DESIGN_V4.md) (`DEC-023`).
+
 # DESIGN: ROLES, WIN CONDITIONS, PVP & COMMS — The Dead Lift
 
 > Authoritative multiplayer design proposal for **core archetype**, **8–10 friend role balance**, **win-condition resolution**, **open-but-costly PvP**, and **floor/comms architecture** for **The Dead Lift** (`GAME_TITLE` in `src/config/game.ts`).

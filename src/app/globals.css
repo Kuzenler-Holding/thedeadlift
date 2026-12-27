@@ -10,6 +10,8 @@
   --color-pit-signal: #b8c94a;
   --color-pit-amber: #d4a72c;
   --color-pit-blood: #c62828;
+  /* Same red, bright enough to read as small text */
+  --color-pit-alarm: #e5534b;
 }
 
 @theme inline {
@@ -75,10 +77,10 @@
 @keyframes bleedPulse {
   0%,
   100% {
-    box-shadow: inset 0 0 70px rgba(198, 40, 40, 0.55);
+    box-shadow: inset 0 0 60px rgba(198, 40, 40, 0.3);
   }
   50% {
-    box-shadow: inset 0 0 115px rgba(198, 40, 40, 0.85);
+    box-shadow: inset 0 0 90px rgba(198, 40, 40, 0.5);
   }
 }
 
@@ -86,190 +88,99 @@
   pointer-events: none;
   position: fixed;
   inset: 0;
-  z-index: 55;
+  z-index: 0;
   animation: bleedPulse 1.4s ease-in-out infinite;
 }
 
-.pit-desaturate {
-  filter: saturate(0.45) contrast(1.08);
+/* Chapter cards slam in like a stamped plate */
+@keyframes cardSlam {
+  0% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
 }
 
-/* Low-Hunger amber warning edge pulse (< 35 HUNGER) */
-@keyframes hungerAmberPulse {
+.pit-slam {
+  animation: cardSlam 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+/* Failing fluorescent tube */
+@keyframes tubeFlicker {
+  0%,
+  6%,
+  11%,
+  100% {
+    opacity: 1;
+  }
+  3%,
+  9% {
+    opacity: 0.35;
+  }
+}
+
+.pit-flicker {
+  animation: tubeFlicker 1.6s steps(1) 1;
+}
+
+/* Overweight lift */
+@keyframes strain {
   0%,
   100% {
-    box-shadow: inset 0 0 46px rgba(212, 167, 44, 0.2);
-  }
-  50% {
-    box-shadow: inset 0 0 78px rgba(212, 167, 44, 0.38);
-  }
-}
-
-.pit-hunger-warn {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  z-index: 53;
-  animation: hungerAmberPulse 2.4s ease-in-out infinite;
-}
-
-/* Thermal Containment Override — SCORCH (amber-red pulse) */
-@keyframes thermalScorchPulse {
-  0%,
-  100% {
-    box-shadow:
-      inset 0 0 0 2px rgba(212, 167, 44, 0.52),
-      inset 0 0 68px rgba(198, 40, 40, 0.42),
-      inset 0 0 110px rgba(212, 167, 44, 0.24);
-  }
-  50% {
-    box-shadow:
-      inset 0 0 0 3px rgba(198, 40, 40, 0.8),
-      inset 0 0 96px rgba(198, 40, 40, 0.68),
-      inset 0 0 140px rgba(212, 167, 44, 0.36);
-  }
-}
-
-.pit-thermal-scorch {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  z-index: 53;
-  animation: thermalScorchPulse 1.15s ease-in-out infinite;
-}
-
-/* Thermal Containment Override — CRYO_FREEZE (bone-steel frost only, ZERO cyan) */
-@keyframes thermalFreezePulse {
-  0%,
-  100% {
-    box-shadow:
-      inset 0 0 0 2px rgba(228, 224, 211, 0.46),
-      inset 0 0 64px rgba(133, 132, 121, 0.45),
-      inset 0 0 105px rgba(228, 224, 211, 0.18);
-  }
-  50% {
-    box-shadow:
-      inset 0 0 0 3px rgba(228, 224, 211, 0.78),
-      inset 0 0 96px rgba(133, 132, 121, 0.62),
-      inset 0 0 135px rgba(228, 224, 211, 0.32);
-  }
-}
-
-.pit-thermal-freeze {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  z-index: 53;
-  animation: thermalFreezePulse 1.35s ease-in-out infinite;
-}
-
-/* Elevated-Panic subtle CRT scanlines (35 - 64 PANIC) */
-@keyframes crtFlickerMild {
-  0%,
-  100% {
-    opacity: 0.06;
-  }
-  50% {
-    opacity: 0.11;
-  }
-}
-
-.pit-panic-crt-mild {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  z-index: 54;
-  background: repeating-linear-gradient(
-    0deg,
-    rgba(228, 224, 211, 0.05) 0px,
-    rgba(228, 224, 211, 0.05) 1px,
-    transparent 1px,
-    transparent 4px
-  );
-  animation: crtFlickerMild 0.75s steps(2) infinite;
-}
-
-/* High-Panic CRT static scanline cue (>= 65 PANIC) */
-@keyframes crtFlicker {
-  0%,
-  100% {
-    opacity: 0.16;
-    transform: translateY(0);
+    transform: translate(0, 0);
   }
   25% {
-    opacity: 0.25;
-    transform: translateY(1px);
-  }
-  50% {
-    opacity: 0.12;
-    transform: translateY(-1px);
+    transform: translate(-1px, 1px);
   }
   75% {
-    opacity: 0.28;
-    transform: translateY(0);
+    transform: translate(1px, -1px);
   }
 }
 
-.pit-panic-crt {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  z-index: 54;
-  background: repeating-linear-gradient(
-    0deg,
-    rgba(228, 224, 211, 0.1) 0px,
-    rgba(228, 224, 211, 0.1) 1px,
-    transparent 1px,
-    transparent 3px
-  );
-  animation: crtFlicker 0.28s steps(2) infinite;
+.pit-strain {
+  animation: strain 0.18s linear infinite;
 }
 
-/* CCTV grainy scanline overlay */
-.pit-cctv-scanlines {
-  background: repeating-linear-gradient(
-    0deg,
-    rgba(184, 201, 74, 0.07) 0px,
-    rgba(184, 201, 74, 0.07) 1px,
-    rgba(12, 13, 11, 0.25) 1px,
-    rgba(12, 13, 11, 0.25) 3px
-  );
+/* Hold-to-use controls: no long-press menus, no scroll stealing */
+.pit-hold {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.pit-stick {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .pit-stick {
+    display: block;
+  }
+
+  .pit-keycap {
+    display: none;
+  }
 }
 
 /* Calm pulsing/flicker effects for users preferring reduced motion */
 @media (prefers-reduced-motion: reduce) {
   .pit-bleedout {
     animation: none;
-    box-shadow: inset 0 0 85px rgba(198, 40, 40, 0.65);
+    box-shadow: inset 0 0 75px rgba(198, 40, 40, 0.4);
   }
 
-  .pit-hunger-warn {
+  .pit-slam,
+  .pit-flicker,
+  .pit-strain {
     animation: none;
-    box-shadow: inset 0 0 56px rgba(212, 167, 44, 0.28);
-  }
-
-  .pit-thermal-scorch {
-    animation: none;
-    box-shadow:
-      inset 0 0 0 2px rgba(198, 40, 40, 0.72),
-      inset 0 0 80px rgba(198, 40, 40, 0.48);
-  }
-
-  .pit-thermal-freeze {
-    animation: none;
-    box-shadow:
-      inset 0 0 0 2px rgba(228, 224, 211, 0.62),
-      inset 0 0 76px rgba(133, 132, 121, 0.48);
-  }
-
-  .pit-panic-crt-mild {
-    animation: none;
-    opacity: 0.08;
-  }
-
-  .pit-panic-crt {
-    animation: none;
-    opacity: 0.16;
   }
 }
 

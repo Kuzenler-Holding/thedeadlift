@@ -1,3 +1,5 @@
+> **History only.** Replaced by [`GAME_DESIGN_V4.md`](./GAME_DESIGN_V4.md) (`DEC-023`).
+
 # ARCHITECTURE V2 — Conflict Rulings, Scope Cut & Integration Contract
 
 > Authoritative Lead Architect contract for **The Dead Lift** (`GAME_TITLE` in `src/config/game.ts`).

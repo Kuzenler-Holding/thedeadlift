@@ -444,13 +444,13 @@ export async function renderOgCard(): Promise<ImageResponse> {
               color: "#858479",
             }}
           >
-            <span style={{ color: "#E4E0D3" }}>2 INMATES / FLOOR</span>
+            <span style={{ color: "#E4E0D3" }}>FOOD GOES DOWN</span>
             <span style={{ color: "#2C3028" }}>{"//"}</span>
-            <span style={{ color: "#B8C94A" }}>ORDER VS. RAVAGERS</span>
+            <span style={{ color: "#B8C94A" }}>PEOPLE GO UP</span>
             <span style={{ color: "#2C3028" }}>{"//"}</span>
-            <span style={{ color: "#D4A72C" }}>DESCENDING SLAB</span>
+            <span style={{ color: "#D4A72C" }}>SOMEONE COMES OFF</span>
             <span style={{ color: "#2C3028" }}>{"//"}</span>
-            <span style={{ color: "#E4E0D3" }}>BROWSER MULTIPLAYER</span>
+            <span style={{ color: "#E4E0D3" }}>4-12 PLAYERS</span>
           </div>
         </div>
       </div>

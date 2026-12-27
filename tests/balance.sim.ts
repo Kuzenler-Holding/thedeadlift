@@ -1,76 +1,48 @@
-import { afterEach, it } from "vitest";
-import { getHostileTargets } from "../src/config/game";
-import { lobby, mut, setupFakes, teardownFakes } from "./helpers";
+import { expect, test } from "vitest";
+import { advance, alive, applyAction, createGame, joinGame, nextWake } from "@/game/engine";
+import { newBrain } from "@/game/bots";
+import type { GameState } from "@/game/types";
 
-// Bot-only matches, report only. `npm run sim`.
-// Env: SIM_SIZES=5,8,12  SIM_DAYS=5  SIM_SEEDS=100  SIM_SEED_BASE=1  SIM_RAW=1
-const env: Record<string, string | undefined> = (globalThis as any).process?.env ?? {};
-const SIZES = (env.SIM_SIZES ?? "5,8,12").split(",").map(Number);
-const DAYS = Number(env.SIM_DAYS ?? 5);
-const SEEDS = Number(env.SIM_SEEDS ?? 100);
-const BASE = Number(env.SIM_SEED_BASE ?? 1);
-
-afterEach(teardownFakes);
-
-const tally = (into: Record<string, number>, key: string) => (into[key] = (into[key] ?? 0) + 1);
-const pct = (counts: Record<string, number>, total: number) =>
-  Object.entries(counts)
-    .sort((a, b) => b[1] - a[1])
-    .map(([k, v]) => `${k} ${((100 * v) / total).toFixed(0)}%`)
-    .join(", ");
-
-it.each(SIZES)("balance report: %i inmates", async (count) => {
-  const winners: Record<string, number> = {};
-  const causes: Record<string, number> = {};
-  const survivors: number[][] = [];
-  const raw: [string, number, number, number][] = [];
-  let deaths = 0;
-  let hostile = 0;
-
-  for (let seed = BASE; seed < BASE + SEEDS; seed++) {
-    setupFakes(seed * 7919 + count);
-    const m = await lobby({ count, allBots: false });
-    if (DAYS !== 5) {
-      await m.t.mutation(mut("game:setMaxDays"), { roomId: m.roomId, sessionId: m.host, maxDays: DAYS });
-    }
-    await m.start();
-    for (const p of await m.players()) await m.patch(p._id, { isBot: true });
-    let counted = 0;
-    const record = async () => {
-      const room = await m.room();
-      if ((room.phase === "PURGE" || room.phase === "ENDED") && counted < room.day) {
-        counted = room.day;
-        (survivors[room.day - 1] ??= []).push((await m.players()).filter((p) => p.alive).length);
-      }
-    };
-    const room = await m.runUntil((r) => r.phase === "ENDED", record);
-    const players = await m.players();
-    tally(winners, room.winnerType);
-    hostile += room.totalHostileActs;
-    const alive = players.filter((p) => p.alive);
-    const ravagers = alive.filter((p) => p.alignment === "RAVAGERS").length;
-    raw.push([room.winnerType, room.totalHostileActs, ravagers, alive.length - ravagers]);
-    for (const p of players) {
-      if (p.alive) continue;
-      deaths++;
-      tally(causes, String(p.deathReason).replace(/ \(.*\)$/, ""));
-    }
-    teardownFakes();
+/** Full bot-only match; the host seat gets a brain as well. */
+export function playOut(players: number, seed: number): GameState {
+  const s = createGame({ code: "SIM", name: "HOST", session: "h", look: 0, fillBots: players >= 8, seed, now: 0 });
+  for (let i = s.players.length; i < players; i++) joinGame(s, { name: `P${i}`, session: `s${i}`, look: i });
+  if (players < 8) s.fillBots = false;
+  applyAction(s, "p1", { type: "START" }, 0);
+  for (const p of s.players) {
+    p.bot = true;
+    p.brain ??= newBrain(s);
   }
+  for (let guard = 0; s.phase !== "ENDED"; guard++) {
+    if (guard > 50_000) throw new Error("match never ended");
+    advance(s, nextWake(s));
+  }
+  return s;
+}
 
-  const perDay = survivors
-    .map((v, i) => `D${i + 1} ${(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2)} (n=${v.length})`)
-    .join(" · ");
-  const { parity, dominance } = getHostileTargets(count, DAYS);
-  console.log(
-    [
-      `\n=== ${count} inmates, ${DAYS} days, ${SEEDS} matches from seed ${BASE} ===`,
-      `targets: parity ${parity}, dominance ${dominance}`,
-      `winners: ${pct(winners, SEEDS)}`,
-      `mean alive after day (matches still running): ${perDay}`,
-      `deaths per match ${(deaths / SEEDS).toFixed(2)}: ${pct(causes, deaths)}`,
-      `team hostile acts per match ${(hostile / SEEDS).toFixed(1)}`,
-      ...(env.SIM_RAW ? [`RAW ${JSON.stringify({ count, days: DAYS, raw })}`] : []),
-    ].join("\n")
-  );
-});
+const MATCHES = 300;
+for (const n of [4, 6, 8, 10, 12]) {
+  test(`${n} players`, () => {
+    let inmates = 0, days = 0, dead = 0, ms = 0;
+    const why: Record<string, number> = {}, causes: Record<string, number> = {}, nights: Record<string, number> = {};
+    let threwGlutton = 0, thrown = 0;
+    for (let i = 0; i < MATCHES; i++) {
+      const s = playOut(n, i * 7919 + 1);
+      if (s.winner === "INMATES") inmates++;
+      days += s.day; ms += s.phaseStartedAt;
+      dead += s.players.length - alive(s).length;
+      why[s.winReason] = (why[s.winReason] ?? 0) + 1;
+      for (const p of s.players) if (p.death) causes[p.death.cause] = (causes[p.death.cause] ?? 0) + 1;
+      for (const r of s.reports) {
+        nights[r.outcome] = (nights[r.outcome] ?? 0) + 1;
+        if (r.thrownId) { thrown++; if (r.thrownRole === "GLUTTON") threwGlutton++; }
+      }
+    }
+    const pct = (x: number) => `${Math.round((x / MATCHES) * 100)}%`;
+    console.log(`\n${n}p inmates ${pct(inmates)} | days ${(days / MATCHES).toFixed(1)} | ${(ms / MATCHES / 60000).toFixed(1)} min | deaths ${(dead / MATCHES).toFixed(1)} | throws hit glutton ${Math.round((threwGlutton / thrown) * 100)}%`,
+      "\n  causes/match", Object.fromEntries(Object.entries(causes).map(([k, v]) => [k, (v / MATCHES).toFixed(2)])),
+      "\n  nights/match", Object.fromEntries(Object.entries(nights).map(([k, v]) => [k, (v / MATCHES).toFixed(2)])),
+      "\n ", Object.fromEntries(Object.entries(why).map(([k, v]) => [k, pct(v)])));
+    expect(inmates).toBeGreaterThan(0);
+  });
+}

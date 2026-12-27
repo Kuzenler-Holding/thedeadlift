@@ -1,14 +1,14 @@
 import { GAME_TITLE } from "@/config/game";
 
 export const SITE_DESCRIPTION =
-  "Real-time multiplayer vertical concrete prison survival game. Two inmates per floor, one descending ration slab, hidden alignments, shaft pacts, and nightly blackouts.";
+  "Food goes down, people go up. Share the slab by day, ride the lift by night. If it is too heavy, somebody comes off. A browser game of hunger and blame for 4 to 12 players.";
 
 export const SITE_KEYWORDS = [
   GAME_TITLE,
   "multiplayer social deduction game",
   "browser survival game",
   "vertical prison game",
-  "hidden alignment game",
+  "hidden traitor game",
   "real-time multiplayer game",
   "concrete pit survival",
 ];

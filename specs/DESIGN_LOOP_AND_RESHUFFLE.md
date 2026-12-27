@@ -1,3 +1,5 @@
+> **History only.** Replaced by [`GAME_DESIGN_V4.md`](./GAME_DESIGN_V4.md) (`DEC-023`).
+
 # DESIGN: 1-DAY LOOP, CARRYOVER & RESHUFFLE — The Dead Lift
 
 > Authoritative design proposal for the **1-Day experience**, **Day-to-Day carryover**, **Gas Blackout reshuffle**, and **iconic vertical-pit mechanics** for **The Dead Lift** (`GAME_TITLE` in `src/config/game.ts`), tuned for **8–10 friends**.
