@@ -12,6 +12,7 @@ import { ROOM } from "@/game/rules";
 import type { Action, GameState, PitSession, PitView } from "@/game/types";
 import { applyConvexPositions, type FloorPositionRow } from "@/lib/livePositions";
 import { observeServerNow } from "@/lib/serverClock";
+import { NO_VOICE } from "@/lib/voice";
 import { useMovementSync } from "@/lib/useMovementSync";
 import type { LiveRemotePosition, PlayerFacing } from "@/types/game";
 
@@ -137,6 +138,7 @@ function useLocalPit(setError: (e: string | null) => void): Core {
       stateRef.current = null;
       setView(null);
     },
+    voice: NO_VOICE,
     livePositionsRef,
   };
 }
@@ -253,6 +255,7 @@ function useOnlinePit(setError: (e: string | null) => void): Core {
       if (pitId) leaveMut({ pitId, session }).catch(() => undefined);
       remember(null);
     },
+    voice: NO_VOICE,
     livePositionsRef,
   };
 }
@@ -287,6 +290,7 @@ export function usePitSession(): PitSession {
       act: core.act,
       move: core.move,
       leave: core.leave,
+      voice: core.voice,
       livePositionsRef: core.livePositionsRef,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
