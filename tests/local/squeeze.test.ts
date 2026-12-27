@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { squeeze, unsqueeze } from "../../convex/squeeze";
 import { pack, unpack } from "../../convex/store";
+import { ROOM_VERSION } from "@/lib/roomVersion";
 import { advance, applyAction, createGame, joinGame, nextWake } from "@/game/engine";
 
 /** Every stage of a few whole matches. */
@@ -34,12 +35,18 @@ describe("squeezing a match into its row", () => {
     for (const text of [...odd, ...matches()]) expect(unsqueeze(squeeze(text, 5), 5)).toBe(text);
   });
 
-  it("makes a match less than a third of its size", () => {
+  it("makes a match less than a quarter of its size", () => {
     const all = matches();
     const before = all.reduce((n, x) => n + x.length, 0) / all.length;
     const after = all.reduce((n, x) => n + pack(JSON.parse(x)).byteLength, 0) / all.length;
-    console.log(`${all.length} stages, ${before | 0} -> ${after | 0} bytes`);
-    expect(after).toBeLessThan(before / 3);
+    expect(after).toBeLessThan(before / 4);
+  });
+
+  it("still opens what this version wrote: if this fails, raise ROOM_VERSION and pin a new sample", () => {
+    const pinned = Uint8Array.from(atob("BQXzB39BQkNERUYiQgcMlMWew5xLUsOcIuQGJzcwXAEgXX0="), (c) => c.charCodeAt(0));
+    expect(unsqueeze(pinned.buffer, ROOM_VERSION)).toBe(
+      '{"code":"ABCDEF","players":[{"id":"p1","name":"ŞÜKRÜ","life":70}],"chat":[]}'
+    );
   });
 
   it("does not open what another version wrote", () => {
