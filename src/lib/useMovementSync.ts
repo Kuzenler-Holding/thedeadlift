@@ -87,6 +87,7 @@ export function useMovementSync(params: UseMovementSyncParams) {
   const poseRef = useRef<Pose | null>(null);
   const needRef = useRef(false);
   const missingSinceRef = useRef<number | null>(null);
+  const enteredAtRef = useRef(0);
   const reportTimerRef = useRef(0);
   const convexQueueRef = useRef<{ busy: boolean; next: Pose | null }>({ busy: false, next: null });
   const lastSentRef = useRef<{
@@ -167,7 +168,9 @@ export function useMovementSync(params: UseMovementSyncParams) {
     if (!missing) missingSinceRef.current = null;
     else missingSinceRef.current ??= at;
     const since = missingSinceRef.current;
-    const need = since !== null && (needRef.current || !MOVEMENT_WS_BASE || at - since >= PATIENCE_MS);
+    // Without a connection there is nothing to be patient for, once it has had its chance
+    const hopeless = wsRef.current?.readyState !== WebSocket.OPEN && at - enteredAtRef.current >= PATIENCE_MS;
+    const need = since !== null && (needRef.current || !MOVEMENT_WS_BASE || hopeless || at - since >= PATIENCE_MS);
     if (need === needRef.current) return;
     needRef.current = need;
     setNeedRows(need);
@@ -176,11 +179,15 @@ export function useMovementSync(params: UseMovementSyncParams) {
   }, [sendConvex]);
 
   useEffect(() => {
+    if (roomId) enteredAtRef.current = performance.now();
+  }, [roomId]);
+  const { peers } = params;
+  useEffect(() => {
     if (!roomId) return;
     lookAround();
     const id = window.setInterval(lookAround, 1000);
     return () => window.clearInterval(id);
-  }, [roomId, lookAround]);
+  }, [roomId, peers, lookAround]);
 
   const askForPlace = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send('{"t":"c"}');

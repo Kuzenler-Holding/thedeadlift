@@ -157,6 +157,16 @@ describe("useMovementSync", () => {
     expect(result.current.needRows).toBe(false);
   });
 
+  it("does not wait for a relay that never answered: a new cellmate is read from Convex at once", async () => {
+    const { result, change } = await mount(true, async () => {}, { peers: [] });
+    FakeSocket.last.shut();
+    await wait(4000);
+    expect(result.current.needRows).toBe(false);
+    change({ peers: ["new"], floor: 2, place: "2,2" });
+    await wait(0);
+    expect(result.current.needRows).toBe(true);
+  });
+
   it("asks the relay to look again when the server moves us", async () => {
     const { change } = await mount(true, async () => {});
     const socket = FakeSocket.last;
