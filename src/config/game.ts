@@ -26,17 +26,30 @@ export const GAME_CONFIG = {
   ZIP_TIES_LOCKDOWN_MS: 10000,
   SHOVE_KNOCKBACK_MS: 2000,
 
-  // Vitals & Scarcity (DEC-011 / DEC-013)
+  // Vitals & Scarcity (DEC-011 / DEC-013 / V3 DEC-017..020)
   START_HP: 100,
   MAX_HP: 100,
   MAX_TEMP_HP: 115,
-  START_HUNGER: 65,
+  START_HUNGER: 70,
   MAX_HUNGER: 100,
+  START_ENERGY: 60,
+  MAX_ENERGY: 100,
+  START_TRUST: 50,
+  MAX_TRUST: 100,
   START_PANIC: 0,
   MAX_PANIC: 100,
   RATION_HUNGER_GAIN: 40,
-  OWN_PLATE_HUNGER_GAIN: 45,
+  OWN_PLATE_HUNGER_GAIN: 35,
+  OWN_PLATE_ENERGY_GAIN: 5,
+  OWN_PLATE_HP_GAIN: 5,
+  OWN_PLATE_TRUST_GAIN: 8,
   OWN_PLATE_PANIC_RELIEF: 5,
+  OVEREAT_RAVAGER_ENERGY: 25,
+  OVEREAT_ORDER_ENERGY: 15,
+  OVEREAT_HP_GAIN: 12,
+  DRINK_MIDPIT_DECAY_PCT: 0.2,
+  BUNK_REST_ENERGY: 15,
+  BUNK_REST_CAP: 75,
   SCRAPE_HUNGER_GAIN: 10,
   SCRAPE_CROWBAR_BONUS: 5,
   SCRAPE_PANIC_GAIN: 8,
@@ -44,9 +57,34 @@ export const GAME_CONFIG = {
   WELL_FED_THRESHOLD: 70,
   WELL_FED_CALM: 10,
   HUNGER_WARN_THRESHOLD: 35,
+  HUNGER_RAGE_THRESHOLD: 35,
+  LOW_ENERGY_THRESHOLD: 20,
+  TRUST_FLAGGED_THRESHOLD: 35,
+  TRUST_HIGH_THRESHOLD: 70,
   HOARD_OXYGEN_DAMAGE: 10,
-  PURGE_HUNGER_DRAIN: 35,
+  PURGE_HUNGER_DRAIN: 40,
+  PURGE_ENERGY_DRAIN: 22,
   STARVATION_HP_DAMAGE: 30,
+
+  // V3 Energy Costs & Trust Deltas (DEC-017..020)
+  ENERGY_COST_PACT: 5,
+  ENERGY_COST_CCTV: 20,
+  ENERGY_COST_CCTV_TRUSTED: 15,
+  ENERGY_COST_SHOVE: 20,
+  ENERGY_COST_LACE: 25,
+  ENERGY_COST_BRAWL: 35,
+  ENERGY_COST_WINCH: 35,
+  ENERGY_COST_AMBUSH: 35,
+  AMBUSH_MIN_ENERGY: 65,
+  AMBUSH_MIN_DAY: 2,
+  GRUDGE_FURY_ENERGY: 20,
+  TRUST_HONOR_PACT: 12,
+  TRUST_PASS_DOWN: 15,
+  TRUST_STEAL_PENALTY: 22,
+  TRUST_GLUTTON_STEAL_PENALTY: 11,
+  TRUST_BREAK_PACT: 30,
+  TRUST_UNPROVOKED_STRIKE: 35,
+  TRUST_AMBUSH_PENALTY: 25,
 
   // Thermal Containment Override (DEC-011)
   THERMAL_FORCE_EAT_HP: 5,
@@ -125,6 +163,20 @@ export type LobbyPreset = "PURIST" | "HYBRID";
 export type CommsMode = "OPEN_DISCORD" | "STRICT_SHAFT";
 export type ThermalMode = "SCORCH" | "CRYO_FREEZE";
 export type ScarKind = "SCORCHED" | "FROSTBIT";
+
+// V3 Survival-Strategy alignments, sub-roles, reputation, and shaft pacts
+export type AlignmentId = "ORDER" | "RAVAGERS";
+export type SubRoleId =
+  | "WITNESS"
+  | "ENFORCER"
+  | "HONEST_HAND"
+  | "GLUTTON"
+  | "SABOTEUR"
+  | "SCAVENGER"
+  | "SMUGGLER";
+export type RepTier = "CLEAN" | "SUSPECT" | "FLAGGED";
+export type PactKind = "SAVE_MY_PLATE" | "SEND_DRINK" | "HOLD_THIEF";
+export type PactStatus = "PENDING" | "ACTIVE" | "HONORED" | "BROKEN";
 
 export type PlateId =
   | "IRON_SKILLET"
@@ -258,7 +310,9 @@ export const CELL_WORLD = {
   WALK_MIN_Y: -195,
   WALK_MAX_Y: 212,
   PLAYER_RADIUS: 18,
-  TABLE_RECT: { minX: -96, maxX: 96, minY: -98, maxY: 98 },
+  SHAFT_RADIUS: 108,
+  /** @deprecated Backwards-compatibility bounding box matching SHAFT_RADIUS; prefer SHAFT_RADIUS for V3 circular geometry. */
+  TABLE_RECT: { minX: -108, maxX: 108, minY: -108, maxY: 108 },
   BUNK_RECT: { minX: -112, maxX: 112, minY: -230, maxY: -156 },
   SINK_RECT: { minX: 226, maxX: 310, minY: -50, maxY: 135 },
   SPAWN_SLOTS: [
@@ -294,12 +348,24 @@ export type DishKind =
   | "WINE_DECANT"
   | "CANNED_HASH";
 
+export type DrinkKind = "BLACK_COFFEE" | "BONE_TONIC" | "BITTER_TEA";
+export type DishCategory = "FOOD" | "DRINK";
+export type TableItemKind = DishKind | DrinkKind;
+
 export interface DishDef {
   kind: DishKind;
   label: string;
   hungerGain: number;
   hpGain: number;
   panicDelta: number;
+}
+
+export interface DrinkDef {
+  kind: DrinkKind;
+  label: string;
+  hpGain: number;
+  energyGain: number;
+  trustDelta: number;
 }
 
 export const SLAB_DISH_CATALOG: readonly DishDef[] = [
@@ -313,8 +379,18 @@ export const SLAB_DISH_CATALOG: readonly DishDef[] = [
   { kind: "CANNED_HASH", label: "RATION TIN", hungerGain: 38, hpGain: 0, panicDelta: 0 },
 ] as const;
 
+export const DRINK_CATALOG: readonly DrinkDef[] = [
+  { kind: "BLACK_COFFEE", label: "BLACK COFFEE", hpGain: 0, energyGain: 40, trustDelta: 0 },
+  { kind: "BONE_TONIC", label: "BONE TONIC", hpGain: 20, energyGain: 15, trustDelta: 0 },
+  { kind: "BITTER_TEA", label: "BITTER TEA", hpGain: 0, energyGain: 20, trustDelta: 15 },
+] as const;
+
 export function getDishDef(kind: DishKind): DishDef {
   return SLAB_DISH_CATALOG.find((d) => d.kind === kind) ?? SLAB_DISH_CATALOG[0];
+}
+
+export function getDrinkDef(kind: DrinkKind): DrinkDef {
+  return DRINK_CATALOG.find((d) => d.kind === kind) ?? DRINK_CATALOG[0];
 }
 
 export interface TableDishOwner<TOwnerId extends string = string> {
@@ -325,7 +401,7 @@ export interface TableDishOwner<TOwnerId extends string = string> {
 
 export interface GeneratedTableDish<TOwnerId extends string = string> {
   id: string;
-  kind: DishKind;
+  kind: TableItemKind;
   label: string;
   normX: number;
   normY: number;
@@ -338,23 +414,108 @@ export interface GeneratedTableDish<TOwnerId extends string = string> {
   poisoned: boolean;
   ownerId?: TOwnerId;
   ownerLabel?: string;
+  // Additive V3 circular feast / drink fields
+  itemCategory?: DishCategory;
+  energyGain?: number;
+  trustDelta?: number;
 }
 
-// Perimeter-accessible slots avoiding (0, 0) center where the sealed CONTRABAND cloche rests
-const TABLE_DISH_SLOTS: readonly { normX: number; normY: number }[] = [
-  { normX: -0.58, normY: 0.62 },
-  { normX: 0.58, normY: 0.62 },
-  { normX: -0.60, normY: -0.62 },
-  { normX: 0.60, normY: -0.62 },
-  { normX: -0.66, normY: 0.04 },
-  { normX: 0.66, normY: -0.02 },
-  { normX: 0.02, normY: 0.72 },
-  { normX: -0.04, normY: -0.72 },
-  { normX: -0.34, normY: 0.42 },
-  { normX: 0.36, normY: -0.42 },
-  { normX: -0.38, normY: -0.38 },
-  { normX: 0.34, normY: 0.42 },
-] as const;
+// 12 evenly spaced outer-ring radial slots (r = 0.68) around the circular elevator Slab
+const TABLE_DISH_SLOTS: readonly { normX: number; normY: number }[] = Array.from(
+  { length: 12 },
+  (_, i) => {
+    const angle = -Math.PI / 2 + i * ((Math.PI * 2) / 12);
+    return {
+      normX: Number((Math.cos(angle) * 0.68).toFixed(4)),
+      normY: Number((Math.sin(angle) * 0.68).toFixed(4)),
+    };
+  }
+);
+
+// 4 inner-ring carafe slots (r = 0.28) for scarce shared Drinks
+const INNER_DRINK_SLOTS: readonly { normX: number; normY: number }[] = Array.from(
+  { length: 4 },
+  (_, i) => {
+    const angle = Math.PI / 4 + i * (Math.PI / 2);
+    return {
+      normX: Number((Math.cos(angle) * 0.28).toFixed(4)),
+      normY: Number((Math.sin(angle) * 0.28).toFixed(4)),
+    };
+  }
+);
+
+function shuffleArray<T>(items: readonly T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export function generateCircularBanquet<TOwnerId extends string = string>(
+  day: number,
+  owners: readonly TableDishOwner<TOwnerId>[],
+  drinkCount?: number
+): GeneratedTableDish<TOwnerId>[] {
+  const outerSlots = shuffleArray(TABLE_DISH_SLOTS);
+  const innerSlots = shuffleArray(INNER_DRINK_SLOTS);
+  const drinksPool = shuffleArray(DRINK_CATALOG);
+
+  const dishes: GeneratedTableDish<TOwnerId>[] = [];
+  const plateCount = Math.min(owners.length, outerSlots.length);
+  for (let i = 0; i < plateCount; i++) {
+    const owner = owners[i];
+    const def = getDishDef(owner.dishKind);
+    const slot = outerSlots[i];
+    dishes.push({
+      id: `d${day}-p${i}-${def.kind.toLowerCase()}`,
+      kind: def.kind,
+      label: def.label,
+      normX: slot.normX,
+      normY: slot.normY,
+      hungerGain: GAME_CONFIG.OWN_PLATE_HUNGER_GAIN,
+      hpGain: GAME_CONFIG.OWN_PLATE_HP_GAIN,
+      panicDelta: def.panicDelta,
+      eaten: false,
+      poisoned: false,
+      ownerId: owner.id,
+      ownerLabel: owner.label,
+      itemCategory: "FOOD",
+      energyGain: GAME_CONFIG.OWN_PLATE_ENERGY_GAIN,
+      trustDelta: GAME_CONFIG.OWN_PLATE_TRUST_GAIN,
+    });
+  }
+
+  const targetDrinks = Math.max(
+    0,
+    Math.min(
+      innerSlots.length,
+      drinkCount ?? (owners.length >= 9 ? 4 : 3)
+    )
+  );
+  for (let i = 0; i < targetDrinks; i++) {
+    const drink = drinksPool[i % drinksPool.length];
+    const slot = innerSlots[i];
+    dishes.push({
+      id: `d${day}-dr${i}-${drink.kind.toLowerCase()}`,
+      kind: drink.kind,
+      label: drink.label,
+      normX: slot.normX,
+      normY: slot.normY,
+      hungerGain: 0,
+      hpGain: drink.hpGain,
+      panicDelta: 0,
+      eaten: false,
+      poisoned: false,
+      itemCategory: "DRINK",
+      energyGain: drink.energyGain,
+      trustDelta: drink.trustDelta,
+    });
+  }
+
+  return dishes;
+}
 
 export function generateDailyTableDishes(
   day: number,
@@ -371,36 +532,26 @@ export function generateDailyTableDishes<TOwnerId extends string = string>(
   owners?: readonly TableDishOwner<TOwnerId>[]
 ): GeneratedTableDish<TOwnerId>[] {
   const count = Math.max(1, Math.min(rationsTotal, TABLE_DISH_SLOTS.length));
-  // Shuffle both slots and catalog freshly per day so each banquet spread is distinct
-  const slots = [...TABLE_DISH_SLOTS];
-  for (let i = slots.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [slots[i], slots[j]] = [slots[j], slots[i]];
-  }
-  const catalog = [...SLAB_DISH_CATALOG];
-  for (let i = catalog.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [catalog[i], catalog[j]] = [catalog[j], catalog[i]];
-  }
+  const slots = shuffleArray(TABLE_DISH_SLOTS);
+  const catalog = shuffleArray(SLAB_DISH_CATALOG);
 
   const dishes: GeneratedTableDish<TOwnerId>[] = [];
   for (let i = 0; i < count; i++) {
     const owner = owners && i < owners.length ? owners[i] : undefined;
     const def = owner ? getDishDef(owner.dishKind) : catalog[i % catalog.length];
     const slot = slots[i];
-    const jitterX = (Math.random() - 0.5) * 0.08;
-    const jitterY = (Math.random() - 0.5) * 0.08;
     dishes.push({
       id: `d${day}-${i}-${def.kind.toLowerCase()}`,
       kind: def.kind,
       label: def.label,
-      normX: Math.max(-0.72, Math.min(0.72, slot.normX + jitterX)),
-      normY: Math.max(-0.78, Math.min(0.78, slot.normY + jitterY)),
+      normX: slot.normX,
+      normY: slot.normY,
       hungerGain: def.hungerGain,
       hpGain: def.hpGain,
       panicDelta: def.panicDelta,
       eaten: false,
       poisoned: false,
+      itemCategory: "FOOD",
       ...(owner ? { ownerId: owner.id, ownerLabel: owner.label } : {}),
     });
   }
@@ -408,10 +559,10 @@ export function generateDailyTableDishes<TOwnerId extends string = string>(
 }
 
 export function dishNormToWorld(normX: number, normY: number): { x: number; y: number } {
-  const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
-  const hw = (maxX - minX) / 2;
-  const hh = (maxY - minY) / 2;
-  return { x: normX * hw, y: normY * hh };
+  return {
+    x: normX * CELL_WORLD.SHAFT_RADIUS,
+    y: normY * CELL_WORLD.SHAFT_RADIUS,
+  };
 }
 
 export function clampToCellWalkable(x: number, y: number): { x: number; y: number } {
@@ -419,7 +570,20 @@ export function clampToCellWalkable(x: number, y: number): { x: number; y: numbe
   let cx = Math.max(CELL_WORLD.WALK_MIN_X, Math.min(CELL_WORLD.WALK_MAX_X, x));
   let cy = Math.max(CELL_WORLD.WALK_MIN_Y, Math.min(CELL_WORLD.WALK_MAX_Y, y));
 
-  const rects = [CELL_WORLD.TABLE_RECT, CELL_WORLD.BUNK_RECT, CELL_WORLD.SINK_RECT];
+  // Push outward from circular central elevator shaft
+  const minR = CELL_WORLD.SHAFT_RADIUS + r;
+  const dist = Math.hypot(cx, cy);
+  if (dist < minR) {
+    if (dist < 0.001) {
+      cx = 0;
+      cy = minR;
+    } else {
+      cx = (cx / dist) * minR;
+      cy = (cy / dist) * minR;
+    }
+  }
+
+  const rects = [CELL_WORLD.BUNK_RECT, CELL_WORLD.SINK_RECT];
   for (const rect of rects) {
     const minX = rect.minX - r;
     const maxX = rect.maxX + r;
@@ -437,6 +601,10 @@ export function clampToCellWalkable(x: number, y: number): { x: number; y: numbe
       else cy = maxY;
     }
   }
+
+  // Re-clamp outer room bounds after obstacle pushout
+  cx = Math.max(CELL_WORLD.WALK_MIN_X, Math.min(CELL_WORLD.WALK_MAX_X, cx));
+  cy = Math.max(CELL_WORLD.WALK_MIN_Y, Math.min(CELL_WORLD.WALK_MAX_Y, cy));
   return { x: cx, y: cy };
 }
 
@@ -444,36 +612,20 @@ export function getTablePerimeterSpot(
   normX: number,
   normY: number
 ): { x: number; y: number; facing: "UP" | "DOWN" | "LEFT" | "RIGHT" } {
-  const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
-  const pad = CELL_WORLD.PLAYER_RADIUS + 14;
-  const dish = dishNormToWorld(normX, normY);
-  const absX = Math.abs(normX);
-  const absY = Math.abs(normY);
+  const len = Math.hypot(normX, normY);
+  const ux = len < 0.001 ? 0 : normX / len;
+  const uy = len < 0.001 ? 1 : normY / len;
+  const targetR = CELL_WORLD.SHAFT_RADIUS + CELL_WORLD.PLAYER_RADIUS + 14;
+  const clamped = clampToCellWalkable(ux * targetR, uy * targetR);
 
-  if (absY >= absX) {
-    if (normY >= 0) {
-      return {
-        x: Math.max(minX + 12, Math.min(maxX - 12, dish.x)),
-        y: maxY + pad,
-        facing: "UP",
-      };
-    }
-    return {
-      x: Math.max(minX + 12, Math.min(maxX - 12, dish.x)),
-      y: minY - pad,
-      facing: "DOWN",
-    };
-  }
-  if (normX >= 0) {
-    return {
-      x: maxX + pad,
-      y: Math.max(minY + 12, Math.min(maxY - 12, dish.y)),
-      facing: "LEFT",
-    };
-  }
-  return {
-    x: minX - pad,
-    y: Math.max(minY + 12, Math.min(maxY - 12, dish.y)),
-    facing: "RIGHT",
-  };
+  const facing: "UP" | "DOWN" | "LEFT" | "RIGHT" =
+    Math.abs(ux) > Math.abs(uy)
+      ? ux >= 0
+        ? "LEFT"
+        : "RIGHT"
+      : uy >= 0
+        ? "UP"
+        : "DOWN";
+
+  return { x: clamped.x, y: clamped.y, facing };
 }

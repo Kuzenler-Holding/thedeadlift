@@ -52,6 +52,49 @@ const manifestItemValidator = v.object({
   takenOnFloor: v.optional(v.number()),
 });
 
+const alignmentValidator = v.union(
+  v.literal("ORDER"),
+  v.literal("RAVAGERS")
+);
+
+const subRoleValidator = v.union(
+  v.literal("WITNESS"),
+  v.literal("ENFORCER"),
+  v.literal("HONEST_HAND"),
+  v.literal("GLUTTON"),
+  v.literal("SABOTEUR"),
+  v.literal("SCAVENGER"),
+  v.literal("SMUGGLER")
+);
+
+const repTierValidator = v.union(
+  v.literal("CLEAN"),
+  v.literal("SUSPECT"),
+  v.literal("FLAGGED")
+);
+
+const pactValidator = v.object({
+  id: v.string(),
+  day: v.number(),
+  kind: v.union(
+    v.literal("SAVE_MY_PLATE"),
+    v.literal("SEND_DRINK"),
+    v.literal("HOLD_THIEF")
+  ),
+  status: v.union(
+    v.literal("PENDING"),
+    v.literal("ACTIVE"),
+    v.literal("HONORED"),
+    v.literal("BROKEN")
+  ),
+  fromId: v.id("players"),
+  fromName: v.string(),
+  fromFloor: v.number(),
+  toId: v.id("players"),
+  toName: v.string(),
+  toFloor: v.number(),
+});
+
 const playerStatsValidator = v.object({
   daysSurvived: v.number(),
   damageDealt: v.number(),
@@ -88,7 +131,9 @@ export default defineSchema({
         v.literal("LAST_ALIVE"),
         v.literal("SMUGGLER"),
         v.literal("ALL_DEAD"),
-        v.literal("GLUTTON_DOMINANT")
+        v.literal("GLUTTON_DOMINANT"),
+        v.literal("ORDER_WIN"),
+        v.literal("RAVAGERS_WIN")
       )
     ),
     winnerSummary: v.optional(v.string()),
@@ -112,6 +157,12 @@ export default defineSchema({
           ownerId: v.optional(v.id("players")),
           ownerLabel: v.optional(v.string()),
           poisonedByPlayerId: v.optional(v.id("players")),
+          // Additive V3 circular feast / drink fields
+          itemCategory: v.optional(
+            v.union(v.literal("FOOD"), v.literal("DRINK"))
+          ),
+          energyGain: v.optional(v.number()),
+          trustDelta: v.optional(v.number()),
         })
       )
     ),
@@ -131,6 +182,10 @@ export default defineSchema({
     manifest: v.optional(v.array(manifestItemValidator)),
     readyPlayerIds: v.optional(v.array(v.id("players"))),
     winnerTags: v.optional(v.array(v.string())),
+    // Additive V3 optional fields
+    totalHostileActs: v.optional(v.number()),
+    smugglerEnabled: v.optional(v.boolean()),
+    activePacts: v.optional(v.array(pactValidator)),
   }).index("by_code", ["code"]),
 
   players: defineTable({
@@ -182,6 +237,19 @@ export default defineSchema({
     lockdownReady: v.optional(v.boolean()),
     score: v.optional(v.number()),
     stats: v.optional(playerStatsValidator),
+    // Additive V3 optional fields
+    alignment: v.optional(alignmentValidator),
+    subRole: v.optional(subRoleValidator),
+    energy: v.optional(v.number()),
+    trust: v.optional(v.number()),
+    repTier: v.optional(repTierValidator),
+    hostileActs: v.optional(v.number()),
+    unprovokedStrikes: v.optional(v.number()),
+    restedToday: v.optional(v.boolean()),
+    grudgeTargetIds: v.optional(v.array(v.id("players"))),
+    stolenFromCount: v.optional(v.number()),
+    frameUsed: v.optional(v.boolean()),
+    warrantUsedToday: v.optional(v.boolean()),
   })
     .index("by_room", ["roomId"])
     .index("by_room_session", ["roomId", "sessionId"])

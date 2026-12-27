@@ -1,14 +1,21 @@
 import type {
+  AlignmentId,
   CommsMode,
+  DishCategory,
+  DishKind,
   ItemId,
   LobbyPreset,
+  PactKind,
+  PactStatus,
   PlateId,
   QuickPingText,
   RankGrade,
+  RepTier,
   ScarKind,
+  SubRoleId,
+  TableItemKind,
   ThermalMode,
 } from "@/config/game";
-import type { DishKind } from "@/config/game";
 
 export type PlayerFacing = "UP" | "DOWN" | "LEFT" | "RIGHT";
 
@@ -22,7 +29,7 @@ export type PlayerPose =
 
 export interface ClientSlabDishView {
   id: string;
-  kind: DishKind;
+  kind: TableItemKind;
   label: string;
   normX: number;
   normY: number;
@@ -36,6 +43,24 @@ export interface ClientSlabDishView {
   ownerLabel?: string;
   isOwnDish?: boolean;
   poisonedBySelf?: boolean;
+  // Additive V3 circular feast / drink fields
+  itemCategory?: DishCategory;
+  energyGain?: number;
+  trustDelta?: number;
+  effectivePotencyPct?: number;
+}
+
+export interface ClientPactView {
+  id: string;
+  day: number;
+  kind: PactKind;
+  status: PactStatus;
+  fromId: string;
+  fromName: string;
+  fromFloor: number;
+  toId: string;
+  toName: string;
+  toFloor: number;
 }
 
 export type GamePhase =
@@ -56,7 +81,9 @@ export type WinnerType =
   | "LAST_ALIVE"
   | "SMUGGLER"
   | "ALL_DEAD"
-  | "GLUTTON_DOMINANT";
+  | "GLUTTON_DOMINANT"
+  | "ORDER_WIN"
+  | "RAVAGERS_WIN";
 
 export type ThermalChoice = "DUMP" | "FORCE_EAT" | "SEAL";
 
@@ -147,6 +174,19 @@ export interface ClientPlayerView {
   brawlUsedThisLockdown?: boolean;
   rank?: RankGrade;
   score?: number;
+  // Additive V3 optional fields (strictly hide alignment/subRole/trust unless isSelf or ENDED)
+  energy?: number;
+  trust?: number | null;
+  repTier?: RepTier;
+  alignment?: AlignmentId | null;
+  subRole?: SubRoleId | null;
+  hostileActs?: number;
+  restedToday?: boolean;
+  hasGrudgeOnCellmate?: boolean;
+  canAttackCellmate?: boolean;
+  attackGateReason?: string;
+  frameUsed?: boolean;
+  warrantUsedToday?: boolean;
 }
 
 export interface ClientFloorView {
@@ -210,6 +250,8 @@ export interface ClientCctvView {
   contrabandIntact: boolean;
   // Additive V2.0 optional field (KEEPER only)
   codeStatus?: "CLEAN" | "FLAGGED";
+  // Additive V3 optional field (WITNESS only)
+  stolenPlatesCount?: number;
 }
 
 export interface ClientRoomState {
@@ -244,6 +286,10 @@ export interface ClientRoomState {
   thermalMode?: ThermalMode;
   winnerTags?: string[];
   dossier?: ClientDossierRow[];
+  // Additive V3 optional fields
+  totalHostileActs?: number;
+  activePacts?: ClientPactView[];
+  smugglerEnabled?: boolean;
 }
 
 export interface GameActions {
@@ -274,4 +320,11 @@ export interface GameActions {
   toggleReady?: () => Promise<void>;
   sendQuickPing?: (ping: QuickPingText) => Promise<void>;
   spectateFloor?: (floor: number) => Promise<void>;
+  // Additive V3 optional actions
+  restAtBunk?: () => Promise<void>;
+  proposePact?: (targetPlayerId: string, kind: PactKind) => Promise<void>;
+  respondPact?: (pactId: string, accept: boolean) => Promise<void>;
+  frameDishes?: (dishIdA: string, dishIdB: string) => Promise<void>;
+  issueWarrant?: () => Promise<void>;
+  setSmugglerEnabled?: (enabled: boolean) => Promise<void>;
 }
