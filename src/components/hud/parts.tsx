@@ -149,7 +149,6 @@ const CABLE =
 
 export function Sign({ view, report, className = "" }: { view: PitView; report: NightReport; className?: string }) {
   const over = report.load !== "HOLDS";
-  const pos = { HOLDS: 32, HEAVY: 70, CRUSHING: 94 }[report.load];
   const cut = view.snapped > 0;
   const last = view.day === view.maxDays;
   return (
@@ -167,13 +166,6 @@ export function Sign({ view, report, className = "" }: { view: PitView; report: 
             }`}
           >
             {{ HOLDS: "IT HOLDS", HEAVY: "TOO HEAVY", CRUSHING: "WAY TOO HEAVY" }[report.load]}
-          </div>
-          <div className="relative mt-2 h-2.5 bg-[#33362e] land:mt-1.5 land:h-2" aria-hidden="true">
-            <span
-              className="absolute inset-y-0 right-0 w-[42%]"
-              style={{ background: "repeating-linear-gradient(135deg,#c62828 0 6px,#3a1412 6px 12px)" }}
-            />
-            <span className="absolute -inset-y-1.5 w-[5px] -translate-x-1/2 bg-pit-bone transition-[left] duration-700" style={{ left: `${pos}%`, boxShadow: "0 0 0 2px #0c0d0b" }} />
           </div>
         </div>
         {cut && (

@@ -140,7 +140,7 @@ export function LiftHud(props: LiftHudProps) {
 
         {stage !== "SWEAR" && (
           <div className="absolute left-[23rem] right-28 top-0 flex justify-center">
-            <Sign view={view} report={report} className="w-[25rem] short:w-[21rem]" />
+            <Sign view={view} report={report} className="w-[21rem] short:w-[18rem]" />
           </div>
         )}
         <Ladder height={view.height} surface={view.surface} className="absolute right-6 top-24 h-[46vh] max-h-96" />
@@ -243,7 +243,7 @@ function TouchLift({
     <>
       {stage !== "SWEAR" && (
         <div className={`absolute top-0 flex justify-center ${land ? "left-[46%] right-16" : "inset-x-16"}`}>
-          <Sign view={view} report={report} className="w-64" />
+          <Sign view={view} report={report} className="w-56" />
         </div>
       )}
       <div
