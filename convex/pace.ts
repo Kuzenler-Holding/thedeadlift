@@ -67,7 +67,7 @@ export function nextTick(s: GameState, now: number): number {
 
 /**
  * Catches the match up to `now`. Bots are up to a second late, so what they began in between begins
- * now: a walk starts where it is seen to start, and a shoved body lies down for its full time.
+ * now: a walk starts where it is seen to start, and whoever is shoved lies, or hangs, for the full time.
  */
 export function catchUp(s: GameState, now: number): void {
   const since = s.clock;
@@ -78,8 +78,10 @@ export function catchUp(s: GameState, now: number): void {
     if (start > since && start < now) for (const q of p.path) q.t += now - start;
   }
   for (const e of s.events) {
-    const hit = e.id > seq && e.kind === "SHOVE" && s.players.find((p) => p.id === e.targetId);
-    if (hit && hit.stunUntil > e.at) hit.stunUntil += now - e.at;
+    const hit = e.id > seq && (e.kind === "SHOVE" || e.kind === "HANG") && s.players.find((p) => p.id === e.targetId);
+    if (!hit || hit.stunUntil <= e.at) continue;
+    hit.stunUntil += now - e.at;
+    if (hit.hangUntil) hit.hangUntil += now - e.at;
   }
 }
 
@@ -95,6 +97,7 @@ export function shiftTime(s: GameState, by: number): void {
     if (p.eating) p.eating.endsAt += by;
     p.stunUntil += by;
     p.shoveReadyAt += by;
+    if (p.hangUntil) p.hangUntil += by;
     if (p.brain) p.brain.nextAt += by;
   }
 }

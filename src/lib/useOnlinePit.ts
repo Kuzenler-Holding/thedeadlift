@@ -331,7 +331,7 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
     rejoin,
     busy: busy || Boolean(pitId && !view),
     create: (name, look) =>
-      enter(async (s) => ({ ...(await createMut({ name, look, session: s, fillBots: true })), session: s })),
+      enter(async (s) => ({ ...(await createMut({ name, look, session: s, fillBots: false })), session: s })),
     join: (code, name, look) =>
       enter(async (own) => {
         const wanted = code.trim().toUpperCase();

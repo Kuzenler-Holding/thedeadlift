@@ -298,6 +298,8 @@ export const act = mutation({
       }),
       v.object({ type: v.literal("COMMS"), mode: v.union(v.literal("VOICE"), v.literal("TEXT")) }),
       v.object({ type: v.literal("FORGE") }),
+      v.object({ type: v.literal("PULL"), targetId: v.string() }),
+      v.object({ type: v.literal("STONE"), targetId: v.string() }),
       v.object({ type: v.literal("ROT"), plateId: v.number() }),
       v.object({ type: v.literal("SWEAR"), came: nullableNumber, left: nullableNumber }),
       v.object({ type: v.literal("WEIGH"), targetId: v.string() }),
@@ -318,7 +320,7 @@ export const act = mutation({
       const me = s.players.find((p) => session && p.session === session);
       if (!me) throw new ConvexError("YOU ARE NOT IN THIS PIT");
       const onFeet = me.alive && (s.phase === "FEED" || s.phase === "LIFT");
-      if (onFeet && (action.type === "SHOVE" || action.type === "WEIGH")) {
+      if (onFeet && "targetId" in action && action.targetId && action.type !== "CLAIM") {
         putWhereSeen(s, byId(s, action.targetId), await positionOf(ctx, row._id, action.targetId), now);
       }
       if (onFeet && at && Number.isFinite(at.x) && Number.isFinite(at.y)) {

@@ -5,7 +5,8 @@ export type Phase = "LOBBY" | "WAKE" | "FEED" | "LIFT" | "RECKONING" | "ENDED";
 export type LiftStage = "SWEAR" | "TALK" | "POINT" | "LAST_WORDS";
 /** Which side you are on. What you can do is `Job`. */
 export type Role = "INMATE" | "GLUTTON";
-export type Winner = "INMATES" | "GLUTTONS";
+/** BAIT: got thrown with two plates inside and beat everybody. */
+export type Winner = "INMATES" | "GLUTTONS" | "BAIT";
 export type DeathCause = "THROWN" | "FELL" | "STARVED";
 /**
  * How this table talks. Changes the screen, never the rules.
@@ -15,7 +16,8 @@ export type DeathCause = "THROWN" | "FELL" | "STARVED";
 export const COMMS = ["VOICE", "TEXT"] as const;
 export type Comms = (typeof COMMS)[number];
 /** What a body is visibly doing. */
-export type Doing = "IDLE" | "EAT" | "PEEK" | "RIDE" | "STUNNED";
+/** HANG: over the edge of the last level by the fingertips, until `stunUntil`. */
+export type Doing = "IDLE" | "EAT" | "PEEK" | "RIDE" | "STUNNED" | "HANG";
 /** What the MEDIC reads off a body. */
 export type Condition = "STARVING" | "THIN" | "FULL";
 
@@ -39,9 +41,9 @@ export interface Plate {
 /** Structured things you can say on the lift with one click; bots speak and understand these too. */
 export const CLAIM_KINDS = [
   // About somebody
-  "ATE_EXTRA", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "OATH_FALSE", "OATH_TRUE",
+  "ATE_EXTRA", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "COUNTED_TWO", "COUNTED_ONE",
   // About yourself
-  "I_ATE_ONE", "I_ATE_NOTHING", "I_AM", "I_HAD_A_NOTE", "SAW_TWO_BELOW", "NOT_ME",
+  "I_ATE_ONE", "I_ATE_NOTHING", "I_AM", "I_HAD_A_NOTE", "I_HAD_A_STONE", "SAW_TWO_BELOW", "NOT_ME",
 ] as const;
 export type ClaimKind = (typeof CLAIM_KINDS)[number];
 
@@ -79,6 +81,10 @@ export interface PitEvent {
     | "VOMIT"
     /** Every oath goes public at once. */
     | "BOARD"
+    /** Shoved over the last edge and holding on. */
+    | "HANG"
+    /** actor pulled target back up. No actor: they climbed out alone. */
+    | "PULL"
     /** A finger was taken back during last words. */
     | "MERCY";
   floor: number;
@@ -108,19 +114,26 @@ export interface BoardRow {
   clashAbove: boolean;
 }
 
+export type Load = "HOLDS" | "HEAVY" | "CRUSHING";
+
 /** Public record of one night. Everything in here may be shown to everyone. */
 export interface NightReport {
   day: number;
   twist: TwistId;
   /** Plates that went down this morning. */
   plates: number;
-  loadKg: number;
-  limitKg: number;
+  /**
+   * How the lift takes it. Never in kilos before the end: load minus plates eaten is exactly
+   * what the gluttons ate, and by day 3 a careful table had solved the match on paper.
+   */
+  load: Load;
   /** In the order the slab visited. */
   board: BoardRow[];
   thrownId?: string;
   thrownRole?: Role;
   thrownJob?: Job;
+  /** Whoever fell was the BAIT with two plates in their stomach: the match is theirs. */
+  hooked?: boolean;
   climbed: number;
   outcome: "PENDING" | "LIGHT" | "STRAINED" | "CAUGHT" | "WRONG";
 }
@@ -128,11 +141,16 @@ export interface NightReport {
 /** What really happened on one day. Leaves the server only once the match is over. */
 export interface DayTruth {
   day: number;
+  loadKg: number;
+  limitKg: number;
   levels: { floor: number; slept: string[]; came: number; left: number }[];
   people: {
     id: string;
     ate: number;
     forged: boolean;
+    /** Went up with a stone in their pocket, and who the SMUGGLER is. */
+    stone: boolean;
+    planted: string | null;
     shoved: number;
     note: NoteId | null;
     noteDone: boolean;
@@ -154,10 +172,12 @@ export interface Intel {
   at: number;
   kind:
     | "WEIGHED_HEAVY" | "WEIGHED_LIGHT" // WEIGHER, targetId
-    | "OATH_FALSE" | "OATH_TRUE" // CLERK, targetId
+    | "COUNTED" // CLERK, targetId, n = real plates they ate today
     | "FAKE_PLATE" | "ROTTEN_PLATE" // whoever ate it
     | "NOTE_PAID"
-    | "FORGED";
+    | "FORGED"
+    | "PLANTED" // SMUGGLER, targetId
+    | "STONE"; // whoever finds it in their pocket on the lift
   targetId?: string;
   n?: number;
 }
@@ -191,6 +211,12 @@ export interface PlayerState {
   shoveReadyAt: number;
   ateToday: number;
   forgedToday: boolean;
+  /** SMUGGLER: whose pocket it went into today. */
+  plantedToday: string | null;
+  /** Carries somebody's stone tonight. */
+  stone: boolean;
+  /** Over the edge until then, 0 = both feet on the floor. */
+  hangUntil: number;
   shovedToday: number;
   /** What they really saw at the slab today; also what the oath form is pre-filled with. */
   saw: Oath | null;
@@ -274,6 +300,8 @@ export interface GameState {
   events: PitEvent[];
   winner: Winner | null;
   winReason: string;
+  /** Who was the BAIT that got what they wanted. The match ends once the throw has played out. */
+  baitWon: string | null;
   seq: number;
   seed: number;
 }
@@ -290,6 +318,10 @@ export type Action =
   | { type: "PEEK"; on: boolean }
   | { type: "RIDE"; on: boolean }
   | { type: "SHOVE"; targetId: string; x: number; y: number; tx: number; ty: number }
+  /** Pull up somebody who hangs over the edge next to you. */
+  | { type: "PULL"; targetId: string }
+  /** SMUGGLER, once a day, next to a cellmate: they weigh one plate more tonight. */
+  | { type: "STONE"; targetId: string }
   /** FORGER, once a day, while the slab is here and has an empty plate. */
   | { type: "FORGE" }
   /** The dead: spoil one plate a day. */
@@ -354,8 +386,6 @@ export interface ShadowView {
   y: number;
   path: PathPoint[];
   stunUntil: number;
-  /** Plates finished while anyone could have watched: what makes "one of them ate two" possible. */
-  ate: number;
 }
 
 export interface PitView {
@@ -384,6 +414,8 @@ export interface PitView {
   players: PlayerView[];
   /** The cell below while you look down. Empty for the LOOKOUT and the dead, who get faces in `players`. */
   shadows: ShadowView[];
+  /** SWEAR, gluttons only: what the partners have sworn so far, to line the story up. */
+  partnerOaths: ({ id: string } & Oath)[];
   slab: {
     /** Where it is as far as you can tell. ABOVE/BELOW are by sound only. */
     where: "ABOVE" | "COMING" | "HERE" | "BELOW" | "NONE";
@@ -411,6 +443,8 @@ export interface PitView {
     shoveReadyAt: number;
     /** FORGER with the trick still unused today. */
     canForge: boolean;
+    /** SMUGGLER with the stone still in hand today. */
+    canPlant: boolean;
     /** Dead, and there is still a plate to spoil today. */
     canRot: boolean;
     /** WEIGHER or CLERK who has not acted tonight. */
@@ -440,6 +474,8 @@ export interface PitView {
   missing: string[];
   winner: Winner | null;
   winReason: string;
+  /** Player id. */
+  baitWon: string | null;
   /** Only once the match is over. */
   truths: DayTruth[] | null;
   awards: Award[] | null;

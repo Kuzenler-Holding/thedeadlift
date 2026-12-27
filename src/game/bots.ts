@@ -63,6 +63,7 @@ export function prepareBotDay(s: GameState, p: PlayerState): void {
     const hungry = p.life <= RULES.LIFE_NIGHT + 10;
     b.targetPlates = Math.max(survive, hungry && roll(s, b.greed * 0.4) ? 2 : last && roll(s, 0.4) ? 0 : 1);
     if (p.note === "TWO" && roll(s, 0.65)) b.targetPlates = 2;
+    if (p.job === "BAIT" && s.day >= RULES.BAIT_FROM_DAY) b.targetPlates = 2;
   }
 }
 
@@ -76,7 +77,7 @@ export function botWitness(s: GameState, w: PlayerState, p: PlayerState, reason:
     if (reason === "ATE_EXTRA" && w.brain) w.brain.sawTwoBelow = true;
     return;
   }
-  suspect(w, p.id, weight, reason);
+  suspect(w, p.id, weight * weightOf(s, reason), reason);
 }
 
 const majority = (ns: (number | null)[]): number | null => {
@@ -97,7 +98,7 @@ export function botBoard(s: GameState, w: PlayerState, report: NightReport): voi
     for (const o of row.oaths) {
       if (o.id === w.id) continue;
       const off = (o.came !== null && came !== null && o.came !== came) || (o.left !== null && left !== null && o.left !== left);
-      if (off) suspect(w, o.id, mine ? 1.2 : row.oaths.length > 2 ? 0.8 : 0.4, "LIED");
+      if (off) suspect(w, o.id, (mine ? 1.2 : row.oaths.length > 2 ? 0.8 : 0.4) * weightOf(s, "LIED"), "LIED");
     }
     if (mine || came === null || left === null) continue;
     const extra = came - left - row.slept.length;
@@ -128,6 +129,12 @@ function forgetPartners(s: GameState, w: PlayerState): void {
 }
 
 const ASKING = /\?|\b(who|what|why|how many|kim|kac|neden|niye)\b/i;
+/** In a crowd, somebody who eats two where everyone can see it may want to be caught. */
+function weightOf(s: GameState, kind: ClaimKind | null): number {
+  if (s.players.length < RULES.BAIT_FROM || s.day < RULES.BAIT_FROM_DAY) return 1;
+  return kind === "ATE_EXTRA" || kind === "COUNTED_TWO" ? 0.25 : 1;
+}
+const DEFENDING = /\b(clean|innocent|safe|spare|trust|believe|leave|mercy|fingers? off|not (him|her|them|a glutton)|let (him|her|them) (go|live)|don'?t throw|masum|temiz|suçsuz|atmayın|bırakın)\b/i;
 const ACCUSING = /\b(ate|eat|fat|heavy|lie|lied|liar|lying|glutton|throw|him|her|them|sus|yedi|attı|at|itti|yalan|obur)\b/i;
 
 /** Something was said that this bot should not sleep through. */
@@ -148,11 +155,13 @@ export function botHear(s: GameState, b: PlayerState, from: PlayerState, line: C
       if (target === b || (!target && talkers.indexOf(b) < 2)) wake(s, b, line.at);
       if (!target && talkers.indexOf(b) < 2) b.brain.asked = true;
     }
-    if (!target || !ACCUSING.test(line.text)) return;
+    if (!target) return;
+    const defends = DEFENDING.test(line.text) && !/\b(not|isn'?t|never) (clean|innocent|safe|one of us)\b/i.test(line.text);
+    if (!defends && !ACCUSING.test(line.text)) return;
     // The same accusation typed five times is still one accusation
     const again = s.chat.some((l) => l !== line && l.day === s.day && l.fromId === from.id && !l.claim && l.text.toUpperCase().includes(target!.name));
     if (again) return;
-    kind = "ATE_EXTRA";
+    kind = defends ? "TRUST" : "ATE_EXTRA";
   }
   const trust = Math.max(-0.2, 1 - 2 * (beliefs(s, b).get(from.id) ?? 0.3));
   if (kind === "I_AM") {
@@ -162,19 +171,21 @@ export function botHear(s: GameState, b: PlayerState, from: PlayerState, line: C
     else suspect(b, from.id, -0.3 * trust);
     return;
   }
+  // A stone explains the weight, or is what a glutton would say
+  if (kind === "I_HAD_A_STONE") return suspect(b, from.id, -0.5 * trust);
   if (!target || !target.alive || !kind) return;
   if (target === b) {
     wake(s, b, line.at);
-    if (["TRUST", "WEIGHED_LIGHT", "OATH_TRUE"].includes(kind)) return suspect(b, from.id, -0.4);
+    if (["TRUST", "WEIGHED_LIGHT", "COUNTED_ONE"].includes(kind)) return suspect(b, from.id, -0.4);
     const guilty = b.role === "GLUTTON" || (kind === "ATE_EXTRA" && b.ateToday > 1) || b.noteDone;
     return suspect(b, from.id, guilty ? 0.15 : 1);
   }
   if (b.role === "GLUTTON" && target.role === "GLUTTON") return suspect(b, from.id, 0.4);
   const weight: Partial<Record<ClaimKind, number>> = {
-    ATE_EXTRA: 0.8, SHOVED_ME: 0.6, LIED: 0.5, WEIGHED_HEAVY: 1.3, OATH_FALSE: 1.2,
-    TRUST: -0.5, WEIGHED_LIGHT: -1, OATH_TRUE: -0.6,
+    ATE_EXTRA: 0.8, SHOVED_ME: 0.6, LIED: 0.5, WEIGHED_HEAVY: 1.3, COUNTED_TWO: 1,
+    TRUST: -0.5, WEIGHED_LIGHT: -1, COUNTED_ONE: -0.4,
   };
-  suspect(b, target.id, (weight[kind] ?? 0) * trust);
+  suspect(b, target.id, (weight[kind] ?? 0) * trust * weightOf(s, kind));
 }
 
 /* ---------- the day ---------- */
@@ -193,6 +204,9 @@ function thinkInCell(s: GameState, p: PlayerState, now: number): void {
   const here = slabAt(s, p.floor);
   const mates = alive(s).filter((q) => q !== p && q.floor === p.floor && !q.riding);
 
+  const hanging = mates.find((q) => q.hangUntil > now);
+  if (hanging) return lendAHand(s, p, hanging, now);
+  if (p.job === "SMUGGLER" && !p.plantedToday && plant(s, p, mates, now)) return;
   if (tryShove(s, p, mates, here, now)) return;
 
   if (here && !p.rode) {
@@ -248,6 +262,33 @@ function thinkInCell(s: GameState, p: PlayerState, now: number): void {
   }
   b.plan = "WANDER";
   if (roll(s, 0.35)) wander(s, p, now);
+}
+
+/** Somebody holds on by their fingertips: pull, push, or look away. */
+function lendAHand(s: GameState, p: PlayerState, q: PlayerState, now: number): void {
+  const b = p.brain!;
+  const at = whereIs(p, now);
+  const doubt = beliefs(s, p).get(q.id) ?? 0.3;
+  const push = p.role === "GLUTTON" ? q.role === "INMATE" && b.nerve > 0.45 : doubt > 0.7;
+  if (push ? p.shoveReadyAt > now : p.role === "INMATE" && doubt > 0.55) return;
+  const d = Math.hypot(q.x - at.x, q.y - at.y);
+  if (d > RULES.SHOVE_REACH) {
+    walkTo(p, q.x * 1.3, q.y * 1.3, now, false);
+    b.nextAt = now + 350;
+  } else if (push) applyAction(s, p.id, { type: "SHOVE", targetId: q.id, x: at.x, y: at.y, tx: q.x, ty: q.y }, now);
+  else applyAction(s, p.id, { type: "PULL", targetId: q.id }, now);
+}
+
+/** A stone goes into the pocket of whoever happens to stand close; no glutton walks up to somebody in a straight line. */
+function plant(s: GameState, p: PlayerState, mates: PlayerState[], now: number): boolean {
+  const at = whereIs(p, now);
+  const near = mates.find((q) => {
+    const to = whereIs(q, now);
+    return q.role === "INMATE" && Math.hypot(to.x - at.x, to.y - at.y) <= RULES.HAND_REACH;
+  });
+  if (!near || !roll(s, 0.5)) return false;
+  applyAction(s, p.id, { type: "STONE", targetId: near.id }, now);
+  return true;
 }
 
 /** Of a few tries, the spot with the most air around it. Nobody stands inside somebody else. */
@@ -330,7 +371,7 @@ function swearAsBot(s: GameState, p: PlayerState, now: number): void {
   const { came } = p.saw;
   let { left } = p.saw;
   const extra = Math.max(0, p.ateToday - 1);
-  if (obeys(p, "LIE") && left !== null) left = Math.max(0, left + (roll(s, 0.5) ? 1 : -1));
+  if ((obeys(p, "LIE") || (p.job === "BAIT" && s.day >= RULES.BAIT_FROM_DAY && roll(s, 0.25))) && left !== null) left = Math.max(0, left + (roll(s, 0.5) ? 1 : -1));
   // A glutton who ate double hides it, now and then
   else if (p.role === "GLUTTON" && extra > 0 && left !== null && roll(s, 0.3)) left += extra;
   applyAction(s, p.id, { type: "SWEAR", came, left }, now);
@@ -365,21 +406,21 @@ function talk(s: GameState, p: PlayerState, now: number): void {
     }
     applyAction(s, p.id, { type: "WEIGH", targetId: top.id }, now);
     const heavy = plateUnits(top) >= 2;
-    suspect(p, top.id, heavy ? 1.9 : -2.2);
+    suspect(p, top.id, heavy ? 1.5 : -2.2);
     if (roll(s, 0.8)) speak({ kind: heavy ? "WEIGHED_HEAVY" : "WEIGHED_LIGHT", targetId: top.id });
     return;
   }
-  if (!p.usedJob && p.job === "CLERK" && top.oath) {
+  if (!p.usedJob && p.job === "CLERK") {
     applyAction(s, p.id, { type: "CHECK", targetId: top.id }, now);
-    const found = p.intel[p.intel.length - 1].kind === "OATH_FALSE";
-    suspect(p, top.id, found ? 1.7 : -0.7);
-    if (roll(s, 0.8)) speak({ kind: found ? "OATH_FALSE" : "OATH_TRUE", targetId: top.id });
+    const greedy = top.ateToday > 1;
+    suspect(p, top.id, greedy ? 1.3 : -0.5);
+    if (roll(s, 0.8)) speak({ kind: greedy ? "COUNTED_TWO" : "COUNTED_ONE", targetId: top.id });
     return;
   }
 
   const accused = s.chat.some(
     (l) => l.id > b.heard && l.day === s.day && l.fromId !== p.id &&
-      ((l.claim?.targetId === p.id && !["TRUST", "WEIGHED_LIGHT", "OATH_TRUE"].includes(l.claim.kind)) ||
+      ((l.claim?.targetId === p.id && !["TRUST", "WEIGHED_LIGHT", "COUNTED_ONE"].includes(l.claim.kind)) ||
         (!l.claim && l.text.toUpperCase().includes(p.name)))
   );
   b.heard = s.seq;
@@ -432,6 +473,8 @@ function answer(s: GameState, p: PlayerState, speak: (c: Claim) => void): void {
   const options: Claim[] = [];
   if (job && job !== "NONE" && INMATE_JOBS.some((j) => j === job)) options.push({ kind: "I_AM", job });
   if (p.noteDone) options.push({ kind: "I_HAD_A_NOTE" });
+  const weighed = s.chat.some((l) => l.day === s.day && l.claim?.kind === "WEIGHED_HEAVY" && l.claim.targetId === p.id);
+  if (weighed && !used("I_HAD_A_STONE") && (p.stone || (p.role === "GLUTTON" && roll(s, 0.4)))) return speak({ kind: "I_HAD_A_STONE" });
   options.push({ kind: p.ateToday === 0 ? "I_ATE_NOTHING" : "I_ATE_ONE" }, { kind: "NOT_ME" });
   const fresh = options.filter((o) => !used(o.kind));
   if (fresh.length) speak(fresh[Math.floor(rand(s) * fresh.length)]);
@@ -454,7 +497,7 @@ function point(s: GameState, p: PlayerState, now: number): void {
   b.nextAt = now + 2200 + rand(s) * 3600;
   if (now - s.stageStartedAt < 2500 && roll(s, 0.6)) return;
   const report = s.reports[s.reports.length - 1];
-  const heavy = report.loadKg > report.limitKg;
+  const heavy = report.load !== "HOLDS";
   const belief = beliefs(s, p);
   const votes = tally(s);
   const leader = [...votes].filter(([id]) => id !== p.id).sort((x, y) => y[1] - x[1])[0]?.[0];
@@ -491,7 +534,10 @@ function lastWords(s: GameState, p: PlayerState, now: number): void {
   }
   const report = s.reports[s.reports.length - 1];
   const sure = beliefs(s, p).get(s.doomed ?? "") ?? 0;
-  if (p.role === "INMATE" && p.point === s.doomed && sure < threshold(s, report.loadKg > report.limitKg) * 0.8 && roll(s, 0.5)) {
+  // Somebody who begs is harder to push than somebody who says nothing
+  const begged = s.chat.some((l) => l.fromId === s.doomed && l.at >= s.stageStartedAt);
+  const nerve = threshold(s, report.load !== "HOLDS") * (begged ? 1.05 : 0.8);
+  if (p.role === "INMATE" && p.point === s.doomed && sure < nerve && roll(s, 0.5)) {
     applyAction(s, p.id, { type: "POINT", target: null }, now);
   }
 }

@@ -17,11 +17,11 @@ It must not become a copy of Among Us or Town of Salem: no kill button, no night
 1. **Wake (8 s).** A random level, up to 3 per cell. You learn your level and how many plates went down: as many as there are mouths.
 2. **Feed (about 50 s).** You know only your own cell. The slab is ABOVE you, COMING, HERE or BELOW, by sound.
    - **Eat** one plate or more. If somebody eats two, somebody below eats none.
-   - **Look down.** Shadows and plates, no faces: "one of them ate two". You can never look up.
+   - **Look down.** Shadows, no faces, and nobody counts their plates for you: to say "one of them ate two" you have to watch. You can never look up.
    - **Shove.** The hole is open whenever the slab is elsewhere. From the bottom level a fall kills, from day 2. The pit hears a scream without a name.
    - **Ride** the slab, one level, once a day. Riders do not eat.
    - **Shout.** The neighbouring levels hear a voice, not a name.
-3. **The lift.** Everyone alive, one platform, one scale (total load against what it holds). Stages:
+3. **The lift.** Everyone alive, one platform, one scale: it holds, it is heavy, or it is crushing (three plates or more over). Kilos come out only after the match, because load minus plates eaten is exactly what the gluttons ate and a careful table solves the match with it. Stages:
    - **Swear (25 s).** Each person swears two numbers: how many plates the slab came with and how many it left with. The form starts on the truth and can be changed. Silence writes down the truth. All oaths open together, and the board marks numbers that do not meet, inside a cell or between two levels. It never says who lied and never does the sums.
    - **Talk (60 s).** Who slept where is public now. Everyone READY skips the clock.
    - **Point (20 s).** Most fingers, at least a third of the living, more than "nobody", and no tie.
@@ -44,7 +44,7 @@ The surface is 10 levels up. The fifth and last night climbs double. **The lift 
 
 ## Jobs
 
-Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told which are in play, and every glutton is told one that is not, as a cover.
+Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told which are in play, and every glutton is told one that is not, as a cover. With a single glutton (4-5 players) there is no Weigher and no Cook. While everybody swears, gluttons see what their partners have sworn, so they can line their story up.
 
 | Job | Does |
 | --- | --- |
@@ -53,8 +53,14 @@ Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told whi
 | Cook | Sees which plates are forged or rotten |
 | Ear | Knows every voice in the shaft |
 | Medic | Sees who is starving and who is full on the lift, and what the dead really were |
-| Clerk | Once a night, learns whether one oath was true |
+| Clerk | Once a night, learns how many real plates one person ate. A note or a fake plate makes honest people look bad here too |
 | Forger (glutton) | Once a day, makes an empty plate look full. Whoever grabs it goes hungry and is told so privately |
+| Smuggler (glutton) | Once a day, puts a stone in a cellmate's pocket: they weigh one plate more tonight, on the scale and in the Weigher's hands. The victim finds it on the lift, so "somebody put a stone in my pocket" can be true. A lone glutton is the Smuggler |
+| Bait (own side, 9+ players, half of the matches) | From day 2: eat two plates and get thrown that same night. Then the match ends and the Bait beats everybody. Counts as an inmate for everything else, so throwing a Bait who ate less is an innocent thrown |
+
+**The roster.** The first morning opens with a card for everybody: how many inmates and gluttons, that one may be the Bait, and every job that could be around with its one line. It never says which ones are dealt. It stays one tap away for the whole match.
+
+**Hanging on.** Shoved over the edge of the last level, you hang by your fingertips for 5 seconds. A cellmate can pull you up at once; whoever pushed you needs 3 seconds before pushing again, and that second push is the fall. Nobody helps, nobody pushes: you climb out alone. The slab arriving saves you too.
 
 ## What keeps it uncertain
 
@@ -68,7 +74,12 @@ Every night side by side: what each person swore, what was really on the table, 
 
 ## Tables
 
-The host picks VOICE or TEXT in the lobby. It changes the screen (big buttons and "quiet in the cells" for a call, chat and quick lines for typing), never the rules.
+The host picks VOICE or TEXT in the lobby. It never changes the rules.
+
+- **VOICE:** microphones inside the game, with walls. In a cell you hear only your cell, on the lift everybody hears everybody, during last words only the doomed speaks, the dead hear the living but are heard only by the dead. Typing still works, so nobody needs a microphone. No Discord call: it has no walls, and nobody wants to run one next to the game.
+- **TEXT:** everybody types.
+
+Voice goes from player to player. With a Cloudflare TURN key on the relay it goes through Cloudflare instead, which hides players' addresses from each other. The relay stops handing out that route before the free monthly allowance is used up and falls back to direct connections.
 
 A closed tab hands the body to a brain and keeps the seat. The host seat moves to somebody who is here. Everyone dead in solo: skip to the end.
 

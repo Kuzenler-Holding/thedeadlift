@@ -20,7 +20,9 @@ export const RULES = {
   /** The lift hangs on this many cables; every innocent thrown snaps one. */
   CABLES: 2,
 
-  WAKE_FIRST_MS: 13000,
+  /** The first morning starts with who could be in the pit, then your own card. */
+  ROSTER_MS: 9000,
+  WAKE_FIRST_MS: 21000,
   WAKE_MS: 8000,
   SLAB_LEAD_MS: 6000,
   SLAB_STOP_MS: 11000,
@@ -47,6 +49,10 @@ export const RULES = {
 
   EAT_MS: 1700,
   SHOVE_COOLDOWN_MS: 7000,
+  /** How long somebody holds on over the last edge before climbing out alone. */
+  HANG_MS: 5000,
+  /** The one who pushed them needs this long to push again; a cellmate can pull at once. */
+  HANG_SHOVE_MS: 3000,
   /** After a killing shove, so one pair of hands cannot empty a cell. */
   SHOVE_KILL_COOLDOWN_MS: 30000,
   /** Before this day a fall from the bottom level hurts instead of killing. */
@@ -58,12 +64,22 @@ export const RULES = {
 
   KG_BODY: 70,
   KG_PLATE: 10,
+  /** This much over the limit and the scale calls it more than heavy. */
+  KG_CRUSHING: 30,
   /** Every plate a glutton eats counts this many times. */
   GLUTTON_WEIGHT: 2,
 
   /** Dirty notes start on this day, one a day. */
   NOTES_FROM_DAY: 2,
   WEIGH_REACH: 150,
+  /** Close enough to reach into a pocket, or to grab a hand. */
+  HAND_REACH: 120,
+  /** The BAIT only turns up in crowds, and not always, so nobody can count on it. */
+  BAIT_FROM: 9,
+  BAIT_CHANCE: 0.5,
+  BAIT_PLATES: 2,
+  /** A match that ends on its first night is no match. */
+  BAIT_FROM_DAY: 2,
 } as const;
 
 /**
@@ -106,9 +122,17 @@ export const TWIST_DAYS: readonly number[] = [3, 4];
 
 /* ---------- jobs, covers and notes ---------- */
 
+/** A lone glutton never forges, so a cook would have nothing to spot, and one good weighing would end the match. */
+export function jobPool(players: number): Job[] {
+  return INMATE_JOBS.filter((j) => gluttonCount(players) > 1 || (j !== "COOK" && j !== "WEIGHER"));
+}
+
 /** Inmate jobs plus the one glutton job. NONE = plain inmate or plain glutton. */
-export type Job = "NONE" | "WEIGHER" | "LOOKOUT" | "COOK" | "EAR" | "MEDIC" | "CLERK" | "FORGER";
+export type Job = "NONE" | "WEIGHER" | "LOOKOUT" | "COOK" | "EAR" | "MEDIC" | "CLERK" | "FORGER" | "SMUGGLER" | "BAIT";
 export const INMATE_JOBS = ["WEIGHER", "LOOKOUT", "COOK", "EAR", "MEDIC", "CLERK"] as const satisfies readonly Job[];
+
+/** Dealt in this order; a lone glutton skips the forger, whose fakes need a partner to be worth it. */
+export const GLUTTON_JOBS: readonly Job[] = ["FORGER", "SMUGGLER"];
 
 export const JOBS: Record<Job, { title: string; line: string }> = {
   NONE: { title: "NO JOB", line: "Watch. Talk. Survive." },
@@ -116,10 +140,32 @@ export const JOBS: Record<Job, { title: string; line: string }> = {
   LOOKOUT: { title: "THE LOOKOUT", line: "Look down. You see faces." },
   COOK: { title: "THE COOK", line: "Spot bad plates." },
   EAR: { title: "THE EAR", line: "Know every voice." },
-  MEDIC: { title: "THE MEDIC", line: "See who is full, and what the dead were." },
-  CLERK: { title: "THE CLERK", line: "Check one oath a night." },
+  MEDIC: { title: "THE MEDIC", line: "See who is starving, and what the dead were." },
+  CLERK: { title: "THE CLERK", line: "Count one person's plates a night." },
+  SMUGGLER: { title: "THE SMUGGLER", line: "Hide a stone in a pocket. They weigh more." },
+  BAIT: { title: "THE BAIT", line: "From day 2: eat two, get thrown, win alone." },
   FORGER: { title: "THE FORGER", line: "Make an empty plate look full." },
 };
+
+/**
+ * What everybody may know before the first plate: how many of each side, and which jobs could be around.
+ * Never which ones are. Depends on nothing but the number of players, so it cannot leak.
+ */
+export function rosterFor(players: number): {
+  inmates: number; gluttons: number; maybeBait: boolean;
+  /** How many inmates have a job, and the pool it came from. */
+  jobs: number; inmateJobs: Job[]; gluttonJobs: Job[];
+} {
+  const gluttons = gluttonCount(players);
+  return {
+    inmates: players - gluttons,
+    gluttons,
+    maybeBait: players >= RULES.BAIT_FROM,
+    jobs: jobCount(players),
+    inmateJobs: jobPool(players),
+    gluttonJobs: GLUTTON_JOBS.slice(gluttons > 1 ? 0 : 1),
+  };
+}
 
 /** How many inmates get a job. Always leaves enough unused jobs for every glutton's cover. */
 export function jobCount(players: number): number {

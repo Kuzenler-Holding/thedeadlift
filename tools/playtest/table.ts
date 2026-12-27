@@ -11,7 +11,7 @@
 import http from "node:http";
 import { advance, alive, applyAction, byId, createGame, joinGame, nextWake, slabAt, slabFloor } from "../../src/game/engine";
 import { newBrain, prepareBotDay } from "../../src/game/bots";
-import { INMATE_JOBS, JOBS, NOTES, ROOM, RULES, TWISTS, jobCount, type Job } from "../../src/game/rules";
+import { INMATE_JOBS, JOBS, NOTES, ROOM, RULES, TWISTS, jobCount, rosterFor, type Job } from "../../src/game/rules";
 import type { Action, ClaimKind, GameState, Intel, PitEvent, PlayerState } from "../../src/game/types";
 import { viewFor } from "../../src/game/view";
 
@@ -26,6 +26,8 @@ interface Seat {
   event: number;
   line: number;
   look: boolean;
+  /** Plates still to reach for this turn: everybody at the table eats at the same time. */
+  hungry: (number | undefined)[];
   waiters: (() => void)[];
   here: boolean;
 }
@@ -38,7 +40,7 @@ for (let i = s.players.length; i < Number(size); i++) {
 }
 for (const b of s.players.slice(wants.size)) Object.assign(b, { bot: true, brain: newBrain(s) });
 const seats: Seat[] = [...wants.keys()].map((name) => ({
-  name, id: s.players.find((p) => p.name === name)!.id, log: [], turn: null, event: 0, line: 0, look: true, waiters: [], here: false,
+  name, id: s.players.find((p) => p.name === name)!.id, log: [], turn: null, event: 0, line: 0, look: true, hungry: [], waiters: [], here: false,
 }));
 const me = (seat: Seat): PlayerState => byId(s, seat.id)!;
 const nameOf = (id?: string | null) => byId(s, id ?? "")?.name ?? "somebody";
@@ -51,11 +53,11 @@ function deal(): void {
   for (const p of s.players) Object.assign(p, { role: "INMATE", job: "NONE", cover: null });
   for (const seat of seats) {
     const want = wants.get(seat.name)!;
-    if (want === "GLUTTON" || want === "FORGER") me(seat).role = "GLUTTON";
+    if (["GLUTTON", "FORGER", "SMUGGLER"].includes(want)) me(seat).role = "GLUTTON";
     me(seat).job = want === "GLUTTON" ? "NONE" : (want as Job);
   }
   for (const p of rest) if (s.players.filter((q) => q.role === "GLUTTON").length < gluttons) p.role = "GLUTTON";
-  const used = () => s.players.filter((p) => p.role === "INMATE" && p.job !== "NONE").map((p) => p.job);
+  const used = () => s.players.filter((p) => p.role === "INMATE" && p.job !== "NONE" && p.job !== "BAIT").map((p) => p.job);
   for (const p of rest) {
     if (p.role === "INMATE" && used().length < jobCount(s.players.length)) p.job = INMATE_JOBS.find((j) => !used().includes(j)) ?? "NONE";
   }
@@ -77,6 +79,8 @@ function eventText(e: PitEvent, floor: number): string | null {
     case "FALL": return `${e.targetId ? nameOf(e.targetId) : who} fell down the hole${where}`;
     case "SCREAM": return "A SCREAM from somewhere in the shaft. Somebody fell to their death.";
     case "VOMIT": return `${who} was sick after eating${where}`;
+    case "HANG": return `${who} shoved ${e.targetId ? nameOf(e.targetId) : "a shadow"} over the edge. THEY HANG ON${where}`;
+    case "PULL": return e.actorId ? `${who} pulled ${nameOf(e.targetId)} back up${where}` : `${e.targetId ? nameOf(e.targetId) : "a shadow"} climbed back out${where}`;
     case "MERCY": return `${who} took their finger back`;
     default: return null;
   }
@@ -86,11 +90,12 @@ const intelText = (i: Intel): string =>
   ({
     WEIGHED_HEAVY: `${nameOf(i.targetId)} weighed HEAVY (2+ plate weights)`,
     WEIGHED_LIGHT: `${nameOf(i.targetId)} weighed LIGHT`,
-    OATH_FALSE: `${nameOf(i.targetId)}'s oath was a LIE`,
-    OATH_TRUE: `${nameOf(i.targetId)}'s oath was TRUE`,
+    COUNTED: `${nameOf(i.targetId)} ate ${i.n} plates today`,
     FAKE_PLATE: "your plate was a FAKE: you ate nothing",
     ROTTEN_PLATE: "your plate was ROTTEN: you ate nothing and everybody saw you be sick",
     NOTE_PAID: `your note paid ${RULES.LIFE_NOTE} life`,
+    PLANTED: `you put a stone in ${nameOf(i.targetId)}'s pocket: one plate heavier tonight`,
+    STONE: "there is a STONE IN YOUR POCKET. Somebody in your cell put it there. You weigh one plate more tonight",
     FORGED: "you made an empty plate look full",
   })[i.kind];
 
@@ -141,7 +146,7 @@ function status(seat: Seat): string {
   if (r && v.phase === "LIFT") {
     out.push(`${r.plates} plates went down. Slept: ${r.board.map((b) => `L${b.floor} ${b.slept.map(nameOf).join("+")}`).join(" | ")}`);
     if (v.stage !== "SWEAR") {
-      out.push(`SCALE: ${r.loadKg} kg on a lift that holds ${r.limitKg} (${r.loadKg > r.limitKg ? `${r.loadKg - r.limitKg} KG TOO HEAVY` : "holds"})`);
+      out.push(`SCALE: ${{ HOLDS: "the lift holds", HEAVY: "TOO HEAVY", CRUSHING: "WAY TOO HEAVY" }[r.load]}`);
       out.push("THE BOARD:");
       r.board.forEach((b, i) => {
         const o = b.oaths.map((x) => `${nameOf(x.id)} came ${x.came ?? "?"} left ${x.left ?? "?"}`).join(" ; ");
@@ -156,6 +161,7 @@ function status(seat: Seat): string {
     if (v.doomed) out.push(`${nameOf(v.doomed)} IS ABOUT TO BE THROWN`);
   }
   const known = v.players.filter((p) => p.role && p.id !== m.id && v.phase !== "ENDED").map((p) => `${p.name} ${p.role}${p.job && p.job !== "NONE" ? ` (${p.job})` : ""}${p.alive ? "" : " dead"}`);
+  if (v.partnerOaths.length) out.push(`only gluttons see: ${v.partnerOaths.map((o) => `${nameOf(o.id)} swears came ${o.came ?? "?"} left ${o.left ?? "?"}`).join(", ")}`);
   if (known.length) out.push(`you know: ${known.join(", ")}`);
   return out.join("\n");
 }
@@ -201,17 +207,55 @@ function lookDown(f: number): void {
   }
 }
 
+/** Somebody hangs over the edge: whoever is there gets one quick turn. */
+async function rescue(): Promise<void> {
+  const q = alive(s).find((p) => p.hangUntil > s.clock);
+  if (!q) return;
+  const end = q.hangUntil;
+  await ask(living().filter((x) => me(x).floor === q.floor && x.id !== q.id), () => `${q.name} HANGS OVER THE EDGE. pull ${q.name} to save them, shove ${q.name} to drop them (whoever pushed first must wait 3 seconds), or done to look away`);
+  run(end - 1500);
+  if (q.alive && q.hangUntil > s.clock) {
+    await ask(living().filter((x) => me(x).floor === q.floor && x.id !== q.id), () => `LAST SECOND: ${q.name} still hangs. pull ${q.name}, shove ${q.name}, done`);
+  }
+  run(end + 50);
+}
+
+/** Everybody who said `eat` reaches at once, then goes back for the next one. */
+function meals(who: Seat[]): void {
+  for (let round = 0; round < 3; round++) {
+    for (const seat of who) {
+      if (!seat.hungry.length) continue;
+      const plateId = seat.hungry.shift();
+      const k = seats.indexOf(seat);
+      Object.assign(me(seat), { x: k % 2 ? 150 : -150, y: 60 + k * 6, path: [] });
+      try {
+        applyAction(s, seat.id, { type: "EAT", plateId }, s.clock);
+      } catch (e) {
+        seat.log.push(`You got nothing: ${(e as Error).message}`);
+      }
+    }
+    if (who.some((x) => me(x).eating)) run(s.clock + RULES.EAT_MS + 50);
+  }
+}
+
 async function play(): Promise<void> {
   // Nobody misses the first day: the match starts once every seat has sat down
   await new Promise<void>((ok) => (seated = () => seats.every((x) => x.here) && ok()));
   applyAction(s, "p1", { type: "START" }, 0);
   deal();
+  const r = rosterFor(s.players.length);
+  const list = (jobs: readonly Job[]) => jobs.map((j) => `${JOBS[j].title} (${JOBS[j].line})`).join(" ");
   for (const seat of seats) {
     const p = me(seat);
+    seat.log.push(
+      `IN THE PIT: ${r.inmates} inmates, ${r.gluttons} gluttons${r.maybeBait ? ". One of the inmates may be THE BAIT, who plays alone: " + JOBS.BAIT.line : ""}`,
+      `Gluttons have: ${list(r.gluttonJobs)}`,
+      `${r.jobs} inmates have one of these: ${list(r.inmateJobs)}`
+    );
     const pals = s.players.filter((q) => q !== p && q.role === "GLUTTON").map((q) => q.name);
     seat.log.push(
       p.role === "GLUTTON"
-        ? `YOU ARE A GLUTTON. Partners: ${pals.join(", ") || "none"}. ${p.job === "FORGER" ? `You are THE FORGER: ${JOBS.FORGER.line} ` : ""}If they ask, say you are ${JOBS[p.cover!].title} ("${JOBS[p.cover!].line}"). No real one is in this match.`
+        ? `YOU ARE A GLUTTON. Partners: ${pals.join(", ") || "none"}. ${p.job === "NONE" ? "" : `You are ${JOBS[p.job].title}: ${JOBS[p.job].line} `}If they ask, say you are ${JOBS[p.cover!].title} ("${JOBS[p.cover!].line}"). No real one is in this match.`
         : `YOU ARE AN INMATE. ${JOBS[p.job].title}: ${JOBS[p.job].line}`
     );
   }
@@ -223,7 +267,8 @@ async function play(): Promise<void> {
       if (p.note) seat.log.push(`A NOTE under your bunk: "${NOTES[p.note].order}" Do it and get ${RULES.LIFE_NOTE} life. Nobody else knows.`);
     }
     run(s.phaseEndsAt + 1);
-    await ask(living(), () => 'say "..." to your cell (neighbours hear a voice without a name), shove NAME, look on|off (watch the level below when food is there; on by default), done');
+    await ask(living(), () => 'say "..." to your cell (neighbours hear a voice without a name), shove NAME, stone NAME (smuggler), look on|off (watch the level below when food is there; on by default), done');
+    await rescue();
     const visited = new Set<number>();
     while (s.phase === "FEED") {
       run(s.slabNextAt + 1200);
@@ -237,16 +282,18 @@ async function play(): Promise<void> {
           await ask(ghosts(), () => 'you are dead: rot PLATE_NUMBER to spoil a plate (it is on the slab now), say "..." to the dead, done');
         }
         const here = () => living().filter((x) => me(x).floor === f && !me(x).riding);
-        const options = 'FOOD IS HERE. eat [plate], eat again for more, forge (forger), ride (one level down, no eating), shove NAME, say "...", done';
+        const options = 'FOOD IS HERE. eat [plate], eat again for more, forge (forger), stone NAME (smuggler), ride (one level down, no eating), shove NAME, say "...", done';
         await ask(here(), () => options);
-        run(s.clock + 4500);
+        meals(here());
+        await rescue();
         await ask(here(), () => `LAST CHANCE. ${options}`);
+        meals(here());
         run(s.slabNextAt - 100);
         for (const seat of living().filter((x) => me(x).floor === f - 1 && x.look)) {
           const v = viewFor(s, seat.id, s.clock, "table")!;
           if (v.shadows.length) {
             const left = v.slab.plates?.filter((p) => p.state === "FULL").length;
-            seat.log.push(`DOWN THE HOLE, level ${f}: ${v.shadows.map((x) => `a shadow that ate ${x.ate}`).join(", ")}${left === undefined ? "" : `; ${left} plates left`}`);
+            seat.log.push(`DOWN THE HOLE, level ${f}: ${alive(s).filter((x) => x.floor === f).map((x) => `a shadow that ate ${x.ateToday}`).join(", ")}${left === undefined ? "" : `; ${left} plates left`}`);
           }
         }
       }
@@ -326,11 +373,9 @@ function command(seat: Seat, words: string[]): string {
     case "look": seat.look = rest[0] !== "off"; return `watching the level below: ${seat.look}`;
     case "say": return act({ type: "SAY", text: rest.join(" ") });
     case "eat": {
-      if (p.eating) { run(p.eating.endsAt + 50); }
-      go(seats.indexOf(seat) % 2 ? 150 : -150, 60 + seats.indexOf(seat) * 6);
-      act({ type: "EAT", plateId: rest[0] ? Number(rest[0].replace("#", "")) : undefined });
-      run(s.clock + RULES.EAT_MS + 50);
-      return `you have eaten ${p.ateToday} today, life ${p.life}`;
+      if (!seat.turn?.includes("FOOD IS HERE")) throw new Error("NO FOOD HERE");
+      seat.hungry.push(rest[0] ? Number(rest[0].replace("#", "")) : undefined);
+      return "you reach for a plate; what happens shows after done";
     }
     case "forge": go(150, 60); return act({ type: "FORGE" });
     case "ride": go(100, 60); return act({ type: "RIDE", on: true });
@@ -341,6 +386,13 @@ function command(seat: Seat, words: string[]): string {
       const out = Math.hypot(v.x, v.y) || 1;
       go(v.x + (v.x / out) * 60, v.y + (v.y / out) * 60);
       return act({ type: "SHOVE", targetId: t.id, x: p.x, y: p.y, tx: v.x, ty: v.y });
+    }
+    case "stone":
+    case "pull": {
+      const t = target(rest[0]);
+      if (t.floor !== p.floor) throw new Error("they are not in your cell");
+      if (cmd === "pull" || t.hangUntil <= s.clock) go(t.x + (t.x < 0 ? -40 : 40), t.y);
+      return act({ type: cmd === "pull" ? "PULL" : "STONE", targetId: t.id });
     }
     case "rot": return act({ type: "ROT", plateId: Number((rest[0] ?? "").replace("#", "")) });
     case "swear": {
