@@ -30,13 +30,21 @@ export function intelText(view: PitView, i: Intel, locale: Locale = DEFAULT_LOCA
       return fmt(m.intel.PLANTED, { who });
     case "STONE":
       return m.intel.STONE;
+    case "PICKED":
+      return fmt(view.me.job === "FIXER" ? m.intel.PICKED_BOTTOM : m.intel.PICKED_CELL, { who });
+    case "CAUGHT":
+      return fmt(m.intel.CAUGHT, { who });
+    case "GREASED":
+      return m.intel.GREASED;
+    case "SLIPPED":
+      return m.intel.SLIPPED;
   }
 }
 
 /** Good for the reader, bad for the reader, or just a fact. */
 export function intelTone(i: Intel): "GOOD" | "BAD" | "FACT" {
-  if (i.kind === "NOTE_PAID" || i.kind === "FORGED" || i.kind === "PLANTED") return "GOOD";
-  if (i.kind === "FAKE_PLATE" || i.kind === "ROTTEN_PLATE" || i.kind === "STONE") return "BAD";
+  if (["NOTE_PAID", "FORGED", "PLANTED", "GREASED", "PICKED", "CAUGHT"].includes(i.kind)) return "GOOD";
+  if (["FAKE_PLATE", "ROTTEN_PLATE", "STONE", "SLIPPED"].includes(i.kind)) return "BAD";
   return "FACT";
 }
 

@@ -337,10 +337,10 @@ export function usePitAudio(view: PitView, speaking = false): void {
     const news = me.intel.slice(known.current);
     known.current = me.intel.length;
     for (const i of news) {
-      if (i.kind === "STONE") {
-        // First the lift, then the hand in the pocket
-        window.setTimeout(() => pitAudio.playStone(), 900);
-      } else if (i.kind !== "FAKE_PLATE" && i.kind !== "ROTTEN_PLATE") pitAudio.playNote();
+      // The morning card first, then the hand in the pocket
+      if (i.kind === "STONE") window.setTimeout(() => pitAudio.playStone(), RULES.WAKE_MS);
+      // These have a sound of their own
+      else if (!["FAKE_PLATE", "ROTTEN_PLATE", "SLIPPED", "CAUGHT"].includes(i.kind)) pitAudio.playNote();
     }
   }, [me.intel]);
 
@@ -397,6 +397,9 @@ function hear(view: PitView, e: PitEvent, emptied: ReadonlyMap<string, number>):
     case "PULL":
       pitAudio.stopHang(e.targetId ?? "shadow");
       pitAudio.playPull(!e.actorId, at);
+      break;
+    case "CLIMB":
+      pitAudio.playPull(true, at);
       break;
     case "FALL": {
       pitAudio.stopHang(e.targetId ?? "shadow");

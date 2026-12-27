@@ -93,6 +93,8 @@ export interface PitEvent {
     | "HANG"
     /** actor pulled target back up. No actor: they climbed out alone. */
     | "PULL"
+    /** The CLIMBER went up one level: told on both. */
+    | "CLIMB"
     /** A finger was taken back during last words. */
     | "MERCY";
   floor: number;
@@ -132,6 +134,16 @@ export interface BoardRow {
 
 export type Load = "HOLDS" | "HEAVY" | "CRUSHING";
 
+/** The jobs of this match as everybody gets to see them, from the first morning on. */
+export interface Deck {
+  /** Somebody has it. */
+  sure: Job[];
+  /** Some are here, some are lies. Every glutton's cover is one of the lies. */
+  maybe: Job[];
+  /** Jobs that are here and on neither list. */
+  hidden: number;
+}
+
 /** Public record of one night. Everything in here may be shown to everyone. */
 export interface NightReport {
   day: number;
@@ -167,6 +179,9 @@ export interface DayTruth {
     /** Went up with a stone in their pocket, and who the SMUGGLER is. */
     stone: boolean;
     planted: string | null;
+    greased?: boolean;
+    /** Whom the KEYHOLDER or the FIXER picked for the next morning. */
+    picked?: string | null;
     shoved: number;
     note: NoteId | null;
     noteDone: boolean;
@@ -205,11 +220,15 @@ export interface Intel {
   kind:
     | "WEIGHED_HEAVY" | "WEIGHED_LIGHT" // WEIGHER, targetId
     | "COUNTED" // CLERK, targetId, n = real plates they ate today
+    | "PICKED" // KEYHOLDER and FIXER, targetId
+    | "CAUGHT" // CATCHER, targetId
+    | "GREASED" // GREASER
+    | "SLIPPED" // whoever looked over the greased edge
     | "FAKE_PLATE" | "ROTTEN_PLATE" // whoever ate it
     | "NOTE_PAID"
     | "FORGED"
     | "PLANTED" // SMUGGLER, targetId
-    | "STONE"; // whoever finds it in their pocket on the lift
+    | "STONE"; // whoever finds it in their pocket the next morning
   targetId?: string;
   n?: number;
 }
@@ -245,6 +264,10 @@ export interface PlayerState {
   forgedToday: boolean;
   /** SMUGGLER: whose pocket it went into today. */
   plantedToday: string | null;
+  /** CATCHER, CLIMBER or GREASER have done their one thing today. */
+  didToday: boolean;
+  /** KEYHOLDER and FIXER: whom they picked tonight. */
+  picked: string | null;
   /** Carries somebody's stone tonight. */
   stone: boolean;
   /** Over the edge until then, 0 = both feet on the floor. */
@@ -255,7 +278,7 @@ export interface PlayerState {
   oath: Oath | null;
   note: NoteId | null;
   noteDone: boolean;
-  /** WEIGHER and CLERK act once a night. */
+  /** WEIGHER and everybody in NIGHT_PICKS act once a night. */
   usedJob: boolean;
   intel: Intel[];
   ready: boolean;
@@ -312,6 +335,9 @@ export interface GameState {
   fillBots: boolean;
   players: PlayerState[];
   gluttonsDealt: number;
+  deck: Deck;
+  /** The edge the GREASER went over today. Gone with the first one who slips. */
+  greasedFloor: number;
   /** Innocents thrown so far; at RULES.CABLES the lift is lost. */
   snapped: number;
   plates: Plate[];
@@ -354,6 +380,10 @@ export type Action =
   | { type: "PULL"; targetId: string }
   /** SMUGGLER, once a day, next to a cellmate: they weigh one plate more tonight. */
   | { type: "STONE"; targetId: string }
+  /** GREASER, once a day, at an open edge with a level below it. */
+  | { type: "GREASE" }
+  /** CLIMBER, once a day, while the slab is on neither level. */
+  | { type: "CLIMB" }
   /** FORGER, once a day, while the slab is here and has an empty plate. */
   | { type: "FORGE" }
   /** The dead: spoil one plate a day. */
@@ -362,7 +392,7 @@ export type Action =
   | { type: "SWEAR"; came: number | null; left: number | null }
   /** WEIGHER, during TALK, standing next to them. */
   | { type: "WEIGH"; targetId: string }
-  /** CLERK, during TALK. */
+  /** CLERK, KEYHOLDER and FIXER, during TALK. */
   | { type: "CHECK"; targetId: string }
   /** WAKE and TALK: everyone ready skips the clock. LAST_WORDS: the doomed is done talking. */
   | { type: "READY"; on: boolean }
@@ -448,6 +478,8 @@ export interface PitView {
   shadows: ShadowView[];
   /** SWEAR, gluttons only: what the partners have sworn so far, to line the story up. */
   partnerOaths: ({ id: string } & Oath)[];
+  /** Empty in the lobby. */
+  deck: Deck;
   slab: {
     /** Where it is as far as you can tell. ABOVE/BELOW are by sound only. */
     where: "ABOVE" | "COMING" | "HERE" | "BELOW" | "NONE";
@@ -479,7 +511,9 @@ export interface PitView {
     canPlant: boolean;
     /** Dead, and there is still a plate to spoil today. */
     canRot: boolean;
-    /** WEIGHER or CLERK who has not acted tonight. */
+    canGrease: boolean;
+    canClimb: boolean;
+    /** WEIGHER, or one of NIGHT_PICKS, who has not acted tonight. */
     canUseJob: boolean;
     /** Every human is dead: SKIP is allowed. */
     canSkip: boolean;

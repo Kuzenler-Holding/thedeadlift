@@ -28,7 +28,7 @@ export function WakeCard({ view, act }: { view: PitView; act: Act }) {
       {step === 0 &&
         (day === 1 ? (
           <div className="absolute inset-0 flex items-center justify-center px-10 pb-24 touch:px-5 touch:pb-20 land:pb-12">
-            <RosterCard players={view.players.length} className="max-w-7xl" />
+            <RosterCard players={view.players.length} deck={view.deck} className="max-w-7xl" />
           </div>
         ) : (
           <Day view={view} />
@@ -132,6 +132,9 @@ function Who({ view }: { view: PitView }) {
                 {job.title}
               </div>
               <p className="mt-2 font-mono text-base text-pit-bone">{job.line}</p>
+              {![...view.deck.sure, ...view.deck.maybe].includes(me.job) && (
+                <p className="mt-1 font-mono text-base text-pit-signal">{m.wake.notListed}</p>
+              )}
             </div>
           )}
           {partners.length > 0 && (

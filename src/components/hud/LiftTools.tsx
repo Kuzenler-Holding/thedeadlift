@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import type { PitContext, PitCanvasHandle } from "@/components/game/PitCanvas";
 import { FingerIcon, TickIcon } from "@/components/icons/PrisonIcons";
-import { RULES, rosterFor, type Job } from "@/game/rules";
+import { INMATE_JOBS, RULES, type Job } from "@/game/rules";
 import type { Claim, ClaimKind, PitView, PlayerView } from "@/game/types";
 import { useI18n } from "@/i18n/react";
 import { pitAudio } from "@/lib/audio";
@@ -223,8 +223,9 @@ export function SayBar({
     );
   };
   const mine = publicJob(view);
-  const possible = rosterFor(view.players.length);
-  const others = (["NONE", ...possible.inmateJobs, ...(possible.maybeBait ? ["BAIT" as const] : [])] as Job[]).filter((j) => j !== mine);
+  // What is on the card can be claimed; a job that is not on it only by whoever has it
+  const shown = [...view.deck.sure, ...view.deck.maybe];
+  const others = (["NONE", ...INMATE_JOBS, "BAIT"] as Job[]).filter((j) => j !== mine && (j === "NONE" || shown.includes(j)));
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
       <button
@@ -253,7 +254,7 @@ export function SayBar({
   );
 }
 
-/** What the WEIGHER and the CLERK can do right now, or how to get there. */
+/** What the night jobs can do right now, or how to get there. */
 export function JobTool({
   view,
   act,
@@ -283,10 +284,14 @@ export function JobTool({
       </Key>
     );
   }
-  if (!target) return hint(m.lift.pickToCount);
+  const [ask, does] =
+    me.job === "KEYHOLDER" ? [m.lift.pickForCell, m.lift.takeIn]
+    : me.job === "FIXER" ? [m.lift.pickForBottom, m.lift.sendDown]
+    : [m.lift.pickToCount, m.lift.count];
+  if (!target) return hint(ask);
   return (
     <Key tone="bone" className={className} onClick={() => act({ type: "CHECK", targetId: target.id })}>
-      {fmt(m.lift.count, { name: target.name })}
+      {fmt(does, { name: target.name })}
     </Key>
   );
 }

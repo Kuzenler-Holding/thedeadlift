@@ -6,7 +6,7 @@ import { awardsFor } from "./awards";
 import {
   alive, byId, canSkip, doing, slabFloor, stopOrder, verdict, waitingFor,
 } from "./engine";
-import { RULES, fingersNeeded } from "./rules";
+import { RULES, fingersNeeded, picksTonight } from "./rules";
 import type {
   ChatLine, Condition, GameState, PitEvent, PitView, Plate, PlayerState, PlayerView, ShadowView,
 } from "./types";
@@ -112,6 +112,7 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
       me.role === "GLUTTON" && me.alive && s.stage === "SWEAR"
         ? alive(s).filter((p) => p !== me && p.role === "GLUTTON" && p.oath).map((p) => ({ id: p.id, ...p.oath! }))
         : [],
+    deck: s.deck,
     slab: slabView(s, me, myFloor, cells, lookingDown),
     me: {
       id: me.id,
@@ -130,9 +131,11 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
       shoveReadyAt: me.shoveReadyAt,
       canForge: me.job === "FORGER" && !me.forgedToday && me.alive,
       canPlant: me.job === "SMUGGLER" && !me.plantedToday && me.alive && s.phase === "FEED",
+      canGrease: me.job === "GREASER" && !me.didToday && me.alive && s.phase === "FEED" && me.floor < s.floors,
+      canClimb: me.job === "CLIMBER" && !me.didToday && me.alive && s.phase === "FEED" && me.floor > 1,
       canRot: ghost && s.phase === "FEED" && s.rotsLeft > 0,
       canUseJob:
-        me.alive && !me.usedJob && s.phase === "LIFT" && s.stage === "TALK" && (me.job === "WEIGHER" || me.job === "CLERK"),
+        me.alive && !me.usedJob && s.phase === "LIFT" && s.stage === "TALK" && (me.job === "WEIGHER" || picksTonight(me.job, s.day)),
       canSkip: canSkip(s),
       note: me.note,
       noteDone: me.noteDone,

@@ -182,8 +182,9 @@ function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
     );
   }
   const helped = view.events.some((e) => e.kind === "PULL" && e.targetId === me.id && now - e.at < 1000);
+  const slipped = me.intel.some((i) => i.kind === "SLIPPED" && now - i.at < RULES.FALL_STUN_MS);
   if (me.stunUntil > now && !helped) {
-    return <span className="pit-stamp bg-pit-blood px-5 py-3 font-display text-3xl uppercase leading-none text-[#fff6ea]">{m.feed.knockedDown}</span>;
+    return <span className="pit-stamp bg-pit-blood px-5 py-3 font-display text-3xl uppercase leading-none text-[#fff6ea]">{slipped ? m.feed.slipped : m.feed.knockedDown}</span>;
   }
   return (
     <>
@@ -200,6 +201,18 @@ function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
       {ctx.forge && (
         <HoldKey cap="G" tone="blood" onDown={() => c?.forge()}>
           {m.feed.fake}
+        </HoldKey>
+      )}
+      {ctx.grease && !ctx.pullTarget && (
+        <HoldKey cap="G" tone="blood" onDown={() => c?.grease()}>
+          <JobIcon job="GREASER" className="h-7 w-7" />
+          {m.feed.grease}
+        </HoldKey>
+      )}
+      {ctx.climb && !ctx.pullTarget && (
+        <HoldKey cap="C" onDown={() => c?.climb()}>
+          <UpIcon className="h-7 w-7" />
+          {m.feed.climb}
         </HoldKey>
       )}
       {ctx.plantTarget && !ctx.pullTarget && (

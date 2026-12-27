@@ -219,6 +219,11 @@ function deeds(view: PitView, t: DayTruth, locale: Locale): { id: string; text: 
     if (p.ate > 1) out.push({ id: p.id, text: fmt(m.end.deedAte, { n: p.ate }), bad: true });
     if (p.forged) out.push({ id: p.id, text: m.end.deedForged, bad: true });
     if (p.planted) out.push({ id: p.id, text: fmt(m.end.deedPlanted, { name: nameOf(view, p.planted, locale) }), bad: true });
+    if (p.greased) out.push({ id: p.id, text: m.end.deedGreased, bad: true });
+    if (p.picked) {
+      const sent = view.players.find((q) => q.id === p.id)?.job === "FIXER";
+      out.push({ id: p.id, text: fmt(sent ? m.end.deedSentDown : m.end.deedTookIn, { name: nameOf(view, p.picked, locale) }), bad: sent });
+    }
     if (p.shoved > 0) out.push({ id: p.id, text: p.shoved > 1 ? fmt(m.end.deedShovedMany, { n: p.shoved }) : m.end.deedShovedOne, bad: false });
     if (p.note) out.push({ id: p.id, text: fmt(m.end.deedNote, { order: m.notes[p.note].replace(/\.$/, "") }), bad: false, done: p.noteDone });
     return out;

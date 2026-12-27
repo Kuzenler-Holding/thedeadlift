@@ -87,6 +87,7 @@ export function demoView(demo: Demo): PitView {
     players,
     shadows: [],
     partnerOaths: [],
+    deck: { sure: [], maybe: [], hidden: 0 },
     slab: feed
       ? {
           where: "HERE",
@@ -116,6 +117,8 @@ export function demoView(demo: Demo): PitView {
       shoveReadyAt: 0,
       canForge: false,
       canPlant: false,
+      canGrease: false,
+      canClimb: false,
       canRot: false,
       canUseJob: false,
       canSkip: false,

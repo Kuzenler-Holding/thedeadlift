@@ -3,7 +3,7 @@ import {
   advance, alive, applyAction, byId, comeBack, createGame, joinGame, leaveGame, loadOf, nextWake, slabFloor, weigh, whereIs,
 } from "@/game/engine";
 import { INMATE_ARCHETYPES } from "@/components/game/inmateAppearance";
-import { INMATE_JOBS, RULES, boardingMs, gluttonCount, inHole, jobCount, rosterFor } from "@/game/rules";
+import { INMATE_JOBS, RULES, boardingMs, gluttonCount, inHole, jobCount, maybeCount, rosterFor, trickCount } from "@/game/rules";
 import { viewFor } from "@/game/view";
 import { startBots } from "../playOut";
 import { feeding, lobby, nextDay, now, onFloor, setRoles, stand, toStage, vote } from "../pit";
@@ -348,7 +348,7 @@ describe("jobs", () => {
     applyAction(s, "p1", { type: "CHECK", targetId: "p2" }, now(s));
     expect(byId(s, "p1")!.intel.at(-1)).toMatchObject({ kind: "COUNTED", targetId: "p2", n: 1 });
   });
-  test("a stone weighs a plate, reads as heavy, and its owner only finds it on the lift", () => {
+  test("a stone weighs a plate, reads as heavy, and its owner only finds it the next morning", () => {
     const s = feeding(6);
     setRoles(s, ["p2", "p3"]);
     const [smuggler, other] = onFloor(s, 1);
@@ -367,13 +367,15 @@ describe("jobs", () => {
     other.ateToday = 1;
     expect(weigh([other]).loadKg - weigh([other]).limitKg).toBe(RULES.KG_PLATE);
     toStage(s, "TALK");
-    expect(other.intel.map((i) => i.kind)).toEqual(["STONE"]);
+    expect(other.intel).toEqual([]);
+    expect(JSON.stringify(viewFor(s, other.id, now(s), "r"))).not.toMatch(/"STONE"|PLANTED|"stone"/);
     stand(weigher, other.x, other.y);
     other.ateToday = 1;
     applyAction(s, weigher.id, { type: "WEIGH", targetId: other.id }, now(s));
     expect(weigher.intel.at(-1)!.kind).toBe("WEIGHED_HEAVY");
     nextDay(s);
     expect([other.stone, smuggler.plantedToday]).toEqual([false, null]);
+    expect(other.intel).toMatchObject([{ kind: "STONE", day: 2 }]);
   });
   test("the bait beats everybody, but only when thrown with two plates inside, and not on day one", () => {
     for (const [plates, day] of [[1, 2], [2, 1], [2, 2]]) {
@@ -401,9 +403,122 @@ describe("jobs", () => {
       const jobs = (role: string) => s.players.filter((p) => p.role === role && p.job !== "NONE").map((p) => p.job);
       expect(s.players.filter((p) => p.role === "GLUTTON")).toHaveLength(r.gluttons);
       expect(r.inmates + r.gluttons).toBe(n);
-      expect(jobs("GLUTTON").sort()).toEqual([...r.gluttonJobs].sort());
+      expect(jobs("GLUTTON")).toHaveLength(trickCount(n));
+      expect(jobs("GLUTTON").every((j) => r.gluttonJobs.includes(j))).toBe(true);
       for (const j of jobs("INMATE")) expect(j === "BAIT" ? r.maybeBait : r.inmateJobs.includes(j)).toBe(true);
     }
+  });
+  test("the deck tells the truth about what is sure, hides one job from seven players on, and backs every cover", () => {
+    let hiddenOnes = new Set<string>();
+    for (const n of [4, 5, 6, 7, 8, 9, 10, 12]) for (let seed = 1; seed < 40; seed++) {
+      const s = lobby(n, seed);
+      applyAction(s, "p1", { type: "START" }, 0);
+      const dealt = s.players.map((p) => p.job as string).filter((j) => j !== "NONE");
+      const { sure, maybe, hidden } = s.deck;
+      const shown: string[] = [...sure, ...maybe];
+      expect(new Set(shown).size).toBe(shown.length);
+      expect(sure.length).toBe(n <= 5 ? 1 : 2);
+      expect(sure.every((j) => dealt.includes(j))).toBe(true);
+      // How long the list is says nothing about what was dealt
+      expect(maybe).toHaveLength(maybeCount(n));
+      const missing = dealt.filter((j) => !shown.includes(j));
+      expect(missing).toHaveLength(n >= 7 ? 1 : 0);
+      expect(hidden).toBe(missing.length);
+      hiddenOnes = new Set([...hiddenOnes, ...missing]);
+      for (const p of s.players) if (p.cover) expect([maybe.includes(p.cover), dealt.includes(p.cover)]).toEqual([true, false]);
+      if (dealt.includes("COOK")) expect(dealt).toContain("FORGER");
+      expect(viewFor(s, "p1", 0, "r")!.deck).toEqual(viewFor(s, "p2", 0, "r")!.deck);
+    }
+    expect(hiddenOnes.size).toBeGreaterThan(8);
+  });
+  test("the small cells are at the top", () => {
+    for (const [n, cells] of [[6, [3, 3]], [7, [2, 2, 3]], [8, [2, 3, 3]], [9, [3, 3, 3]], [10, [2, 2, 3, 3]]] as const) {
+      expect(feeding(n).residents.map((r) => r.length)).toEqual(cells);
+    }
+  });
+  test("the catcher saves one a day, from a shove and from a greased edge", () => {
+    const s = feeding(9);
+    const [a, b, c] = onFloor(s, 1);
+    c.job = "CATCHER";
+    const push = () => {
+      stand(a, 235, 0); stand(b, 175, 0); stand(c, -250, 0);
+      a.shoveReadyAt = b.stunUntil = 0;
+      applyAction(s, a.id, { type: "SHOVE", targetId: b.id, x: 235, y: 0, tx: 175, ty: 0 }, now(s));
+    };
+    push();
+    expect([b.floor, b.life, c.intel.at(-1)]).toMatchObject([1, RULES.LIFE_START, { kind: "CAUGHT", targetId: b.id }]);
+    push();
+    expect(b.floor).toBe(2);
+  });
+  test("a greased edge takes the first one who looks down, never a glutton, and names nobody", () => {
+    const s = feeding(9);
+    const [g, x, y] = onFloor(s, 1);
+    setRoles(s, [g.id]);
+    g.job = "GREASER";
+    stand(g, 0, 20);
+    expect(() => applyAction(s, g.id, { type: "GREASE" }, now(s))).not.toThrow();
+    expect(() => applyAction(s, g.id, { type: "GREASE" }, now(s))).toThrow(/ONCE A DAY/);
+    expect(JSON.stringify(viewFor(s, x.id, now(s), "r"))).not.toMatch(/greased/i);
+    applyAction(s, g.id, { type: "PEEK", on: true }, now(s));
+    expect([g.floor, g.peeking]).toEqual([1, true]);
+    stand(x, 0, 120); stand(y, 0, 120);
+    applyAction(s, x.id, { type: "PEEK", on: true }, now(s));
+    expect([x.floor, x.life, x.intel.at(-1)!.kind]).toEqual([2, RULES.LIFE_START - RULES.LIFE_FALL, "SLIPPED"]);
+    expect(viewFor(s, y.id, now(s), "r")!.events.filter((e) => e.kind === "FALL")).toMatchObject([{ targetId: x.id, actorId: undefined }]);
+    applyAction(s, y.id, { type: "PEEK", on: true }, now(s));
+    expect([y.floor, y.peeking]).toEqual([1, true]);
+    const [low] = onFloor(s, 3);
+    setRoles(s, [low.id]);
+    low.job = "GREASER";
+    stand(low, 0, 120);
+    expect(() => applyAction(s, low.id, { type: "GREASE" }, now(s))).toThrow(/LAST LEVEL/);
+  });
+  test("the climber goes up one level a day, where everybody sees who it is, and may eat there", () => {
+    const s = feeding(9);
+    const [top] = onFloor(s, 1);
+    const [c, mate] = onFloor(s, 2);
+    c.job = top.job = "CLIMBER";
+    expect(() => applyAction(s, top.id, { type: "CLIMB" }, now(s))).toThrow(/NOT NOW/);
+    expect(() => applyAction(s, mate.id, { type: "CLIMB" }, now(s))).toThrow(/NOT YOUR JOB/);
+    applyAction(s, c.id, { type: "CLIMB" }, now(s));
+    expect([c.floor, inHole(c.x, c.y)]).toEqual([1, false]);
+    for (const w of [top, mate]) expect(viewFor(s, w.id, now(s), "r")!.events.at(-1)).toMatchObject({ kind: "CLIMB", actorId: c.id });
+    expect(viewFor(s, onFloor(s, 3)[0].id, now(s), "r")!.events).toEqual([]);
+    advance(s, s.slabNextAt);
+    stand(c, 140, 60);
+    applyAction(s, c.id, { type: "EAT" }, now(s));
+    advance(s, now(s) + RULES.EAT_MS);
+    expect([c.ateToday, c.saw!.floor]).toEqual([1, 1]);
+    const d = onFloor(s, 2)[0];
+    d.job = "CLIMBER";
+    // The table is in the way up there
+    expect(() => applyAction(s, d.id, { type: "CLIMB" }, now(s))).toThrow(/WAIT/);
+  });
+  test("the keyholder and the fixer decide who sleeps where, and the fixer has the last word", () => {
+    for (const both of [false, true]) for (let seed = 1; seed < 12; seed++) {
+      const s = feeding(9, seed);
+      setRoles(s, ["p2", "p3", "p4"]);
+      byId(s, "p1")!.job = "KEYHOLDER";
+      byId(s, "p2")!.job = "FIXER";
+      toStage(s, "TALK");
+      applyAction(s, "p1", { type: "CHECK", targetId: "p5" }, now(s));
+      applyAction(s, "p2", { type: "CHECK", targetId: both ? "p5" : "p6" }, now(s));
+      expect(() => applyAction(s, "p1", { type: "CHECK", targetId: "p6" }, now(s))).toThrow(/ONCE/);
+      nextDay(s);
+      const at = (id: string) => byId(s, id)!.floor;
+      expect(at(both ? "p5" : "p6")).toBe(s.floors);
+      if (!both && at("p1") !== s.floors) expect(at("p5")).toBe(at("p1"));
+      expect(s.residents.map((r) => r.length)).toEqual([3, 3, 3]);
+      expect(s.residents.every((r, i) => r.every((id) => at(id) === i + 1))).toBe(true);
+    }
+  });
+  test("nobody plans a morning that never comes", () => {
+    const s = feeding(9);
+    byId(s, "p1")!.job = "KEYHOLDER";
+    toStage(s, "TALK");
+    s.day = RULES.MAX_DAYS;
+    expect(viewFor(s, "p1", now(s), "r")!.me.canUseJob).toBe(false);
+    expect(() => applyAction(s, "p1", { type: "CHECK", targetId: "p5" }, now(s))).toThrow(/NOT YOUR JOB/);
   });
   test("a bait needs a crowd, is not always there and never gets a note", () => {
     const baits = (n: number) => Array.from({ length: 40 }, (_, seed) => {

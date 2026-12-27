@@ -53,7 +53,7 @@ function deal(): void {
   for (const p of s.players) Object.assign(p, { role: "INMATE", job: "NONE", cover: null });
   for (const seat of seats) {
     const want = wants.get(seat.name)!;
-    if (["GLUTTON", "FORGER", "SMUGGLER"].includes(want)) me(seat).role = "GLUTTON";
+    if (["GLUTTON", "FORGER", "SMUGGLER", "GREASER", "FIXER"].includes(want)) me(seat).role = "GLUTTON";
     me(seat).job = want === "GLUTTON" ? "NONE" : (want as Job);
   }
   for (const p of rest) if (s.players.filter((q) => q.role === "GLUTTON").length < gluttons) p.role = "GLUTTON";
@@ -81,6 +81,7 @@ function eventText(e: PitEvent, floor: number): string | null {
     case "VOMIT": return `${who} was sick after eating${where}`;
     case "HANG": return `${who} shoved ${e.targetId ? nameOf(e.targetId) : "a shadow"} over the edge. THEY HANG ON${where}`;
     case "PULL": return e.actorId ? `${who} pulled ${nameOf(e.targetId)} back up${where}` : `${e.targetId ? nameOf(e.targetId) : "a shadow"} climbed back out${where}`;
+    case "CLIMB": return `${who} climbed up${where}`;
     case "MERCY": return `${who} took their finger back`;
     default: return null;
   }
@@ -95,8 +96,12 @@ const intelText = (i: Intel): string =>
     ROTTEN_PLATE: "your plate was ROTTEN: you ate nothing and everybody saw you be sick",
     NOTE_PAID: `your note paid ${RULES.LIFE_NOTE} life`,
     PLANTED: `you put a stone in ${nameOf(i.targetId)}'s pocket: one plate heavier tonight`,
-    STONE: "there is a STONE IN YOUR POCKET. Somebody in your cell put it there. You weigh one plate more tonight",
+    STONE: "there was a STONE IN YOUR POCKET last night. Somebody in yesterday's cell put it there. You weighed one plate more",
     FORGED: "you made an empty plate look full",
+    PICKED: `you picked ${nameOf(i.targetId)} for tomorrow morning`,
+    CAUGHT: `you caught ${nameOf(i.targetId)} before they fell`,
+    GREASED: "you greased the edge of the hole",
+    SLIPPED: "you slipped: the edge was GREASED",
   })[i.kind];
 
 const intelSeen = new Map<string, number>();

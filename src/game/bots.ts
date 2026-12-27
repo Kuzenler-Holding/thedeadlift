@@ -3,7 +3,7 @@ import {
   whereIs,
 } from "./engine";
 import { asideLine, crackLine } from "./lines";
-import { INMATE_JOBS, ROOM, RULES, atEdge, fingersNeeded, inHole } from "./rules";
+import { INMATE_JOBS, ROOM, RULES, atEdge, fingersNeeded, inHole, picksTonight } from "./rules";
 import type { BotBrain, ChatLine, Claim, ClaimKind, GameState, NightReport, PlayerState } from "./types";
 
 /* ---------- belief: log-odds per person, scaled so they add up to the gluttons still aboard ---------- */
@@ -78,6 +78,12 @@ export function botWitness(s: GameState, w: PlayerState, p: PlayerState, reason:
     return;
   }
   suspect(w, p.id, weight * weightOf(s, reason), reason);
+}
+
+/** Something was done to `w`, and only one of these can have done it. */
+export function botBlame(s: GameState, w: PlayerState, ids: string[], amount: number): void {
+  const others = ids.filter((id) => id !== w.id && byId(s, id)?.alive);
+  for (const id of others) suspect(w, id, amount / others.length);
 }
 
 const majority = (ns: (number | null)[]): number | null => {
@@ -208,6 +214,14 @@ function thinkInCell(s: GameState, p: PlayerState, now: number): void {
   const hanging = mates.find((q) => q.hangUntil > now);
   if (hanging) return lendAHand(s, p, hanging, now);
   if (p.job === "SMUGGLER" && !p.plantedToday && plant(s, p, mates, now)) return;
+  if (p.job === "CLIMBER" && !p.didToday && p.floor > 1 && !here && !slabAt(s, p.floor - 1) && s.slabStop < stopOrder(s).indexOf(p.floor) && roll(s, 0.06)) {
+    applyAction(s, p.id, { type: "CLIMB" }, now);
+    return;
+  }
+  if (p.job === "GREASER" && !p.didToday && p.floor < s.floors && !here && atEdge(at.x, at.y) && roll(s, 0.5)) {
+    applyAction(s, p.id, { type: "GREASE" }, now);
+    return;
+  }
   if (tryShove(s, p, mates, here, now)) return;
 
   if (here && !p.rode) {
@@ -287,7 +301,8 @@ function plant(s: GameState, p: PlayerState, mates: PlayerState[], now: number):
     const to = whereIs(q, now);
     return q.role === "INMATE" && Math.hypot(to.x - at.x, to.y - at.y) <= RULES.HAND_REACH;
   });
-  if (!near || !roll(s, 0.5)) return false;
+  // Alone with somebody, the stone has only one possible owner
+  if (!near || !roll(s, mates.length > 1 ? 0.5 : 0.04)) return false;
   applyAction(s, p.id, { type: "STONE", targetId: near.id }, now);
   return true;
 }
@@ -418,6 +433,14 @@ function talk(s: GameState, p: PlayerState, now: number): void {
     if (roll(s, 0.8)) speak({ kind: greedy ? "COUNTED_TWO" : "COUNTED_ONE", targetId: top.id });
     return;
   }
+  if (!p.usedJob && picksTonight(p.job, s.day)) {
+    // The key: whom you want to watch. The fixer: any inmate will do.
+    const inmates = alive(s).filter((q) => q !== p && q.role === "INMATE");
+    const who = p.job === "FIXER" ? inmates[Math.floor(rand(s) * inmates.length)] : top;
+    if (who) applyAction(s, p.id, { type: "CHECK", targetId: who.id }, now);
+    b.nextAt = now + 1500 + rand(s) * 4000;
+    return;
+  }
 
   const accused = s.chat.some(
     (l) => l.id > b.heard && l.day === s.day && l.fromId !== p.id &&
@@ -477,7 +500,7 @@ function answer(s: GameState, p: PlayerState, speak: (c: Claim) => void): void {
   if (job && job !== "NONE" && INMATE_JOBS.some((j) => j === job)) options.push({ kind: "I_AM", job });
   if (p.noteDone) options.push({ kind: "I_HAD_A_NOTE" });
   const weighed = s.chat.some((l) => l.day === s.day && l.claim?.kind === "WEIGHED_HEAVY" && l.claim.targetId === p.id);
-  if (weighed && !used("I_HAD_A_STONE") && (p.stone || (p.role === "GLUTTON" && roll(s, 0.4)))) return speak({ kind: "I_HAD_A_STONE" });
+  if (weighed && !used("I_HAD_A_STONE") && (p.role === "INMATE" ? p.ateToday < 2 : roll(s, 0.4))) return speak({ kind: "I_HAD_A_STONE" });
   options.push({ kind: p.ateToday === 0 ? "I_ATE_NOTHING" : "I_ATE_ONE" }, { kind: "NOT_ME" });
   const fresh = options.filter((o) => !used(o.kind));
   if (fresh.length) speak(fresh[Math.floor(rand(s) * fresh.length)]);

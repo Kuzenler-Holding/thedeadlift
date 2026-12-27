@@ -3,5 +3,5 @@
  * went online cannot draw the new rooms, so it is asked to reload instead of being let in.
  * Raise it whenever PitView or Action change in a way older pages cannot handle.
  */
-export const ROOM_VERSION = 5;
+export const ROOM_VERSION = 6;
 export const TOO_OLD = "THE PIT HAS CHANGED. RELOAD THE PAGE";

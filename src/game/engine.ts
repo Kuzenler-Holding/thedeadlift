@@ -3,10 +3,11 @@
  * Runs unchanged in the browser (solo), in Convex (online) and in tests.
  * Time only enters through `now`; randomness only through `state.seed`.
  */
-import { botBoard, botHear, botThink, botThrown, botWitness, newBrain, prepareBotDay } from "./bots";
+import { botBlame, botBoard, botHear, botThink, botThrown, botWitness, newBrain, prepareBotDay } from "./bots";
 import { claimLine } from "./lines";
 import { layPath, posAt } from "./walk";
 import {
+  GLUTTON_JOBS,
   JOBS,
   RECKON,
   ROOM,
@@ -23,8 +24,13 @@ import {
   jobPool,
   rosterFor,
   jobCount,
+  levelOf,
+  maybeCount,
+  picksTonight,
   platesFor,
   rotLimit,
+  trickCount,
+  type Job,
   type NoteId,
   type TwistId,
 } from "./rules";
@@ -164,7 +170,7 @@ function newPlayer(id: string, name: string, session: string, look: number, bot:
     path: [],
     eating: null, peeking: false, riding: false, rode: false,
     stunUntil: 0, shoveReadyAt: 0, hangUntil: 0,
-    ateToday: 0, forgedToday: false, plantedToday: null, stone: false, shovedToday: 0,
+    ateToday: 0, forgedToday: false, plantedToday: null, didToday: false, picked: null, stone: false, shovedToday: 0,
     saw: null, oath: null,
     note: null, noteDone: false,
     usedJob: false,
@@ -219,6 +225,8 @@ export function createGame(opts: {
     fillBots: opts.fillBots,
     players: [host],
     gluttonsDealt: 0,
+    deck: { sure: [], maybe: [], hidden: 0 },
+    greasedFloor: 0,
     snapped: 0,
     plates: [],
     platesToday: 0,
@@ -368,17 +376,37 @@ function dealRoles(s: GameState): void {
   const order = shuffle(s, s.players);
   const gluttons = order.slice(0, s.gluttonsDealt);
   const inmates = order.slice(s.gluttonsDealt);
-  const jobs = shuffle(s, jobPool(s.players.length));
-  const inPlay = jobs.slice(0, jobCount(s.players.length));
-  const covers = jobs.slice(inPlay.length);
+  const n = s.players.length;
+  const tricks = shuffle(s, rosterFor(n).gluttonJobs).slice(0, trickCount(n));
+  const jobs = shuffle(s, jobPool(n));
+  // A cook without a forger would have nothing to look for until somebody dies
+  const inPlay = jobs.filter((j) => j !== "COOK" || tricks.includes("FORGER")).slice(0, jobCount(n));
+  const covers = jobs.filter((j) => !inPlay.includes(j)).slice(0, gluttons.length);
   inPlay.forEach((job, i) => (inmates[i].job = job));
-  if (s.players.length >= RULES.BAIT_FROM && rand(s) < RULES.BAIT_CHANCE) inmates[inPlay.length].job = "BAIT";
-  const tricks = rosterFor(s.players.length).gluttonJobs;
+  const bait = n >= RULES.BAIT_FROM && rand(s) < RULES.BAIT_CHANCE;
+  if (bait) inmates[inPlay.length].job = "BAIT";
   gluttons.forEach((p, i) => {
     p.role = "GLUTTON";
     p.job = tricks[i] ?? "NONE";
-    p.cover = covers[i % covers.length] ?? null;
+    p.cover = covers[i] ?? null;
   });
+  dealDeck(s, inPlay, tricks, covers, bait);
+}
+
+/** What everybody is told about the jobs: a few for certain, more that may be lies, and one not at all. */
+function dealDeck(s: GameState, inPlay: Job[], tricks: Job[], covers: Job[], bait: boolean): void {
+  const n = s.players.length;
+  // With a single job among the inmates, naming it would turn every cover into a confession
+  const sure = [...(inPlay.length > 1 ? [inPlay[0]] : []), tricks[0]];
+  const real = shuffle(s, [...inPlay, ...tricks, ...(bait ? ["BAIT" as const] : [])].filter((j) => !sure.includes(j)));
+  const hidden = n >= RULES.HIDDEN_FROM ? real.splice(0, 1) : [];
+  const dealt = [...sure, ...real, ...hidden, ...covers];
+  const lies = shuffle(
+    s,
+    [...jobPool(n), ...rosterFor(n).gluttonJobs, ...(n >= RULES.BAIT_FROM ? ["BAIT" as const] : [])].filter((j) => !dealt.includes(j))
+  );
+  const shown = [...real, ...covers];
+  s.deck = { sure, maybe: shuffle(s, [...shown, ...lies.slice(0, maybeCount(n) - shown.length)]), hidden: hidden.length };
 }
 
 function pickTwist(s: GameState): TwistId {
@@ -391,6 +419,7 @@ function pickTwist(s: GameState): TwistId {
 function startWake(s: GameState, now: number): void {
   const living = alive(s);
   const wasBottom = new Set(s.day > 0 ? (s.residents[s.floors - 1] ?? []) : []);
+  const slept = s.residents;
   s.day += 1;
   s.phase = "WAKE";
   s.stage = null;
@@ -401,7 +430,7 @@ function startWake(s: GameState, now: number): void {
   s.twist = pickTwist(s);
 
   const order = shuffle(s, living);
-  const cellOf = (i: number) => Math.floor((i * s.floors) / order.length);
+  const cellOf = (i: number) => levelOf(i, order.length, s.floors) - 1;
   const firstBottom = order.findIndex((_, i) => cellOf(i) === s.floors - 1);
   // Nobody wakes at the bottom twice in a row if it can be helped
   for (let i = firstBottom; i < order.length; i++) {
@@ -409,6 +438,7 @@ function startWake(s: GameState, now: number): void {
     const j = order.findIndex((p, k) => k < firstBottom && !wasBottom.has(p.id));
     if (j >= 0) [order[i], order[j]] = [order[j], order[i]];
   }
+  moveIn(s, order, cellOf);
   s.residents = Array.from({ length: s.floors }, () => []);
   order.forEach((p, i) => {
     const floor = cellOf(i) + 1;
@@ -418,7 +448,13 @@ function startWake(s: GameState, now: number): void {
     p.ateToday = 0;
     p.forgedToday = p.usedJob = p.ready = p.noteDone = false;
     p.shovedToday = 0;
-    p.plantedToday = null;
+    p.plantedToday = p.picked = null;
+    p.didToday = false;
+    if (p.stone) {
+      // Too late to say so last night
+      learn(s, p, now, { kind: "STONE" });
+      botBlame(s, p, slept.find((cell) => cell.includes(p.id)) ?? [], 1.6);
+    }
     p.stone = false;
     p.saw = p.oath = p.note = p.point = null;
     p.riding = p.rode = p.peeking = false;
@@ -439,7 +475,24 @@ function startWake(s: GameState, now: number): void {
   }
   s.slabStop = 0;
   s.slabHere = false;
+  s.greasedFloor = 0;
   for (const p of living) if (p.brain) prepareBotDay(s, p);
+}
+
+/** Last night's picks. The key goes first, so the fixer has the last word. */
+function moveIn(s: GameState, order: PlayerState[], cellOf: (i: number) => number): void {
+  const swap = (id: string, cell: number, stays: string[]): void => {
+    const from = order.findIndex((p) => p.id === id);
+    if (from < 0 || cellOf(from) === cell) return;
+    const beds = shuffle(s, order.map((_, i) => i).filter((i) => cellOf(i) === cell));
+    const to = beds.find((i) => !stays.includes(order[i].id)) ?? beds[0];
+    if (to !== undefined) [order[from], order[to]] = [order[to], order[from]];
+  };
+  const picks = (job: Job) => order.filter((p) => p.job === job && p.picked);
+  for (const p of picks("KEYHOLDER")) swap(p.picked!, cellOf(order.indexOf(p)), [p.id]);
+  // Somebody has to come up for it: not the two the key just put together, if there is a third
+  const pair = picks("KEYHOLDER").flatMap((p) => [p.id, p.picked!]);
+  for (const p of picks("FIXER")) swap(p.picked!, s.floors - 1, pair);
 }
 
 function startFeed(s: GameState, now: number): void {
@@ -509,7 +562,6 @@ function startLift(s: GameState, now: number): void {
   living.forEach((p, i) => {
     stopHands(s, p);
     p.hangUntil = 0;
-    if (p.stone) learn(s, p, now, { kind: "STONE" });
     p.riding = p.peeking = p.ready = p.usedJob = false;
     p.stunUntil = 0;
     p.point = null;
@@ -708,6 +760,7 @@ function truthOf(s: GameState): DayTruth {
       const p = byId(s, id)!;
       return {
         id, ate: p.ateToday, forged: p.forgedToday, stone: p.stone, planted: p.plantedToday, shoved: p.shovedToday,
+        greased: p.job === "GREASER" && p.didToday, picked: p.picked,
         note: p.note, noteDone: p.noteDone, oath: p.oath, lied: lied(p), point: p.point,
       };
     }),
@@ -1038,7 +1091,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     need(CLAIM_KINDS.includes(a.kind), "SAY SOMETHING ELSE");
     const aboutOther = ABOUT_OTHERS.has(a.kind);
     need(!aboutOther || (a.targetId !== p.id && byId(s, a.targetId)), "NAME SOMEBODY");
-    need(a.kind !== "I_AM" || (a.job && a.job in JOBS && a.job !== "FORGER"), "PICK A JOB");
+    need(a.kind !== "I_AM" || (a.job && a.job in JOBS && !GLUTTON_JOBS.includes(a.job)), "PICK A JOB");
     const last = s.chat.filter((l) => l.fromId === p.id && l.claim).slice(-3);
     need(last.length < 3 || now - last[0].at > 3000, "SLOW DOWN");
     const problem = voiceProblem(s, p);
@@ -1051,7 +1104,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     return;
   }
   if (a.type === "WEIGH" || a.type === "CHECK") {
-    need(p.job === (a.type === "WEIGH" ? "WEIGHER" : "CLERK"), "NOT YOUR JOB");
+    need(a.type === "WEIGH" ? p.job === "WEIGHER" : picksTonight(p.job, s.day), "NOT YOUR JOB");
     need(s.phase === "LIFT" && s.stage === "TALK", "NOT NOW");
     need(!p.usedJob, "ONCE A NIGHT");
     const t = byId(s, a.targetId);
@@ -1061,8 +1114,10 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       const to = whereIs(t, now);
       need(Math.hypot(from.x - to.x, from.y - to.y) <= RULES.WEIGH_REACH, "STAND NEXT TO THEM");
       learn(s, p, now, { kind: plateUnits(t) >= 2 ? "WEIGHED_HEAVY" : "WEIGHED_LIGHT", targetId: t.id });
-    } else {
-      learn(s, p, now, { kind: "COUNTED", targetId: t.id, n: t.ateToday });
+    } else if (p.job === "CLERK") learn(s, p, now, { kind: "COUNTED", targetId: t.id, n: t.ateToday });
+    else {
+      p.picked = t.id;
+      learn(s, p, now, { kind: "PICKED", targetId: t.id });
     }
     p.usedJob = true;
     return;
@@ -1128,8 +1183,33 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     }
     case "PEEK":
       if (here || p.riding || !atEdge(at.x, at.y)) return;
+      // Gluttons know their own
+      if (s.greasedFloor === p.floor && p.role !== "GLUTTON") return slip(s, p, now);
       p.peeking = true;
       return;
+    case "GREASE":
+      need(p.job === "GREASER", "GLUTTONS ONLY");
+      need(!p.didToday, "ONCE A DAY");
+      need(p.floor < s.floors, "LAST LEVEL");
+      need(!here, "NOT NOW");
+      need(atEdge(at.x, at.y), "GET CLOSER");
+      p.didToday = true;
+      s.greasedFloor = p.floor;
+      learn(s, p, now, { kind: "GREASED" });
+      return;
+    case "CLIMB": {
+      need(p.job === "CLIMBER", "NOT YOUR JOB");
+      need(!p.didToday, "ONCE A DAY");
+      need(p.floor > 1, "NOT NOW");
+      need(!here && !p.riding && !slabAt(s, p.floor - 1), "WAIT");
+      p.didToday = true;
+      p.peeking = false;
+      emit(s, now, { kind: "CLIMB", floor: p.floor, actorId: p.id });
+      p.floor -= 1;
+      place(p, at.x < 0 ? -165 : 165, 40);
+      emit(s, now, { kind: "CLIMB", floor: p.floor, actorId: p.id });
+      return;
+    }
     case "RIDE":
       if (a.on === p.riding) return;
       need(here, p.riding ? "WAIT" : "NO FOOD HERE");
@@ -1204,7 +1284,7 @@ function shove(
     t.brain.nextAt = Math.max(t.brain.nextAt, t.stunUntil + 200);
   }
   for (const w of witnesses(s, p, now)) if (w !== t) botWitness(s, w, p, null, falls ? 1.8 : 0.3);
-  if (!falls || slabAt(s, p.floor)) return;
+  if (!falls || slabAt(s, p.floor) || caught(s, t, now, p)) return;
 
   if (t.floor >= s.floors && !t.hangUntil) {
     t.hangUntil = t.stunUntil = now + RULES.HANG_MS;
@@ -1215,13 +1295,45 @@ function shove(
     emit(s, now, { kind: "HANG", floor: t.floor, actorId: p.id, targetId: t.id });
     return;
   }
+  drop(s, t, now, p);
+}
+
+/** The CATCHER grabs whoever is about to go over in their cell, once a day. */
+function caught(s: GameState, t: PlayerState, now: number, by?: PlayerState): boolean {
+  if (t.hangUntil) return false;
+  const c = alive(s).find(
+    (q) => q.job === "CATCHER" && !q.didToday && q !== t && q !== by && q.floor === t.floor && !q.riding && !q.hangUntil && q.stunUntil <= now
+  );
+  if (!c) return false;
+  c.didToday = true;
+  learn(s, c, now, { kind: "CAUGHT", targetId: t.id });
+  emit(s, now, { kind: "PULL", floor: t.floor, actorId: c.id, targetId: t.id });
+  for (const w of [t, ...witnesses(s, c, now)]) if (w.brain) botWitness(s, w, c, null, w === t ? -1.2 : -0.5);
+  return true;
+}
+
+/** Looked over an edge somebody had greased. Nobody pushed, and that is all anyone saw. */
+function slip(s: GameState, t: PlayerState, now: number): void {
+  s.greasedFloor = 0;
+  learn(s, t, now, { kind: "SLIPPED" });
+  botBlame(s, t, alive(s).filter((q) => q.floor === t.floor).map((q) => q.id), 0.6);
+  if (caught(s, t, now)) return;
+  drop(s, t, now);
+}
+
+/** Down one level, or down for good. `by` is whoever pushed; nobody did if they slipped. */
+function drop(s: GameState, t: PlayerState, now: number, by?: PlayerState): void {
   t.hangUntil = 0;
-  emit(s, now, { kind: "FALL", floor: t.floor, actorId: p.id, targetId: t.id });
+  t.peeking = false;
+  stopHands(s, t);
+  emit(s, now, { kind: "FALL", floor: t.floor, actorId: by?.id, targetId: t.id });
   t.stats.falls += 1;
   const fatal = (): void => {
-    p.stats.kills += 1;
-    p.shoveReadyAt = now + RULES.SHOVE_KILL_COOLDOWN_MS;
-    kill(s, now, t, "FELL", p.id);
+    if (by) {
+      by.stats.kills += 1;
+      by.shoveReadyAt = now + RULES.SHOVE_KILL_COOLDOWN_MS;
+    }
+    kill(s, now, t, "FELL", by?.id);
     checkWin(s, now, false);
   };
   if (t.floor >= s.floors) {
@@ -1232,7 +1344,7 @@ function shove(
     return;
   }
   t.floor += 1;
-  emit(s, now, { kind: "FALL", floor: t.floor, actorId: p.id, targetId: t.id });
+  emit(s, now, { kind: "FALL", floor: t.floor, actorId: by?.id, targetId: t.id });
   t.life -= RULES.LIFE_FALL;
   t.stunUntil = now + RULES.FALL_STUN_MS;
   const spot = clampWalk(rand(s) < 0.5 ? -150 : 150, 60 + rand(s) * 80, false);

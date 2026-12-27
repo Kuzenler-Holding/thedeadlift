@@ -120,7 +120,7 @@ export function MatchHud(props: MatchHudProps) {
         )}
       </div>
       {page === "NOTES" && <Notebook view={view} onClose={close} />}
-      {page === "ROSTER" && <RosterSheet players={view.players.length} onClose={close} />}
+      {page === "ROSTER" && <RosterSheet players={view.players.length} deck={view.deck} onClose={close} />}
       {page === "MENU" && <Menu onClose={close} onHelp={onHelp} leave={leave} />}
     </main>
     </VoiceProvider>

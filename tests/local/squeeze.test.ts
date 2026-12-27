@@ -43,7 +43,7 @@ describe("squeezing a match into its row", () => {
   });
 
   it("still opens what this version wrote: if this fails, raise ROOM_VERSION and pin a new sample", () => {
-    const pinned = Uint8Array.from(atob("BQXzB39BQkNERUYiQgcMlMWew5xLUsOcIuQGJzcwXAEgXX0="), (c) => c.charCodeAt(0));
+    const pinned = Uint8Array.from(atob("BgXzB39BQkNERUYiQgcMlMWew5xLUsOcIuQGJzcwXAEgXX0="), (c) => c.charCodeAt(0));
     expect(unsqueeze(pinned.buffer, ROOM_VERSION)).toBe(
       '{"code":"ABCDEF","players":[{"id":"p1","name":"ŞÜKRÜ","life":70}],"chat":[]}'
     );

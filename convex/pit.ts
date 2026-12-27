@@ -299,6 +299,8 @@ export const act = mutation({
       }),
       v.object({ type: v.literal("COMMS"), mode: v.union(v.literal("VOICE"), v.literal("TEXT")) }),
       v.object({ type: v.literal("FORGE") }),
+      v.object({ type: v.literal("GREASE") }),
+      v.object({ type: v.literal("CLIMB") }),
       v.object({ type: v.literal("PULL"), targetId: v.string() }),
       v.object({ type: v.literal("STONE"), targetId: v.string() }),
       v.object({ type: v.literal("ROT"), plateId: v.number() }),

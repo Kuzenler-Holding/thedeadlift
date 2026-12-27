@@ -13,6 +13,8 @@ export interface PitCanvasHandle {
   ride(): void;
   shove(): void;
   forge(): void;
+  grease(): void;
+  climb(): void;
   weigh(): void;
   /** Grab whoever hangs over the edge (`context.pullTarget`). `interactDown` does the same while there is one. */
   pull(): void;
@@ -44,6 +46,8 @@ export const PitCanvas = forwardRef<PitCanvasHandle, PitCanvasProps>(function Pi
       ride: () => screenRef.current?.ride(),
       shove: () => screenRef.current?.shove(),
       forge: () => screenRef.current?.forge(),
+      grease: () => screenRef.current?.grease(),
+      climb: () => screenRef.current?.climb(),
       weigh: () => screenRef.current?.weigh(),
       pull: () => screenRef.current?.pull(),
       plant: () => screenRef.current?.plant(),
