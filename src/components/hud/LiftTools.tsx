@@ -304,11 +304,27 @@ export function ReadyKey({ view, act, className = "min-h-14 px-7 text-2xl" }: { 
 export function countFingers(view: PitView) {
   const living = view.players.filter((p) => p.alive);
   const on = (id: string) => living.filter((p) => p.point === id).length;
-  const ranked = living.map((p) => ({ id: p.id, n: on(p.id) })).sort((a, b) => b.n - a.n);
-  const nobody = on("NOBODY");
-  const top = ranked[0];
-  const falls = top && top.n >= view.fingersNeeded && top.n > nobody && ranked[1]?.n !== top.n ? top.id : null;
-  return { on, nobody, falls, most: top?.n ?? 0, all: living.every((p) => p.point) };
+  return { on, nobody: on("NOBODY"), most: Math.max(0, ...living.map((p) => on(p.id))), all: living.every((p) => p.point) };
+}
+
+/** What happens if the clock stops now, in words nobody can misread. */
+export function Verdict({ view, className = "" }: { view: PitView; className?: string }) {
+  const { most, nobody } = countFingers(view);
+  const goes = view.goingOver;
+  const text = goes
+    ? goes === view.me.id
+      ? "YOU GO"
+      : `${nameOf(view, goes)} GOES`
+    : most === 0 && nobody === 0
+      ? "POINT"
+      : most >= view.fingersNeeded
+        ? "TIE. NOBODY GOES"
+        : "NOBODY GOES";
+  return (
+    <span key={text} role="status" className={`pit-tick inline-block whitespace-nowrap font-display uppercase leading-none ${goes ? "text-pit-alarm" : "text-pit-bone"} ${className}`}>
+      {text}
+    </span>
+  );
 }
 
 export function togglePoint(view: PitView, act: Act, target: string) {
@@ -332,7 +348,7 @@ export function Needed({ view }: { view: PitView }) {
 
 export function PointList({ view, act, className = "" }: { view: PitView; act: Act; className?: string }) {
   const { me, report } = view;
-  const { on, nobody, falls } = countFingers(view);
+  const { on, nobody } = countFingers(view);
   const heavy = Boolean(report && report.load !== "HOLDS");
   const times = view.day === view.maxDays ? RULES.LAST_NIGHT_FACTOR : 1;
   const up = Math.min(view.surface - view.height, (heavy ? RULES.CLIMB_STRAINED : RULES.CLIMB_LIGHT) * times);
@@ -345,7 +361,7 @@ export function PointList({ view, act, className = "" }: { view: PitView; act: A
         return (
           <Key
             key={p.id}
-            tone={mine ? "bone" : falls === p.id ? "blood" : "dark"}
+            tone={mine ? "bone" : view.goingOver === p.id ? "blood" : "dark"}
             down={mine}
             disabled={!me.alive}
             aria-pressed={mine}
@@ -385,13 +401,13 @@ export function PointList({ view, act, className = "" }: { view: PitView; act: A
 
 /** Loud on purpose. */
 export function AtYou({ view }: { view: PitView }) {
-  const { on, falls } = countFingers(view);
+  const { on } = countFingers(view);
   const n = view.me.alive ? on(view.me.id) : 0;
   useEffect(() => {
     if (n > 0) navigator.vibrate?.(120);
   }, [n]);
   if (!n) return null;
-  const going = falls === view.me.id;
+  const going = view.goingOver === view.me.id;
   return (
     <>
       {going && <div className="pit-bleedout" aria-hidden="true" />}

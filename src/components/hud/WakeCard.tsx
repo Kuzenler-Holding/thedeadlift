@@ -91,6 +91,11 @@ function Who({ view }: { view: PitView }) {
         </div>
       </div>
       <div className="mx-auto w-full max-w-5xl px-6">
+        {bait && (
+          <div className="pit-rise mt-6 font-display text-5xl uppercase leading-none text-pit-amber touch:text-4xl land:mt-3 land:text-3xl" style={{ animationDelay: "0.35s" }}>
+            ALONE AGAINST EVERYBODY
+          </div>
+        )}
         <p className="pit-rise mt-5 font-mono text-lg font-semibold text-pit-bone touch:text-base land:mt-3" style={{ animationDelay: "0.35s" }}>
           {glutton ? "You weigh double. Don't get caught." : bait ? job.line : "One plate each and the lift holds."}
         </p>

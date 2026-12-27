@@ -5,7 +5,7 @@ import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
 import { KeysIcon, MouthIcon, SkullIcon, TickIcon } from "@/components/icons/PrisonIcons";
 import type { PitView } from "@/game/types";
 import { Board } from "./Board";
-import { AtYou, JobTool, LastWords, Needed, PartnerOaths, PointList, ReadyKey, SayBar, SwearForm, togglePoint } from "./LiftTools";
+import { AtYou, JobTool, LastWords, Needed, PartnerOaths, PointList, ReadyKey, SayBar, SwearForm, Verdict, togglePoint } from "./LiftTools";
 import { useCover, type Insets, type Layout } from "./layout";
 import { ChatInput, ChatLog, Clock, Key, Ladder, Sign, Stick, type Act } from "./parts";
 import { Chat, useTyping } from "./Voice";
@@ -175,7 +175,7 @@ export function LiftHud(props: LiftHudProps) {
             ) : (
               <div className="min-w-0 max-w-4xl flex-1">
                 <div className="pit-onscene mb-2.5 flex items-center gap-4">
-                  <span className="font-display text-4xl uppercase leading-none text-pit-bone">POINT</span>
+                  <Verdict view={view} className="text-5xl short:text-4xl" />
                   <Needed view={view} />
                 </div>
                 <PointList view={view} act={act} className="grid grid-cols-[repeat(auto-fill,minmax(8.8rem,1fr))] gap-2" />
@@ -263,8 +263,11 @@ function TouchLift({
           </div>
         )}
         {!land && stage === "POINT" && (
-          <div className="absolute inset-x-0 bottom-full">
-            <AtYou view={view} />
+          <div className="absolute inset-x-0 bottom-full flex flex-col items-center">
+            <Verdict view={view} className="pit-onscene mb-2.5 text-4xl" />
+            <span className="w-full">
+              <AtYou view={view} />
+            </span>
           </div>
         )}
         <div className="flex h-14 shrink-0 items-center gap-1 pl-2 pr-2 land:h-12">
@@ -315,7 +318,8 @@ function TouchLift({
       {land && (
         <div className="absolute bottom-3 left-[46%] right-3 flex items-end justify-between gap-3">
           {stage === "POINT" ? (
-            <div className="flex-1">
+            <div className="flex flex-1 flex-col items-center gap-2">
+              <Verdict view={view} className="pit-onscene text-3xl" />
               <AtYou view={view} />
             </div>
           ) : (

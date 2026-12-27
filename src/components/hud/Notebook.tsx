@@ -42,6 +42,7 @@ export function Notebook({ view, onClose }: { view: PitView; onClose: () => void
     <div role="dialog" aria-modal="true" aria-label="What you know" className="pointer-events-auto absolute inset-0 z-10 grid place-items-center bg-pit-void/85 p-5" onClick={onClose}>
       <div className="pit-rise pit-paper pit-scroll max-h-[86dvh] w-full max-w-md overflow-y-auto px-9 py-9 land:px-7 land:py-5" style={{ rotate: "-0.8deg" }}>
         <div className={`font-display text-6xl uppercase leading-none land:text-4xl ${glutton ? "text-[#8f1515]" : ""}`}>{glutton ? "GLUTTON" : bait ? "THE BAIT" : "INMATE"}</div>
+        {bait && <p className="mt-2 font-display text-2xl uppercase leading-none text-[#8a6100]">ALONE AGAINST EVERYBODY</p>}
         {partners.length > 0 && <p className="mt-2 font-mono text-base font-bold">With {partners.map((p) => p.name).join(", ")}</p>}
         {me.job !== "NONE" && (
           <p className="mt-4 font-mono text-base leading-snug">

@@ -142,6 +142,7 @@ export function demoView(demo: Demo): PitView {
     winner: null,
     winReason: "",
     baitWon: null,
+    goingOver: null,
     truths: null,
     awards: null,
   };
