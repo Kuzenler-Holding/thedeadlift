@@ -23,7 +23,7 @@ A browser daemon is already running (else: `node tools/playtest/daemon.cjs &`). 
 - `live` (online rooms): real time, so chain your moves in one call.
 - `hud` output is only text. Look at pictures with Read: `shot` for layout, `film` for motion.
 - `press EAT` taps an on-screen button like a thumb does.
-- Keys: WASD walk, E eat or pull up, SPACE shove, F ride, G forge or slip a stone, ENTER chat, M mic.
+- Keys: WASD walk, E eat or pull up, SPACE shove, F ride, G uses your job (any job, the key bottom right), ENTER chat, M mic.
 - Use your own seat names. Close them when done.
 
 ## What to judge
