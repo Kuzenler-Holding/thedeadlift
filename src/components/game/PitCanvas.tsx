@@ -983,7 +983,7 @@ function createPitScreen(
     const report = view.report;
     const reckoning = view.phase === "RECKONING";
     const since = now - view.phaseStartedAt;
-    let strained = !!report && report.loadKg > report.limitKg && view.phase !== "ENDED";
+    let strained = !!report && report.load !== "HOLDS" && view.phase !== "ENDED";
     const { PUSH_AT, FALL_AT, CLIMB_AT, CLIMB_MS } = report?.thrownId ? RECKON.THROW : RECKON.CALM;
     actors = gather(view, ROOM.LIFT_FLOOR, now, dt);
 
