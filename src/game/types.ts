@@ -288,6 +288,8 @@ export interface GameState {
 
 export type Action =
   | { type: "LOOK"; look: number }
+  /** Lobby only. Empty = pick a nickname for me. */
+  | { type: "NAME"; name: string }
   | { type: "FILL_BOTS"; on: boolean }
   | { type: "COMMS"; mode: Comms }
   | { type: "START" }

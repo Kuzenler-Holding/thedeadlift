@@ -49,6 +49,12 @@ export const BOT_NAMES = [
   "CORTES", "NILES", "BRENNER", "OKAFOR", "RUIZ",
 ] as const;
 
+/** For people who did not type a name. Nobody is ever stopped at the door for it. */
+const NICKNAMES = [
+  "BONES", "SPOON", "LUCKY", "RUSTY", "MOUSE", "STITCH", "CROW", "BISCUIT",
+  "GHOST", "PICKLE", "KNUCKLES", "TOOTH", "PEANUT", "DOC", "SPIDER", "TINY",
+] as const;
+
 const LOOKS = 12;
 
 /** Message shown to the player who tried it. */
@@ -196,8 +202,7 @@ function lobbySpot(p: PlayerState, i: number): void {
 export function createGame(opts: {
   code: string; name: string; session: string; look: number; fillBots: boolean; seed: number; now: number;
 }): GameState {
-  const name = cleanName(opts.name);
-  if (!name) throw new RuleError("ENTER A NAME FIRST");
+  const name = cleanName(opts.name) || NICKNAMES[(opts.seed >>> 0) % NICKNAMES.length];
   const host = newPlayer("p1", name, opts.session, opts.look, false);
   lobbySpot(host, 0);
   const s: GameState = {
@@ -263,6 +268,15 @@ function syncBots(s: GameState): void {
   });
 }
 
+/** The name as typed, or a nickname; never one another person has. A bot with that name gives it up. */
+function freeName(s: GameState, raw: string, self?: PlayerState): string {
+  const taken = (n: string) => s.players.some((p) => !p.bot && p !== self && p.name === n);
+  let name = cleanName(raw) || shuffle(s, NICKNAMES.filter((n) => !taken(n)))[0] || "INMATE";
+  for (let n = 2; taken(name); n++) name = `${name.replace(/ \d+$/, "").slice(0, 11)} ${n}`;
+  s.players = s.players.filter((p) => !(p.bot && p.name === name));
+  return name;
+}
+
 export function joinGame(s: GameState, opts: { name: string; session: string; look: number; now: number }): PlayerState {
   const back = s.players.find((p) => p.session && p.session === opts.session);
   if (back) {
@@ -270,14 +284,8 @@ export function joinGame(s: GameState, opts: { name: string; session: string; lo
     return back;
   }
   if (s.phase !== "LOBBY") throw new RuleError("MATCH ALREADY STARTED");
-  let name = cleanName(opts.name);
-  if (!name) throw new RuleError("ENTER A NAME FIRST");
   if (s.players.filter((p) => !p.bot).length >= RULES.MAX_PLAYERS) throw new RuleError("ROOM IS FULL");
-  for (let n = 2; s.players.some((p) => !p.bot && p.name === name); n++) {
-    name = `${name.replace(/ \d+$/, "").slice(0, 11)} ${n}`;
-  }
-  // A bot with the newcomer's name gives it up
-  s.players = s.players.filter((p) => !(p.bot && p.name === name));
+  const name = freeName(s, opts.name);
   const p = newPlayer(`p${++s.seq}`, name, opts.session, freeLook(s, opts.look), false);
   // A bot wearing the same face gives that up too
   s.players = s.players.filter((x) => !(x.bot && x.look === p.look));
@@ -963,6 +971,11 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       need(s.phase === "LOBBY", "TOO LATE");
       p.look = -1;
       p.look = freeLook(s, a.look);
+      return;
+    case "NAME":
+      need(s.phase === "LOBBY", "TOO LATE");
+      p.name = freeName(s, a.name, p);
+      syncBots(s);
       return;
     case "COMMS":
       need(s.phase === "LOBBY" && p.id === s.hostId, "ONLY THE HOST DECIDES");

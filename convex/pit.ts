@@ -165,6 +165,7 @@ export const act = mutation({
     session: v.string(),
     action: v.union(
       v.object({ type: v.literal("LOOK"), look: v.number() }),
+      v.object({ type: v.literal("NAME"), name: v.string() }),
       v.object({ type: v.literal("FILL_BOTS"), on: v.boolean() }),
       v.object({ type: v.literal("START") }),
       v.object({ type: v.literal("EAT"), plateId: v.optional(v.number()) }),

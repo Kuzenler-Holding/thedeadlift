@@ -16,11 +16,10 @@ describe("lobby", () => {
     expect(new Set(s.players.map((p) => p.name)).size).toBe(s.players.length);
     expect(joinGame(s, { name: "x", session: "b", look: 1, now: 0 }).name).toBe("CAN 2");
   });
-  test("needs enough people, a host, and a name", () => {
+  test("needs enough people and a host", () => {
     const s = lobby(3);
     expect(() => applyAction(s, "p1", { type: "START" }, 0)).toThrow();
     expect(() => applyAction(lobby(5), "p2", { type: "START" }, 0)).toThrow();
-    expect(() => joinGame(s, { name: " !! ", session: "z", look: 0, now: 0 })).toThrow();
   });
   test("Turkish names survive", () => {
     expect(joinGame(lobby(1), { name: "Çağrı", session: "q", look: 0, now: 0 }).name).toBe("ÇAĞRI");
@@ -416,4 +415,21 @@ test("a typed question gets an answer from the one who was named", () => {
   const asked = now(s);
   while (s.stage === "TALK" && now(s) < asked + 12000) advance(s, nextWake(s));
   expect(s.chat.some((l) => l.at > asked && l.fromId === other.id)).toBe(true);
+});
+
+test("no name is no problem, and a name can be changed until the match starts", () => {
+  const s = lobby(1);
+  s.fillBots = true;
+  const a = joinGame(s, { name: "  ", session: "x", look: 3, now: 0 });
+  const b = joinGame(s, { name: "", session: "y", look: 4, now: 0 });
+  expect(a.name).toMatch(/^[A-Z]+$/);
+  expect(b.name).not.toBe(a.name);
+  const bot = s.players.find((p) => p.bot)!.name;
+  applyAction(s, a.id, { type: "NAME", name: bot }, 0);
+  expect(a.name).toBe(bot);
+  applyAction(s, b.id, { type: "NAME", name: bot.toLowerCase() }, 0);
+  expect(new Set(s.players.map((p) => p.name)).size).toBe(s.players.length);
+  expect(s.players).toHaveLength(8);
+  applyAction(s, "p1", { type: "START" }, 0);
+  expect(() => applyAction(s, a.id, { type: "NAME", name: "LATE" }, 0)).toThrow(/TOO LATE/);
 });
