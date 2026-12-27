@@ -1,10 +1,11 @@
 import { RECKON } from "@/game/rules";
-import type { Load, PitView } from "@/game/types";
-import { drawActor, newRig, type Act, type Actor, type Rig } from "./body";
+import type { Load, PitView, PlayerView } from "@/game/types";
+import { drawActor, newActor, newRig, type Act, type Actor, type Rig } from "./body";
 import {
   clamp01, facingToward, freeRect, getPerspectiveScale, glide, lerp, liftProjection, ramp, reducedMotion, worldToScreen,
   type CameraState, type RoomProjection,
 } from "./cellPhysics";
+import { INMATE_ARCHETYPES } from "./inmateAppearance";
 import {
   cableSide, climbCurve, drawAccusation, drawBrokenCables, drawCone, drawDawn, drawDeck, drawLeftBelow, drawLiftCables,
   drawLongShadow, drawMasts, drawRays, drawScale, drawScraps, drawShaft, dropDepth, fallDepth, sunk, type CableState, type Focus, type Strain,
@@ -16,6 +17,7 @@ import type { Particles } from "./particles";
 /** The evening: oaths, fingers, last words, the edge, and what the lift does about it. */
 
 const AMBER = "#d4a72c";
+const inmateLook = (look: number) => INMATE_ARCHETYPES[((look % INMATE_ARCHETYPES.length) + INMATE_ARCHETYPES.length) % INMATE_ARCHETYPES.length];
 const LIFT_LIGHT = "rgba(206,210,190,0.42)";
 const STRAIN: Record<Load, Strain> = { HOLDS: 0, HEAVY: 1, CRUSHING: 2 };
 /** Where the needle settles for each of them. */
@@ -67,6 +69,7 @@ export function newLiftShow() {
   let needleV = 0;
   const beats = new Set<string>();
   const fallRig: Rig = newRig();
+  const bowRig: Rig = newRig();
 
   /** Runs `f` once per night. Skipped when we only walked in after it happened. */
   const beat = (name: string, due: boolean, since: number, f: () => void) => {
@@ -264,6 +267,8 @@ export function newLiftShow() {
     const climbing = since - T.CLIMB_AT;
     const wrong = report.outcome === "WRONG";
     const strained = report.outcome === "STRAINED";
+    /** They wanted this. */
+    const hooked = !!report.hooked;
     const list = q.actors;
     if (!cast.size) {
       cast = new Map(last);
@@ -296,7 +301,14 @@ export function newLiftShow() {
       body.x = lerp(from.x, E0.x, back);
       body.y = lerp(lerp(from.y, E0.y, back), E1.y, push);
       body.facing = "UP";
-      if (t < T.PUSH_AT) {
+      if (hooked) {
+        // No begging. They walk to the edge by themselves and open their arms
+        body.walk = t * 0.009;
+        body.walking = back > 0.05 && back < 0.95;
+        body.facing = "DOWN";
+        body.act = body.walking || t < 200 ? "IDLE" : "GLEE";
+        body.tilt = -0.06 * push * (E0.x < 0 ? -1 : 1);
+      } else if (t < T.PUSH_AT) {
         body.act = t < 260 ? "PLEAD" : "FLINCH";
         body.k = 0.2;
         body.walk = t * 0.011;
@@ -313,12 +325,12 @@ export function newLiftShow() {
       if (drop > 0) {
         const b = body;
         const fall = Math.max(0, drop - 90);
-        b.act = "FALL";
-        b.rig = fallRig;
+        b.act = hooked ? "GLEE" : "FALL";
+        if (!hooked) b.rig = fallRig;
         b.y = E1.y + ramp(drop, 0, 260) * 16;
         b.z = Math.sin(Math.min(1, drop / 420) * Math.PI) * 30;
         b.tilt = 0;
-        b.spin = (drop / 1000) * 4.6 * (E0.x < 0 ? -1 : 1);
+        b.spin = (drop / 1000) * (hooked ? 0.35 : 4.6) * (E0.x < 0 ? -1 : 1);
         b.alpha = 1 - ramp(drop, 1500, 1850);
         body = null;
         if (drop < 1850) {
@@ -335,6 +347,7 @@ export function newLiftShow() {
 
     /* camera: in on the edge, over it, and back */
     if (thrown && since < T.FALL_AT) glide(cam, (cast.get(thrown.id)?.x ?? 0) * 0.36, portrait ? 62 : 66, portrait ? 0.42 : 0.44, 3.6, dt);
+    else if (hooked && since > T.NAME_AT && since < T.CLIMB_AT - 250) glide(cam, 0, portrait ? 80 : 168, portrait ? 0.04 : -0.2, 2.6, dt);
     else if (thrown && since < T.NAME_AT + 300) glide(cam, 0, portrait ? 60 : 104, portrait ? 0.04 : -0.2, 3.6, dt);
     else if (wrong && climbing > 500 && view.snapped >= view.cables) glide(cam, 0, portrait ? 60 : 90, portrait ? 0 : -0.18, 2.4, dt);
     else glide(cam, 0, 0, 0, 2.6, dt);
@@ -406,6 +419,8 @@ export function newLiftShow() {
     const everyone = body ? [...crowd, body] : crowd;
     stand(q, proj, everyone, level, tilt, cables, view.platesToday, { dropped, over });
 
+    const encore = hooked ? (since - T.ROLE_AT) / (T.CLIMB_AT - T.ROLE_AT - 150) : -1;
+    if (thrown && encore > 0 && encore < 1) takeBow(q, proj, thrown, encore);
     if (thrown) {
       // The light leaves with them
       const lit = 1 - ramp(since, T.FALL_AT + 500, T.NAME_AT);
@@ -428,6 +443,40 @@ export function newLiftShow() {
       beat("thud", thud > 0, thud, () => (cam.shake = Math.max(cam.shake, 0.4)));
     }
     return { proj, actors: everyone, tags: null };
+  }
+
+  /** Far down, the light finds them once more: on their feet, and very pleased. */
+  function takeBow(q: LiftArgs, proj: RoomProjection, p: PlayerView, k: number): void {
+    const { ctx, clock } = q;
+    const on = ramp(k, 0, 0.1) * (1 - ramp(k, 0.9, 1));
+    const lip = worldToScreen(0, 180, proj);
+    const b = proj.baseScale;
+    const at = { x: lip.x, y: lip.y + 176 * b };
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = on;
+    const beam = ctx.createLinearGradient(0, lip.y + 50 * b, 0, at.y);
+    beam.addColorStop(0, "rgba(196,200,170,0)");
+    beam.addColorStop(1, "rgba(196,200,170,0.13)");
+    ctx.fillStyle = beam;
+    for (let i = 0; i < 3; i++) {
+      const w = 1 + i * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(at.x - 34 * w * b, lip.y + 58 * b);
+      ctx.lineTo(at.x + 34 * w * b, lip.y + 58 * b);
+      ctx.lineTo(at.x + 62 * w * b, at.y + 6 * b);
+      ctx.lineTo(at.x - 62 * w * b, at.y + 6 * b);
+      ctx.fill();
+    }
+    ctx.restore();
+    glowAt(ctx, at.x, at.y, 104 * b, "COLD", 0.8 * on, 0.4);
+    const a = newActor(p.id, p.name, inmateLook(p.look), 0, 0);
+    a.act = "BOW";
+    a.k = k;
+    a.facing = "RIGHT";
+    a.alpha = on;
+    a.rig = bowRig;
+    drawActor(ctx, { cx: at.x, cy: at.y, baseScale: b * 1.08, camX: 0, camY: 0 }, a, { time: clock, rim: "rgba(255,244,206,0.95)" });
   }
 
   /** The ones who pointed get there first, and they do the pushing. */
@@ -530,6 +579,55 @@ export function newLiftShow() {
     return lift;
   }
 
+  /** Stuck between two levels. Everybody looks down, and somebody laughs all the way. */
+  function hookedEnd(q: LiftArgs, f: Focus, t: number): RoomProjection {
+    const { ctx, view, clock } = q;
+    const still = reducedMotion();
+    const base = Math.min(f.w / 660, f.h / 640);
+    const proj: RoomProjection = { cx: f.x + f.w * 0.5, cy: f.y + f.h * 0.5, baseScale: base, camX: 0, camY: 0 };
+    drawShaft(ctx, q.w, q.h, proj, view.height + 0.36, view.surface, 0);
+    const list = q.actors;
+    const n = list.length;
+    // Past the front edge, where everybody can see it, every nine seconds
+    const lap = still ? 0.42 : ((t - 0.7) % 9) / 2.6;
+    const side = Math.floor(Math.max(0, t - 0.7) / 9) % 2 ? -1 : 1;
+    list.sort((a, b) => a.x - b.x);
+    list.forEach((a, i) => {
+      const u = n > 1 ? i / (n - 1) - 0.5 : 0;
+      a.x = u * Math.min(392, n * 62);
+      a.y = 128 - Math.abs(u) * 78 - (i % 2) * 20;
+      a.z = 0;
+      a.walking = false;
+      a.act = "PEEK";
+      a.facing = "DOWN";
+      a.aim = null;
+    });
+    const s = cableSide(Math.max(0, view.snapped - 1));
+    const tilt = view.snapped ? s * 0.075 + (still ? 0 : Math.sin(clock * 0.0008) * 0.008) : 0;
+    needle = NEEDLE[2];
+    stand(q, proj, list, view.height + 0.36, tilt, { count: view.cables, snapped: view.snapped, strain: 2, breaking: null }, view.platesToday);
+    const deep = ctx.createLinearGradient(0, f.y + f.h * 0.74, 0, f.y + f.h * 1.08);
+    deep.addColorStop(0, "rgba(5,6,5,0)");
+    deep.addColorStop(1, "rgba(5,6,5,1)");
+    ctx.fillStyle = deep;
+    ctx.fillRect(0, f.y + f.h * 0.74, q.w, q.h);
+    const p = view.players.find((o) => o.id === view.baitWon);
+    if (p && t > 0.7 && lap < 1) {
+      const a = newActor(p.id, "", inmateLook(p.look), 0, 0);
+      a.shadow = true;
+      a.act = "GLEE";
+      a.rig = bowRig;
+      const k = base * 2.5;
+      const y = lerp(f.y - 90 * k, f.y + f.h + 100 * k, still ? lap : lap ** 1.25);
+      const x = f.x + f.w * (0.5 + side * 0.27) + Math.sin(lap * 4) * 10 * k;
+      a.spin = side * (-0.5 + lap * 1.1);
+      drawActor(ctx, { cx: x, cy: y, baseScale: k, camX: 0, camY: 0 }, a, { time: clock, airborne: true, rim: "rgba(236,232,206,0.95)" });
+    }
+    ctx.fillStyle = `rgba(4,5,4,${1 - ramp(t, 0, 1.1)})`;
+    ctx.fillRect(0, 0, q.w, q.h);
+    return proj;
+  }
+
   function lostCables(q: LiftArgs, f: Focus, t: number): RoomProjection {
     const base = Math.min(f.w / 700, f.h / 560);
     const proj: RoomProjection = { cx: f.x + f.w * 0.5, cy: f.y + f.h * 0.42, baseScale: base, camX: 0, camY: 0 };
@@ -553,6 +651,7 @@ export function newLiftShow() {
       mercies = [];
       berth = 0;
       Object.assign(fallRig, newRig());
+      Object.assign(bowRig, newRig());
     },
     draw(q: LiftArgs): LiftDrawn {
       return q.view.phase === "RECKONING" && q.view.report ? reckoning(q) : evening(q);
@@ -564,7 +663,8 @@ export function newLiftShow() {
       const f = sharedFocus(q);
       const inmate = view.me.role === "INMATE";
       let proj: RoomProjection;
-      if (view.winner === "INMATES" && view.me.alive && inmate) proj = dawn(q, f, t);
+      if (view.winner === "BAIT") proj = hookedEnd(q, f, t);
+      else if (view.winner === "INMATES" && view.me.alive && inmate) proj = dawn(q, f, t);
       else if (view.winner === "INMATES") {
         drawLeftBelow(q.ctx, q.w, q.h, f, t, Math.max(1, q.actors.length));
         proj = liftProjection(q.w, q.h, q.cam);
