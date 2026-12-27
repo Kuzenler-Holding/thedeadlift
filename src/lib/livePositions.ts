@@ -23,14 +23,16 @@ export interface FloorPositionRow {
 
 type LiveMap = Map<string, LiveRemotePosition>;
 
-/** Relay `seq` and Convex `updatedAt` are different clocks: only compare them within one source. */
+/**
+ * Relay `seq` and Convex `updatedAt` are different clocks; TCP WebSocket delivery
+ * from the single Durable Object plus the server `replaced` guard preserve order,
+ * so lower `seq` values after a peer reload/reconnect must be accepted.
+ */
 export function applyRelayPosition(
   map: LiveMap,
   playerId: string,
   next: Omit<LiveRemotePosition, "source">
 ): void {
-  const prev = map.get(playerId);
-  if (prev?.source === "RELAY" && next.seq < prev.seq && next.seq !== 1) return;
   map.set(playerId, { ...next, source: "RELAY" });
 }
 

@@ -60,4 +60,11 @@ describe("live position merge", () => {
     expect(isLiveMoving(map.get("peer")!, 500)).toBe(true);
     expect(isLiveMoving(map.get("peer")!, 2000)).toBe(false);
   });
+
+  it("accepts a relay position when a peer reloads and seq restarts below the last seen value", () => {
+    const map = newMap();
+    applyRelayPosition(map, "peer", packet(20, 50, 100));
+    applyRelayPosition(map, "peer", packet(2, -10, 200));
+    expect(map.get("peer")).toMatchObject({ x: -10, seq: 2, source: "RELAY" });
+  });
 });

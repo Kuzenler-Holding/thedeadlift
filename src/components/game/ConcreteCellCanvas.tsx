@@ -725,7 +725,13 @@ export function ConcreteCellCanvas({
       const av = localAvatarRef.current;
 
       // Sync spawn when floor changes, match starts, or player gets shoved back
-      if (r && curMode !== "TITLE") {
+      if (curMode === "TITLE") {
+        av.lastPhase = "";
+        av.lastFloor = 0;
+        av.target = null;
+        av.pendingAction = null;
+        av.wasWalking = false;
+      } else if (r) {
         const floorKey = `${r.phase}:${r.self.floor}:${r.day}`;
         const prevKey = `${av.lastPhase}:${av.lastFloor}`;
         if (av.lastFloor !== r.self.floor && r.self.floor > 0) {
