@@ -110,11 +110,6 @@ function coachLine(view: PitView, ctx: PitContext, tone: "WAIT" | "HERE" | "GONE
       : "A second plate weighs the lift down tonight.";
   }
   if (ctx.peeking) return "You can see the level below. Your cellmate can see your back.";
-  if (!view.winch.done) {
-    return me.role === "GLUTTON"
-      ? "Jam the winch. It looks just like cranking it."
-      : "Crank the winch on the left wall while you wait.";
-  }
   if (tone === "WAIT") return "Winch is up. Now watch your cellmate when the slab lands.";
   return view.floors > me.floor
     ? "Look down the hole and see who eats too much."
@@ -192,25 +187,6 @@ export function FeedHud({
                   progress={eatProgress}
                   onDown={() => controls.current?.interactDown()}
                   onUp={() => controls.current?.interactUp()}
-                />
-              )}
-              {ctx.crank && !ctx.eat && !view.winch.done && (
-                <Prompt
-                  keyLabel="HOLD E"
-                  label="CRANK"
-                  tone="GO"
-                  progress={view.winch.progress}
-                  onDown={() => controls.current?.interactDown()}
-                  onUp={() => controls.current?.interactUp()}
-                />
-              )}
-              {ctx.jam && !view.winch.done && (
-                <Prompt
-                  keyLabel="HOLD Q"
-                  label="JAM"
-                  tone="BLOOD"
-                  onDown={() => controls.current?.jamDown()}
-                  onUp={() => controls.current?.jamUp()}
                 />
               )}
               {(ctx.ride || ctx.riding) && (

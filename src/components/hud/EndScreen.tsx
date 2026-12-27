@@ -62,7 +62,7 @@ export function EndScreen({ view, act, leave }: { view: PitView; act: PitSession
                   </td>
                   <td className="py-1.5 pr-2 text-xs text-pit-bone/90">{fate(p, view)}</td>
                   <td className="px-1 text-right">{p.stats?.plates ?? "-"}</td>
-                  <td className="hidden px-1 text-right sm:table-cell">{p.stats?.jams ?? "-"}</td>
+                  <td className="hidden px-1 text-right sm:table-cell">-</td>
                   <td className="px-1 text-right">{p.stats?.shoves ?? "-"}</td>
                 </tr>
               ))}

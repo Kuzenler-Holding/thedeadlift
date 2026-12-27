@@ -89,7 +89,6 @@ function Board({ view, act }: { view: PitView; act: Act }) {
 
 const ACCUSE: { kind: ClaimKind; label: string }[] = [
   { kind: "ATE_EXTRA", label: "GREEDY" },
-  { kind: "JAMMED", label: "JAMMED" },
   { kind: "SHOVED_ME", label: "SHOVED" },
   { kind: "TRUST", label: "TRUST" },
 ];
@@ -97,7 +96,6 @@ const ACCUSE: { kind: ClaimKind; label: string }[] = [
 const CONFESS: { kind: ClaimKind; label: string }[] = [
   { kind: "I_ATE_ONE", label: "I ATE ONE" },
   { kind: "I_ATE_NOTHING", label: "ATE NOTHING" },
-  { kind: "I_CRANKED", label: "I CRANKED" },
 ];
 
 const sayBtn =
