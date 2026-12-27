@@ -55,6 +55,12 @@ Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told whi
 | Medic | Sees who is starving and who is full on the lift, and what the dead really were |
 | Clerk | Once a night, learns how many real plates one person ate. A note or a fake plate makes honest people look bad here too |
 | Forger (glutton) | Once a day, makes an empty plate look full. Whoever grabs it goes hungry and is told so privately |
+| Smuggler (glutton) | Once a day, puts a stone in a cellmate's pocket: they weigh one plate more tonight, on the scale and in the Weigher's hands. The victim finds it on the lift, so "somebody put a stone in my pocket" can be true. A lone glutton is the Smuggler |
+| Bait (own side, 9+ players, half of the matches) | From day 2: eat two plates and get thrown that same night. Then the match ends and the Bait beats everybody. Counts as an inmate for everything else, so throwing a Bait who ate less is an innocent thrown |
+
+**The roster.** The first morning opens with a card for everybody: how many inmates and gluttons, that one may be the Bait, and every job that could be around with its one line. It never says which ones are dealt. It stays one tap away for the whole match.
+
+**Hanging on.** Shoved over the edge of the last level, you hang by your fingertips for 5 seconds. A cellmate can pull you up at once; whoever pushed you needs 3 seconds before pushing again, and that second push is the fall. Nobody helps, nobody pushes: you climb out alone. The slab arriving saves you too.
 
 ## What keeps it uncertain
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   advance, alive, applyAction, byId, comeBack, createGame, joinGame, leaveGame, loadOf, nextWake, slabFloor, weigh, whereIs,
 } from "@/game/engine";
-import { INMATE_JOBS, RULES, gluttonCount, inHole, jobCount } from "@/game/rules";
+import { INMATE_JOBS, RULES, gluttonCount, inHole, jobCount, rosterFor } from "@/game/rules";
 import { viewFor } from "@/game/view";
 import { startBots } from "../playOut";
 import { feeding, lobby, nextDay, now, onFloor, setRoles, stand, toStage, vote } from "../pit";
@@ -108,7 +108,7 @@ describe("the slab", () => {
 });
 
 describe("shoving", () => {
-  test("into the open hole drops one level; at the bottom it kills, but not on day one", () => {
+  test("into the open hole drops one level; at the bottom they hang on, and only a second push drops them", () => {
     const s = feeding(9);
     const [a, b] = onFloor(s, 1);
     stand(a, 235, 0); stand(b, 175, 0);
@@ -119,11 +119,18 @@ describe("shoving", () => {
     const [c, d] = onFloor(s, s.floors);
     stand(c, 235, 0); stand(d, 175, 0);
     applyAction(s, c.id, { type: "SHOVE", targetId: d.id, x: 235, y: 0, tx: 175, ty: 0 }, now(s));
-    expect([d.alive, d.life]).toEqual([true, RULES.LIFE_START - RULES.LIFE_FALL]);
+    const again = () => applyAction(s, c.id, { type: "SHOVE", targetId: d.id, x: 180, y: 0, tx: d.x, ty: d.y }, now(s));
+    const seen = () => viewFor(s, c.id, now(s), "r")!.players.find((p) => p.id === d.id)!.doing;
+    expect([d.alive, d.life, seen()]).toEqual([true, RULES.LIFE_START, "HANG"]);
+    expect(again).toThrow(/WAIT/);
+    // Day one: the second push costs skin, not the life
+    advance(s, now(s) + RULES.HANG_SHOVE_MS);
+    again();
+    expect([d.alive, d.life, d.hangUntil]).toEqual([true, RULES.LIFE_START - RULES.LIFE_FALL, 0]);
     s.day = 2;
     c.shoveReadyAt = d.stunUntil = 0;
-    stand(d, 175, 0);
-    applyAction(s, c.id, { type: "SHOVE", targetId: d.id, x: 235, y: 0, tx: 175, ty: 0 }, now(s));
+    d.hangUntil = now(s) + 1;
+    again();
     expect(d.death?.cause).toBe("FELL");
     expect(c.shoveReadyAt - now(s)).toBe(RULES.SHOVE_KILL_COOLDOWN_MS);
     // Upstairs they hear a scream, not a name
@@ -131,6 +138,26 @@ describe("shoving", () => {
     expect(up.players.find((p) => p.id === d.id)).toMatchObject({ alive: true, death: null, role: null });
     expect(up.events.some((e) => e.kind === "SCREAM" && !e.targetId && !e.actorId)).toBe(true);
     expect(up.events.some((e) => e.targetId === d.id)).toBe(false);
+  });
+  test("a hand pulls them back up; alone they climb out after a while; the slab catches them too", () => {
+    for (const how of ["PULL", "WAIT", "SLAB"]) {
+      const s = feeding(9);
+      const [c, d, e] = onFloor(s, s.floors);
+      stand(c, 235, 0); stand(d, 175, 0); stand(e, -280, 0);
+      applyAction(s, c.id, { type: "SHOVE", targetId: d.id, x: 235, y: 0, tx: 175, ty: 0 }, now(s));
+      expect(() => applyAction(s, e.id, { type: "PULL", targetId: d.id }, now(s))).toThrow(/CLOSER/);
+      stand(e, d.x + 30, d.y);
+      if (how === "PULL") applyAction(s, e.id, { type: "PULL", targetId: d.id }, now(s));
+      if (how === "WAIT") advance(s, now(s) + RULES.HANG_MS);
+      if (how === "SLAB") {
+        s.slabStop = s.floors - 1;
+        s.slabNextAt = now(s) + 10;
+        advance(s, now(s) + 10);
+      }
+      expect([d.alive, d.hangUntil, d.life]).toEqual([true, 0, RULES.LIFE_START]);
+      expect(s.events.at(how === "SLAB" ? -2 : -1)).toMatchObject({ kind: "PULL", targetId: d.id });
+      expect(() => applyAction(s, e.id, { type: "PULL", targetId: d.id }, now(s))).toThrow(/NOBODY/);
+    }
   });
   test("with the slab in the hole you only stumble", () => {
     const s = feeding(9);
@@ -266,7 +293,7 @@ describe("jobs", () => {
     for (const n of [4, 6, 8, 9, 10, 12]) for (let seed = 1; seed < 9; seed++) {
       const s = lobby(n, seed);
       applyAction(s, "p1", { type: "START" }, 0);
-      const jobs = s.players.filter((p) => p.role === "INMATE" && p.job !== "NONE").map((p) => p.job);
+      const jobs = s.players.filter((p) => p.role === "INMATE" && p.job !== "NONE" && p.job !== "BAIT").map((p) => p.job);
       const covers = s.players.filter((p) => p.role === "GLUTTON").map((p) => p.cover!);
       expect(jobs).toHaveLength(jobCount(n));
       expect(new Set([...jobs, ...covers]).size).toBe(jobs.length + covers.length);
@@ -297,6 +324,73 @@ describe("jobs", () => {
     byId(s, "p2")!.ateToday = 1;
     applyAction(s, "p1", { type: "CHECK", targetId: "p2" }, now(s));
     expect(byId(s, "p1")!.intel.at(-1)).toMatchObject({ kind: "COUNTED", targetId: "p2", n: 1 });
+  });
+  test("a stone weighs a plate, reads as heavy, and its owner only finds it on the lift", () => {
+    const s = feeding(6);
+    setRoles(s, ["p2", "p3"]);
+    const [smuggler, other] = onFloor(s, 1);
+    const weigher = s.players.find((p) => p.floor !== 1)!;
+    setRoles(s, [smuggler.id]);
+    smuggler.job = "SMUGGLER";
+    weigher.job = "WEIGHER";
+    stand(smuggler, 200, 0); stand(other, -200, 0);
+    const put = () => applyAction(s, smuggler.id, { type: "STONE", targetId: other.id }, now(s));
+    expect(put).toThrow(/CLOSER/);
+    stand(other, 280, 0);
+    put();
+    expect(put).toThrow(/ONCE A DAY/);
+    expect(() => applyAction(s, other.id, { type: "STONE", targetId: smuggler.id }, now(s))).toThrow(/GLUTTONS/);
+    expect(JSON.stringify(viewFor(s, other.id, now(s), "r"))).not.toMatch(/"STONE"|PLANTED|"stone"/);
+    other.ateToday = 1;
+    expect(weigh([other]).loadKg - weigh([other]).limitKg).toBe(RULES.KG_PLATE);
+    toStage(s, "TALK");
+    expect(other.intel.map((i) => i.kind)).toEqual(["STONE"]);
+    stand(weigher, other.x, other.y);
+    other.ateToday = 1;
+    applyAction(s, weigher.id, { type: "WEIGH", targetId: other.id }, now(s));
+    expect(weigher.intel.at(-1)!.kind).toBe("WEIGHED_HEAVY");
+    nextDay(s);
+    expect([other.stone, smuggler.plantedToday]).toEqual([false, null]);
+  });
+  test("the bait beats everybody, but only when thrown with two plates inside, and not on day one", () => {
+    for (const [plates, day] of [[1, 2], [2, 1], [2, 2]]) {
+      const won = plates === 2 && day === 2;
+      const s = feeding(9);
+      setRoles(s, ["p2", "p3", "p4"]);
+      byId(s, "p1")!.job = "BAIT";
+      if (day > 1) s.day = day;
+      toStage(s, "POINT");
+      byId(s, "p1")!.ateToday = plates;
+      vote(s, "p1", ["p5", "p6", "p7"]);
+      while (s.phase === "LIFT") advance(s, nextWake(s));
+      expect(s.reports[0]).toMatchObject({ thrownId: "p1", thrownJob: "BAIT", outcome: "WRONG" });
+      expect(s.phase).toBe("RECKONING");
+      expect(viewFor(s, "p5", now(s), "r")!.baitWon).toBe(won ? "p1" : null);
+      nextDay(s);
+      expect([s.phase, s.winner]).toEqual(won ? ["ENDED", "BAIT"] : ["WAKE", null]);
+    }
+  });
+  test("the roster everybody sees fits what was dealt, at every size", () => {
+    for (const n of [4, 5, 6, 8, 9, 10, 12]) for (let seed = 1; seed < 12; seed++) {
+      const s = lobby(n, seed);
+      applyAction(s, "p1", { type: "START" }, 0);
+      const r = rosterFor(n);
+      const jobs = (role: string) => s.players.filter((p) => p.role === role && p.job !== "NONE").map((p) => p.job);
+      expect(s.players.filter((p) => p.role === "GLUTTON")).toHaveLength(r.gluttons);
+      expect(r.inmates + r.gluttons).toBe(n);
+      expect(jobs("GLUTTON").sort()).toEqual([...r.gluttonJobs].sort());
+      for (const j of jobs("INMATE")) expect(j === "BAIT" ? r.maybeBait : r.inmateJobs.includes(j)).toBe(true);
+    }
+  });
+  test("a bait needs a crowd, is not always there and never gets a note", () => {
+    const baits = (n: number) => Array.from({ length: 40 }, (_, seed) => {
+      const s = lobby(n, seed + 1);
+      applyAction(s, "p1", { type: "START" }, 0);
+      return s.players.filter((p) => p.job === "BAIT" && p.role === "INMATE").length;
+    });
+    expect(baits(8).every((c) => c === 0)).toBe(true);
+    const crowd = baits(9);
+    expect(new Set(crowd)).toEqual(new Set([0, 1]));
   });
   test("a pit with one glutton has no weigher and no cook, not even as a lie", () => {
     for (let seed = 1; seed < 30; seed++) {
