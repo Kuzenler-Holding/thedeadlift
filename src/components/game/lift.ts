@@ -19,6 +19,9 @@ const BL = { x: -332, y: -244 };
 const BR = { x: 332, y: -244 };
 const FL = { x: -470, y: 480 };
 const FR = { x: 470, y: 480 };
+const RAIL_T = 0.33;
+const RAIL_X = 278;
+const RAIL_Y = lerp(BL.y, FL.y, RAIL_T);
 /** World units between two painted numbers. */
 const LEVEL = 400;
 /** Corners of the table with its leaves out. The front edge lies at y = 180. */
@@ -229,6 +232,70 @@ export function drawShaft(
     }
   }
   for (const p of [BL, BR]) seg(ctx, v, out(p), "rgba(4,6,4,0.75)", 3.4 * k);
+  drawGuideRails(ctx, proj, height, last);
+}
+
+/** Vertical steel guide rails anchored to the shaft walls, catching the lift when one cable snaps. */
+function drawGuideRails(ctx: Ctx, proj: RoomProjection, height: number, last: number): void {
+  const k = proj.baseScale;
+  const v = voidPoint(proj);
+  const far = 2.6;
+  const out = (p: Pt) => pic(proj, VOID.x + (p.x - VOID.x) * far, VOID.y + (p.y - VOID.y) * far);
+  for (const side of [-1, 1] as const) {
+    const wall = mix(side < 0 ? BL : BR, side < 0 ? FL : FR, RAIL_T);
+    const rail = { x: side * RAIL_X, y: RAIL_Y };
+    // Horizontal steel wall brackets (buntons) at every floor level
+    for (let L = Math.floor(height) - 8; L <= last; L++) {
+      const top = (L - height) * LEVEL + 190;
+      if (top > EYE * 0.78) continue;
+      const s = nearness(top);
+      const dim = clamp01((s - 0.16) * 1.6);
+      if (dim <= 0) continue;
+      const pw = at(proj, wall, top);
+      const pr = at(proj, rail, top);
+      seg(ctx, pw, pr, `rgba(5,7,5,${0.88 * dim})`, 11 * k * s);
+      seg(ctx, pw, pr, `rgba(94,100,87,${dim})`, 6.5 * k * s);
+      seg(ctx, { x: pw.x, y: pw.y - 2.2 * k * s }, { x: pr.x, y: pr.y - 2.2 * k * s }, `rgba(202,208,186,${0.55 * dim})`, 1.8 * k * s);
+    }
+    // Continuous 1-point-perspective vertical steel I-beam radiating from the vanishing point
+    const R = Math.hypot(rail.x - VOID.x, rail.y - VOID.y) * k;
+    const beam = ctx.createRadialGradient(v.x, v.y, R * 0.15, v.x, v.y, R * 1.6);
+    beam.addColorStop(0, "#030403");
+    beam.addColorStop(0.28, "#1e221d");
+    beam.addColorStop(0.6, "#5c6356");
+    beam.addColorStop(0.86, "#7d8474");
+    beam.addColorStop(1, "#4e5449");
+    const track = ctx.createRadialGradient(v.x, v.y, R * 0.15, v.x, v.y, R * 1.6);
+    track.addColorStop(0, "#030403");
+    track.addColorStop(0.32, "#343930");
+    track.addColorStop(0.65, "#9ca28e");
+    track.addColorStop(0.88, "#cbcfa8");
+    track.addColorStop(1, "#828775");
+    quad(ctx, [v, out({ x: rail.x - 10, y: rail.y }), out({ x: rail.x + 10, y: rail.y })], "#070807");
+    quad(ctx, [v, out({ x: rail.x - 7.5, y: rail.y }), out({ x: rail.x + 7.5, y: rail.y })], beam);
+    quad(ctx, [v, out({ x: rail.x - side * 6.5, y: rail.y }), out({ x: rail.x - side * 2, y: rail.y })], track);
+    seg(ctx, v, out({ x: rail.x + side * 1.5, y: rail.y }), "rgba(7,9,7,0.75)", 2.2 * k);
+    // Bolted splice collars at each floor level so motion along the rails reads cleanly
+    for (let L = Math.floor(height) - 8; L <= last; L++) {
+      const top = (L - height) * LEVEL + 190;
+      if (top > EYE * 0.78) continue;
+      const s = nearness(top);
+      const dim = clamp01((s - 0.16) * 1.6);
+      if (dim <= 0.1) continue;
+      const pr = at(proj, rail, top);
+      const hw = 9.5 * k * s;
+      const hh = 3 * k * s;
+      quad(
+        ctx,
+        [{ x: pr.x - hw, y: pr.y - hh }, { x: pr.x + hw, y: pr.y - hh }, { x: pr.x + hw, y: pr.y + hh }, { x: pr.x - hw, y: pr.y + hh }],
+        `rgba(74,80,68,${dim})`,
+        `rgba(6,8,6,${0.9 * dim})`,
+        1.5 * k * s
+      );
+      ctx.fillStyle = `rgba(226,226,204,${0.62 * dim})`;
+      for (const rx of [-5, 5]) ctx.fillRect(pr.x + rx * k * s - 1.1 * k * s, pr.y - 1.1 * k * s, 2.2 * k * s, 2.2 * k * s);
+    }
+  }
 }
 
 /* ---------------- the deck ---------------- */

@@ -116,6 +116,14 @@ export const es: Messages = {
     dialogAria: "Cómo jugar",
     pages: [
       {
+        title: "EL FOSO",
+        lines: [
+          "Encerrados en celdas, planta sobre planta.",
+          "De día baja la comida. De noche sube el ascensor.",
+          "Solo ves tu propia celda.",
+        ],
+      },
+      {
         title: "UN PLATO POR CABEZA",
         lines: [
           "Come uno y aguantas.",
@@ -141,11 +149,20 @@ export const es: Messages = {
       {
         title: "LIGERO SUBE",
         lines: [
-          "Salid en {days} noches y ganáis.",
-          "¿Seguís abajo? Los glotones brindan.",
+          "Tira a un glotón, o id ligeros, y sube rápido.",
+          "¿Demasiado peso? Se arrastra y todos sangran.",
         ],
       },
+      {
+        title: "QUIÉN GANA",
+        lines: [],
+      },
     ],
+    win: {
+      inmates: "Salir en {days} noches, o tirar a todos los glotones.",
+      gluttons: "Aguantar {days} noches, partir los dos cables o igualar a los presos.",
+      bait: "Come dos, que te tiren y ganas solo.",
+    },
     keys: {
       walk: "ANDAR",
       eat: "COMER",

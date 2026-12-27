@@ -116,6 +116,14 @@ export const de: Messages = {
     dialogAria: "So geht's",
     pages: [
       {
+        title: "DER SCHACHT",
+        lines: [
+          "Eingesperrt in Betonzellen, Ebene über Ebene.",
+          "Tagsüber fährt das Essen runter. Nachts der Lift rauf.",
+          "Jeder sieht nur seine eigene Zelle.",
+        ],
+      },
+      {
         title: "EIN TELLER PRO KOPF",
         lines: [
           "Einer reicht, um zu überleben.",
@@ -141,11 +149,20 @@ export const de: Messages = {
       {
         title: "LEICHTER LIFT STEIGT",
         lines: [
-          "In {days} Nächten raus, und ihr gewinnt.",
-          "Immer noch unten? Die Vielfraße kassieren.",
+          "Fliegt ein Vielfraß — oder bleibt ihr leicht — geht es hoch.",
+          "Zu schwer? Er kriecht, und alle bluten.",
         ],
       },
+      {
+        title: "WER GEWINNT",
+        lines: [],
+      },
     ],
+    win: {
+      inmates: "In {days} Nächten nach oben, oder jeden Vielfraß werfen.",
+      gluttons: "{days} Nächte bremsen, beide Seile sprengen oder gleichziehen.",
+      bait: "Zwei essen, rausfliegen, allein gewinnen.",
+    },
     keys: {
       walk: "LAUFEN",
       eat: "ESSEN",

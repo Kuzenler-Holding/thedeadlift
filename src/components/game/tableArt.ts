@@ -1,5 +1,5 @@
 import { ROOM } from "@/game/rules";
-import { bolted, reducedMotion, worldToScreen, type RoomProjection, type ScreenPoint } from "./cellPhysics";
+import { bolted, clamp01, reducedMotion, worldToScreen, type RoomProjection, type ScreenPoint } from "./cellPhysics";
 import { drawDish, plateLayout } from "./food";
 import { glowAt, quad, seg, trace, type Ctx, type Pt } from "./paint";
 
@@ -233,6 +233,35 @@ export function drawMasts(ctx: Ctx, proj: RoomProjection, open = 1): void {
     const m = mastAt(side, open);
     const b = worldToScreen(m.x, m.y, proj, m.z);
     const s = b.scale * m.size;
+    if (open > 0.15) {
+      const shoe = clamp01((open - 0.15) / 0.85);
+      const x0 = b.x + side * 12 * s;
+      const x1 = b.x + side * (12 + 37 * shoe) * s;
+      const xc = b.x + side * (12 + 27 * shoe) * s;
+      // Back mounting plate
+      quad(ctx, [{ x: x0, y: b.y - 20 * s }, { x: x1, y: b.y - 20 * s }, { x: x1, y: b.y + 4 * s }, { x: x0, y: b.y + 4 * s }], "#34382f", "#080908", 2 * s);
+      // Diagonal steel gusset brace
+      const gx0 = b.x + side * 8 * s;
+      const gy0 = b.y - 34 * s;
+      const gx1 = x1 - side * 10 * s;
+      const gy1 = b.y - 16 * s;
+      seg(ctx, { x: gx0, y: gy0 }, { x: gx1, y: gy1 }, "#080908", 6 * s);
+      seg(ctx, { x: gx0, y: gy0 }, { x: gx1, y: gy1 }, "#5e6355", 3 * s);
+      // Front C-clamp guide shoe wrapping the shaft rail
+      quad(ctx, [{ x: xc - 10 * s, y: b.y - 23 * s }, { x: xc + 10 * s, y: b.y - 23 * s }, { x: xc + 10 * s, y: b.y + 6 * s }, { x: xc - 10 * s, y: b.y + 6 * s }], "#5b6052", "#080908", 2 * s);
+      seg(ctx, { x: xc - 9 * s, y: b.y - 21 * s }, { x: xc + 9 * s, y: b.y - 21 * s }, "rgba(224,224,200,0.45)", 1.6 * s);
+      seg(ctx, { x: xc, y: b.y - 21 * s }, { x: xc, y: b.y + 4 * s }, "#141610", 2.4 * s);
+      for (const ry of [-14, -3]) {
+        ctx.fillStyle = "#0c0d0b";
+        ctx.beginPath();
+        ctx.arc(xc - side * 5.2 * s, b.y + ry * s, 2.2 * s, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = "rgba(214,214,192,0.45)";
+        ctx.beginPath();
+        ctx.arc(xc - side * 5.8 * s, b.y + (ry - 0.6) * s, 1 * s, 0, TAU);
+        ctx.fill();
+      }
+    }
     const y = b.y - MAST.z * s;
     quad(ctx, [{ x: b.x - 17 * s, y: b.y + 5 * s }, { x: b.x + 17 * s, y: b.y + 5 * s }, { x: b.x + 9 * s, y }, { x: b.x - 9 * s, y }], "#43463b", "#080908", 2 * s);
     quad(ctx, [{ x: b.x - 11 * s, y: b.y }, { x: b.x - 3 * s, y: b.y }, { x: b.x - 2 * s, y }, { x: b.x - 6 * s, y }], "rgba(212,212,190,0.2)");

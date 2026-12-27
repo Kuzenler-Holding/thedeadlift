@@ -116,6 +116,14 @@ export const tr: Messages = {
     dialogAria: "Nasıl oynanır",
     pages: [
       {
+        title: "ÇUKUR",
+        lines: [
+          "Üst üste beton hücrelere tıkıldınız.",
+          "Gündüz sofra aşağı iner. Gece asansör yukarı çıkar.",
+          "Herkes sadece kendi hücresini görür.",
+        ],
+      },
+      {
         title: "HERKESE TEK TABAK",
         lines: [
           "Bir tabak ye, sabaha çık.",
@@ -141,11 +149,20 @@ export const tr: Messages = {
       {
         title: "HAFİF ASANSÖR ÇIKAR",
         lines: [
-          "{days} gecede yukarı çıkarsanız kazandınız.",
-          "Hâlâ dipteyseniz? Oburlar bayram eder.",
+          "Obur atılırsa ya da yük hafifse hızla çıkar.",
+          "Ağır mı geldi? Zor tırmanır, herkes can kaybeder.",
         ],
       },
+      {
+        title: "KİM KAZANIR",
+        lines: [],
+      },
     ],
+    win: {
+      inmates: "{days} gecede yukarı çık, ya da tüm oburları at.",
+      gluttons: "{days} gece oyala, iki halatı kopart ya da sayıca eşitle.",
+      bait: "İki tabak ye, kendini attır, tek başına kazan.",
+    },
     keys: {
       walk: "YÜRÜ",
       eat: "YE",

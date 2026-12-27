@@ -116,6 +116,14 @@ export const fr: Messages = {
     dialogAria: "Règles du jeu",
     pages: [
       {
+        title: "LA FOSSE",
+        lines: [
+          "Enfermés en cellules, étage sur étage.",
+          "Le jour la table descend. La nuit la cage remonte.",
+          "Tu ne vois que ta propre cellule.",
+        ],
+      },
+      {
         title: "UNE ASSIETTE CHACUN",
         lines: [
           "Une assiette et tu tiens le coup.",
@@ -141,11 +149,20 @@ export const fr: Messages = {
       {
         title: "LÉGER, ÇA MONTE",
         lines: [
-          "Sortez en {days} nuits et c'est gagné.",
-          "Encore en bas ? Les gloutons rigolent.",
+          "Jette un glouton, ou reste léger, et ça grimpe.",
+          "Trop lourd ? Ça rame, et tout le monde morfle.",
         ],
       },
+      {
+        title: "QUI GAGNE",
+        lines: [],
+      },
     ],
+    win: {
+      inmates: "Sortir en {days} nuits, ou balancer tous les gloutons.",
+      gluttons: "Bloquer {days} nuits, péter les deux câbles ou égaler les détenus.",
+      bait: "Mange deux fois, fais-toi jeter, gagne seul.",
+    },
     keys: {
       walk: "BOUGER",
       eat: "MANGER",

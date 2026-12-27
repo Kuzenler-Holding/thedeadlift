@@ -114,6 +114,14 @@ export const en = {
     dialogAria: "How to play",
     pages: [
       {
+        title: "THE PIT",
+        lines: [
+          "Stacked in concrete cells, level over level.",
+          "Food goes down by day. The lift goes up by night.",
+          "You only see your own cell.",
+        ],
+      },
+      {
         title: "ONE PLATE EACH",
         lines: [
           "Eat one and you live.",
@@ -139,11 +147,20 @@ export const en = {
       {
         title: "A LIGHT LIFT CLIMBS",
         lines: [
-          "Get out in {days} nights and you win.",
-          "Still down here? The gluttons win.",
+          "Throw a glutton, or stay light, and it climbs.",
+          "Too heavy? It crawls, and everyone bleeds.",
         ],
       },
+      {
+        title: "WHO WINS",
+        lines: [],
+      },
     ] as readonly { readonly title: string; readonly lines: readonly string[] }[],
+    win: {
+      inmates: "Reach the top in {days} nights, or throw every glutton.",
+      gluttons: "Stall {days} nights, snap both cables, or match the inmates.",
+      bait: "Eat two, get thrown, win alone.",
+    },
     keys: {
       walk: "WALK",
       eat: "EAT",

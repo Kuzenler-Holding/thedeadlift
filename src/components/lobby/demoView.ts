@@ -6,7 +6,7 @@ import { getServerNow, observeServerNow } from "@/lib/serverClock";
  * Situations for the how-to-play pages, drawn by the real canvas. Nobody is playing: `me` is a
  * ghost, so the camera watches and nothing can be pressed.
  */
-export type Demo = "FEED" | "SWEAR" | "POINT" | "CLIMB";
+export type Demo = "PIT" | "FEED" | "SWEAR" | "POINT" | "CLIMB" | "WIN";
 
 const DAY = 86_400_000;
 const CAST = ["OKAFOR", "SATO", "RUIZ", "KOWALSKI", "VARGAS", "MORROW", "NILES", "HARKER"];
@@ -28,11 +28,110 @@ export const DEMO_REPORT: NightReport = {
   outcome: "PENDING",
 };
 
-export function demoView(demo: Demo): PitView {
+export function demoView(demo: Demo): PitView | null {
+  if (demo === "PIT") return null;
   // Far in the past, so it can never win over a real reading of the server's clock
   const stale = getServerNow() - DAY;
   observeServerNow(stale);
   const now = getServerNow();
+  if (demo === "WIN") {
+    const players: PlayerView[] = CAST.slice(0, 6).map((_, i) => ({
+      id: `d${i}`,
+      name: "",
+      bot: true,
+      away: false,
+      look: i,
+      alive: true,
+      life: null,
+      condition: null,
+      floor: 0,
+      doing: "IDLE",
+      riding: false,
+      x: SPOTS[i][0],
+      y: SPOTS[i][1],
+      path: [],
+      stunUntil: 0,
+      sworn: true,
+      ready: false,
+      point: null,
+      role: "INMATE",
+      job: null,
+      death: null,
+      stats: null,
+    }));
+    return {
+      roomId: "DEMO:WIN",
+      code: "",
+      hostId: "",
+      comms: "TEXT",
+      serverNow: stale,
+      phase: "ENDED",
+      phaseStartedAt: now - 4000,
+      phaseEndsAt: now + DAY,
+      stage: null,
+      stageStartedAt: now,
+      day: RULES.MAX_DAYS,
+      maxDays: RULES.MAX_DAYS,
+      height: RULES.SURFACE,
+      surface: RULES.SURFACE,
+      floors: 3,
+      twist: "NONE",
+      fillBots: false,
+      snapped: 0,
+      cables: RULES.CABLES,
+      platesToday: 6,
+      players,
+      shadows: [],
+      partnerOaths: [],
+      deck: { sure: [], maybe: [], hidden: 0 },
+      slab: { where: "NONE", floor: null, nextAt: null, plates: null },
+      me: {
+        id: "nobody",
+        role: "INMATE",
+        job: "NONE",
+        cover: null,
+        alive: true,
+        life: RULES.LIFE_START,
+        floor: 1,
+        ateToday: 0,
+        doing: "IDLE",
+        riding: false,
+        rode: false,
+        eatEndsAt: 0,
+        stunUntil: 0,
+        shoveReadyAt: 0,
+        canForge: false,
+        canPlant: false,
+        canGrease: false,
+        canClimb: false,
+        canRot: false,
+        canUseJob: false,
+        canSkip: false,
+        note: null,
+        noteDone: false,
+        saw: null,
+        oath: null,
+        ready: false,
+        point: null,
+        intel: [],
+      },
+      waitingFor: 0,
+      doomed: null,
+      report: null,
+      reports: [],
+      fingersNeeded: 3,
+      chat: [],
+      events: [],
+      starvedLastNight: [],
+      missing: [],
+      winner: "INMATES",
+      winReason: "THE LIFT MADE IT OUT",
+      baitWon: null,
+      goingOver: null,
+      truths: null,
+      awards: null,
+    };
+  }
   const feed = demo === "FEED";
   const climb = demo === "CLIMB";
   const cast = feed ? CAST.slice(0, 3) : CAST;
