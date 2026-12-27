@@ -62,7 +62,8 @@ export function JobSlot({
       </div>
     );
   }
-  const verb = m.job.does[job as keyof typeof m.job.does];
+  // A job that works by itself has a name but nothing to press
+  const verb = m.job.does[job as keyof typeof m.job.does] ?? m.jobs[job].short;
   if (s.mode === "READY") {
     const at = s.targetId && m.job.doesTo[job as keyof typeof m.job.doesTo];
     return (
