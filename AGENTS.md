@@ -3,13 +3,13 @@
 > Auto-discovered by Antigravity for every teammate working in this repository. Keep edits concise and high-signal.
 
 ## 1. Current Phase Status
-- **Active Phase:** **V4 playtesting (`DEC-023`)** *(Phase 0 signed off on 2026-12-26; `GAME_TITLE = "The Dead Lift"`)*
+- **Active Phase:** **V4 playtesting (`DEC-024`)** *(Phase 0 signed off on 2026-12-26; `GAME_TITLE = "The Dead Lift"`)*
 - Always `git fetch --all --prune && git pull --rebase origin main` before writing code, and commit & push to `origin/main` per `DEC-002`.
 - Keep `specs/GAME_DESIGN_V4.md`, `convex/schema.ts`, and `src/game/rules.ts` as authoritative shared contracts across all tracks.
 
 ## 2. Source of Truth Hierarchy
 Read in this order before starting any task:
-0. `specs/GAME_DESIGN_V4.md` — **The current rules.** Wins over every other document on gameplay (`DEC-023`).
+0. `specs/GAME_DESIGN_V4.md` — **The current rules.** Wins over every other document on gameplay (`DEC-024`).
 1. `specs/BRIEF.md` — Original project brief (theme and look still apply, §3 gameplay does not).
 2. `specs/DECISIONS_LOG.md` — Locked team decisions (`DEC-001` onwards).
 3. `specs/OPEN_QUESTIONS.md` — Pending & locked answers to title and edge-case mechanics (synced with GitHub Issue #1).

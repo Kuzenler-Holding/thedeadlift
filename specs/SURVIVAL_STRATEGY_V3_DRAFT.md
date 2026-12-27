@@ -1,4 +1,4 @@
-> **History only.** Replaced by [`GAME_DESIGN_V4.md`](./GAME_DESIGN_V4.md) (`DEC-023`).
+> **History only.** Replaced by [`GAME_DESIGN_V4.md`](./GAME_DESIGN_V4.md) (`DEC-024`).
 
 # SURVIVAL-STRATEGY V3 DRAFT — The Dead Lift
 
