@@ -1,3 +1,5 @@
+> **History only.** Replaced by [`GAME_DESIGN_V5.md`](./GAME_DESIGN_V5.md) (`DEC-025`). There is no panic or sanity meter and nothing hallucinates (`DEC-036`).
+
 # Decision Gate: Game Title & Core Mechanics Sign-Off
 
 > **How to answer (Coworker & Team):**

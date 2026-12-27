@@ -1,4 +1,4 @@
-> **History only.** Replaced by [`GAME_DESIGN_V5.md`](./GAME_DESIGN_V5.md) (`DEC-025`).
+> **History only.** Replaced by [`GAME_DESIGN_V5.md`](./GAME_DESIGN_V5.md) (`DEC-025`). There is no panic or sanity meter and nothing hallucinates (`DEC-036`).
 
 # DESIGN: ROLES, WIN CONDITIONS, PVP & COMMS — The Dead Lift
 

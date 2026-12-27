@@ -1,5 +1,7 @@
 # ROADMAP
 
+> Phases 0 to 3B are history. What they built around Panic, hallucinations, hunger bars, items and CCTV is gone from the game (`DEC-025`, `DEC-036`). The rules are in [`GAME_DESIGN_V5.md`](./GAME_DESIGN_V5.md).
+
 Phased delivery plan from Decision Gate to free serverless production deployment. Update checkboxes as milestones merge to `main`.
 
 > **Theme vs. Visuals (`DEC-001`):** Pure *The Platform*-inspired vertical concrete prison pit & descending ration slab (copyright-safe). *Left 4 Dead 2* applies **strictly to the visual HUD aesthetic** — zero zombie/quarantine lore.

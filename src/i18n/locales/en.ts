@@ -5,7 +5,7 @@ export const en = {
   game: {
     subtitle: "FOOD GOES DOWN. PEOPLE GO UP.",
     description:
-      "Food goes down, people go up. Share the slab by day, ride the lift by night. If it is too heavy, somebody comes off. A browser game of hunger and blame for 4 to 12 players.",
+      "Food goes down, people go up. Share the table by day, ride the lift by night. If it is too heavy, somebody comes off. A browser game of hunger and blame for 4 to 12 players.",
   },
   common: {
     you: "YOU",
@@ -140,8 +140,8 @@ export const en = {
         title: "POINT AT A LIAR",
         lines: [
           "Whoever gets the most fingers falls.",
-          "Throw an innocent and a cable snaps.",
-          "There are two cables.",
+          "Throw an innocent and a rope snaps.",
+          "There are two ropes.",
         ],
       },
       {
@@ -158,7 +158,7 @@ export const en = {
     ] as readonly { readonly title: string; readonly lines: readonly string[] }[],
     win: {
       inmates: "Reach the top in {days} nights, or throw every glutton.",
-      gluttons: "Stall {days} nights, snap both cables, or match the inmates.",
+      gluttons: "Stall {days} nights, snap both ropes, or match the inmates.",
       bait: "Eat two, get thrown, win alone.",
     },
     keys: {
@@ -317,7 +317,7 @@ export const en = {
     HEAVY: "TOO HEAVY",
     CRUSHING: "WAY TOO HEAVY",
     dayOneHint: "Somebody has to go.",
-    lastCable: "LAST CABLE",
+    lastCable: "LAST ROPE",
   },
   voice: {
     cannotHearAria: "You cannot hear them",
@@ -341,7 +341,7 @@ export const en = {
     otherLives: "{name} LIVES",
     youLive: "YOU LIVE",
     nobodyThrown: "NOBODY THROWN",
-    cableSnapped: "CABLE SNAPPED",
+    cableSnapped: "ROPE SNAPPED",
     theLiftFalls: "THE LIFT FALLS",
     oneMoreFalls: "ONE MORE AND IT FALLS",
   },
@@ -387,7 +387,7 @@ export const en = {
     youWereThrown: "{name} WERE THROWN",
     wasThrown: "{name} WAS THROWN",
     lastGlutton: "{how}. THE LAST GLUTTON.",
-    noCablesLeft: "{how}. INNOCENT. NO CABLES LEFT.",
+    noCablesLeft: "{how}. INNOCENT. NO ROPES LEFT.",
     tooFewLeft: "{how}. TOO FEW LEFT TO STOP THEM.",
     sworeLine: "{names} SWORE {said}. IT WAS {was}.",
     theGluttonsAria: "The gluttons",
@@ -459,7 +459,7 @@ export const en = {
   winReasons: {
     "YOU THREW THE BAIT": "YOU THREW THE BAIT",
     "NOBODY LEFT": "NOBODY LEFT",
-    "BOTH CABLES SNAPPED": "BOTH CABLES SNAPPED",
+    "BOTH CABLES SNAPPED": "BOTH ROPES SNAPPED",
     "EVERY GLUTTON IS GONE": "EVERY GLUTTON IS GONE",
     "THE LIFT MADE IT OUT": "THE LIFT MADE IT OUT",
     "THE GLUTTONS TOOK OVER": "THE GLUTTONS TOOK OVER",
@@ -609,11 +609,11 @@ export const en = {
       NOT_ME: [
         "It wasn't me.",
         "You have the wrong one.",
-        "Throw me and a cable goes with me.",
+        "Throw me and a rope goes with me.",
         "You are very sure for somebody who was not there, {A}.",
         "{A} points fast. Ask yourself why.",
         "Wrong, {A}. And the real one is smiling right now.",
-        "Fine. Throw me. Then look at your cable.",
+        "Fine. Throw me. Then look at your rope.",
       ],
     } satisfies Record<ClaimKind, readonly string[]>,
     crackAbove: [
@@ -653,7 +653,7 @@ export const en = {
       [
         "Somebody say something useful.",
         "One of you is sweating and it is not the heat.",
-        "The cable is creaking. Point or shut up.",
+        "The rope is creaking. Point or shut up.",
         "I will remember who stayed quiet.",
         "Less crying. More names.",
       ],
@@ -669,7 +669,7 @@ export const en = {
   routeError: {
     badge: "SIGNAL FAULT",
     title: "SHAFT INTERRUPTED",
-    body: "The cable slipped and the lights went out. If your match is still running, the title screen will let you back in.",
+    body: "The rope slipped and the lights went out. If your match is still running, the title screen will let you back in.",
     retry: "RETRY ▸",
     home: "RETURN TO TITLE",
   },

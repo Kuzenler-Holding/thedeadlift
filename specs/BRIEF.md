@@ -1,5 +1,7 @@
 # PROJECT BRIEF: [UNNAMED VERTICAL PRISON SURVIVAL GAME] — Real-Time Multiplayer Social Deduction
 
+> **Theme and look only.** §3 and every vitals bar, item and hallucination named below are gone from the game (`DEC-025`, `DEC-036`). The rules are in [`GAME_DESIGN_V5.md`](./GAME_DESIGN_V5.md).
+
 > **Theme Clarification (`DEC-001` — see [`specs/DECISIONS_LOG.md`](./DECISIONS_LOG.md)):**
 > - **Theme / Setting:** Pure **vertical concrete prison & descending ration slab**, inspired directly by *The Platform* (*El Hoyo*) and adjusted just enough to avoid copyright (no literal "The Platform", "El Hoyo", "Vertical Self-Management Center", or film character names). **Zero** zombie, virus, CEDA, bunker-pod, or quarantine/biohazard lore.
 > - **Visual Aesthetic ONLY:** *Left 4 Dead 2* grindhouse survival HUD meets 2D tactical cutaway (*Buckshot Roulette*, *Darkwood*).

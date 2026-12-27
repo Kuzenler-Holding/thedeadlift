@@ -1,3 +1,5 @@
+> **History only.** Replaced by [`GAME_DESIGN_V5.md`](./GAME_DESIGN_V5.md) (`DEC-025`). There is no panic or sanity meter and nothing hallucinates (`DEC-036`).
+
 # PLATFORM RESEARCH — Film Mechanics & 8–10 Friend Social Deduction Benchmarks
 
 > Research input for **`The Dead Lift`** (`GAME_TITLE` in `src/config/game.ts`), supporting `specs/DESIGN_LOOP_AND_RESHUFFLE.md` (`@game-designer`) and `specs/DESIGN_ROLES_WINCON_PVP.md` (`@roles-designer`).

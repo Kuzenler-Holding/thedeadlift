@@ -120,7 +120,7 @@ export const tr: Messages = {
         lines: [
           "Gündüz sofra kat kat aşağı iner.",
           "Herkes sadece kendi hücresini görür.",
-          "Gece aynı sofra çıkış biletiniz olur.",
+          "Gece aynı sofra çıkış biletin olur.",
         ],
       },
       {
@@ -135,7 +135,7 @@ export const tr: Messages = {
         title: "HERKES YEMİN EDER",
         lines: [
           "Kaç tabak geldi? Kaç tabak kaldı?",
-          "Kırmızı çatlak varsa biri kolpa sıktı.",
+          "Kırmızı çatlak varsa biri salladı.",
         ],
       },
       {
@@ -401,7 +401,7 @@ export const tr: Messages = {
     waitingFor: "{name} BEKLENİYOR",
     deedAte: "{n} TABAK GÖMDÜ",
     deedForged: "SAHTE TABAK KOYDU",
-    deedPlanted: "TAŞ SOKTU: {name}",
+    deedPlanted: "CEBE TAŞ: {name}",
     deedGreased: "KENARI YAĞLADI",
     deedTookIn: "HÜCRESİNE ALDI: {name}",
     deedSentDown: "DİBE YOLLADI: {name}",
@@ -419,7 +419,7 @@ export const tr: Messages = {
     MEDIC: { title: "REVİRCİ", short: "REVİRCİ", claim: "revirci", line: "Kimin aç olduğunu, ölenin kimliğini gör." },
     CLERK: { title: "KATİP", short: "KATİP", claim: "katip", line: "Gece bir kişinin tabağını say." },
     SMUGGLER: { title: "CEPÇİ", short: "CEPÇİ", claim: "cepçi", line: "Cebe taş bırak. Ağır çeksin." },
-    BAIT: { title: "YEM", short: "YEM", claim: "yem", line: "2. günden sonra iki ye, atıl, tek kazan." },
+    BAIT: { title: "YEM", short: "YEM", claim: "yem", line: "2. günden itibaren iki ye, atıl, tek başına kazan." },
     FORGER: { title: "KALPAZAN", short: "KALPAZAN", claim: "kalpazan", line: "Boş tabağı dolu göster." },
     CATCHER: { title: "KALECİ", short: "KALECİ", claim: "kaleci", line: "Günde bir kez, hücrende kimse düşmez." },
     CLIMBER: { title: "TIRMANICI", short: "TIRMANICI", claim: "tırmanıcı", line: "Günde bir kez bir kat yukarı çık." },
@@ -448,7 +448,7 @@ export const tr: Messages = {
   awards: {
     PERFECT_FALL: { title: "ALTIN DÜŞÜŞ", one: "Yemdi. Atılmak için oynadı.", many: "Yemdi. Atılmak için oynadı." },
     KILLER: { title: "CELLAT", one: "{n} leş", many: "{n} leş" },
-    BEST_LIAR: { title: "ÜSTAD KOLPACI", one: "{n} yalan, sıfır çizik", many: "{n} yalan, sıfır çizik" },
+    BEST_LIAR: { title: "KOLPACIBAŞI", one: "{n} yalan, sıfır çizik", many: "{n} yalan, sıfır çizik" },
     BIGGEST_PIG: { title: "DİPSİZ KUYU", one: "{n} tabak gömdü", many: "{n} tabak gömdü" },
     SHARP_EYE: { title: "KESKİN GÖZ", one: "Bir kez tutturdu", many: "{n} kez tutturdu" },
     WORST_LIAR: { title: "PATLAYAN YALAN", one: "Yalan sıktı, gitti", many: "Yalan sıktı, gitti" },
@@ -531,7 +531,7 @@ export const tr: Messages = {
         "{T} iki kez çiğnedi, yakaladım.",
         "İki tabak {T}. Saymayı biliyorum.",
         "Herkes bitirdi, {T} hâlâ gömüyordu.",
-        "Kat {F} içindeydik, {T} tek tabakla durmadı.",
+        "Kat {F}, {T} ile aynı hücredeydim. Tek tabak değildi o.",
       ],
       SHOVED_ME: [
         "{T} beni itti.",
@@ -543,16 +543,16 @@ export const tr: Messages = {
       LIED: [
         "{T} düpedüz yalan yemin etti.",
         "Masada o yoktu {T}.",
-        "Oradaydım. {T} kolpa sıkıyor.",
+        "Oradaydım. {T} sallıyor.",
         "Sayı tutmuyor {T}.",
-        "Kat {F} önüne {C} geldi. {T} ne demiş, bir okuyun.",
+        "Kat {F}, gelen {C} tabak. {T} ne demiş, bir okuyun.",
         "O sayıyı bir daha söyle {T}. Tane tane.",
       ],
       TRUST: [
         "{T} temiz.",
-        "Salın artık {T} bu gece.",
+        "Rahat bırakın. {T} bu gece kalıyor.",
         "{T} için kefilim.",
-        "Değil. {T} değil, başka yere bakın.",
+        "{T} değil. Başka yere bakın.",
         "Bütün gün yanındaydım, {T} tek tabak yedi.",
         "{T} aşağı giderse pişman olursunuz.",
       ],
@@ -562,8 +562,8 @@ export const tr: Messages = {
         "{T} tek tabak olamaz. Açıklasın.",
       ],
       WEIGHED_LIGHT: [
-        "Tarttım. {T} tertemiz hafif.",
-        "{T} tam olması gerektiği gibi.",
+        "Tarttım. {T} tüy gibi.",
+        "{T} ne eksik ne fazla.",
         "{T} hafif. Başkasına bakın.",
       ],
       COUNTED_TWO: [
@@ -584,7 +584,7 @@ export const tr: Messages = {
       I_ATE_NOTHING: [
         "Bugün ağzıma lokma değmedi.",
         "Sizin için aç kaldım.",
-        "Gurultumu dinleyin.",
+        "Karnımın gurultusunu dinleyin.",
         "Kat {N} bana boş geldi. Üstümüzde kim vardı?",
       ],
       I_AM: [
@@ -605,8 +605,8 @@ export const tr: Messages = {
       ],
       SAW_TWO_BELOW: [
         "Alt katta biri iki tabak gömdü.",
-        "Aşağıda bir gölge iki kez aldı.",
-        "Kat {F} içinden baktım. Biri iki tabak yedi.",
+        "Aşağıda bir gölge iki tabak kaptı.",
+        "Kat {F}, kenardan aşağı baktım. Biri iki tabak yedi.",
       ],
       NOT_ME: [
         "Ben değilim.",
@@ -632,11 +632,11 @@ export const tr: Messages = {
     ],
     asides: [
       [
-        "Çoğunuz nefes almadan ben tabak sayarım.",
+        "Tabak saymayı sizin nefes aldığınızdan iyi bilirim.",
         "Yazın bir kenara. Sayılar ağlamaz.",
         "Tahtada çatlak var. Oraya bakın.",
         "Burada biri çıkarma bilmiyor.",
-        "Sırayla katını ve sayını söyle.",
+        "Herkes sırayla: kat, sayı.",
       ],
       [
         "Hepiniz bana öyle bakmayın.",
@@ -648,7 +648,7 @@ export const tr: Messages = {
       [
         "Düşmek için şahane bir akşam.",
         "Çorba soğuktu. Tahminimce.",
-        "Çorbadan daha iyi kolpalar duydum.",
+        "Çorba bile sizden iyi yalan söyler.",
         "Gidersem biri ranzamı sulasın.",
         "Kim yediyse bari lezzetli miydi?",
       ],
@@ -670,7 +670,7 @@ export const tr: Messages = {
   },
   routeError: {
     badge: "SİNYAL HATASI",
-    title: "KULE BAĞLANTISI KOPTU",
+    title: "ÇUKURLA BAĞLANTI KOPTU",
     body: "Halat kaydı, ışıklar gitti. Maç hâlâ sürüyorsa ana ekrandan geri dönebilirsin.",
     retry: "TEKRAR DENE ▸",
     home: "ANA EKRAN",

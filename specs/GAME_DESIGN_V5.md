@@ -34,13 +34,13 @@ It must not become a copy of Among Us or Town of Salem: no kill button, no night
 | Night | Climb |
 | --- | --- |
 | Glutton thrown | +2 |
-| Innocent thrown | 0, and one of two cables snaps. Until then it hangs crooked. The second snap loses the match |
+| Innocent thrown | 0, and one of two ropes snaps. From then on it hangs crooked. The second snap loses the match |
 | Nobody thrown, light enough | +2 |
 | Nobody thrown, too heavy | +1, everyone loses 15 life |
 
 The surface is 9 levels up. The fifth and last night climbs double. **The lift holds everyone plus one plate each.** A glutton's plate weighs double, so every living glutton makes it too heavy unless somebody goes hungry for them.
 
-**Inmates** win at the surface or when the last glutton is gone. **Gluttons** win if the cables go, if the fifth night falls short, or if they match the inmates in number.
+**Inmates** win at the surface or when the last glutton is gone. **Gluttons** win if the ropes go, if the fifth night falls short, or if they match the inmates in number.
 
 ## Jobs
 
@@ -73,6 +73,10 @@ Every match draws from a pool of fourteen. Inmates get 1 job at 4-5 players, 2 a
 The lobby shows the whole pool a table of that size draws from.
 
 **Hanging on.** Shoved over the edge of the last level, you hang by your fingertips for 5 seconds. A cellmate can pull you up at once; whoever pushed you needs 3 seconds before pushing again, and that second push is the fall. Nobody helps, nobody pushes: you climb out alone. The slab arriving saves you too.
+
+**The job key.** Every job that is used sits on one key, `G`, always bottom right. It says what it does and on whom, or why it cannot be used right now (`src/game/jobs.ts`). Jobs that work by themselves say so.
+
+**The tin.** An empty tin lies in every cell and can be kicked or tapped. It is on your own screen only, so it proves nothing.
 
 ## What keeps it uncertain
 

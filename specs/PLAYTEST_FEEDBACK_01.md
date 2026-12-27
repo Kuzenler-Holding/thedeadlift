@@ -1,3 +1,5 @@
+> **History only.** Replaced by [`GAME_DESIGN_V5.md`](./GAME_DESIGN_V5.md) (`DEC-025`). There is no panic or sanity meter and nothing hallucinates (`DEC-036`).
+
 # Playtest Feedback #01 — Gamer QA Report (2026-12-26)
 
 Tested live at `http://localhost:3000` across `1440x900`, `1024x768`, and `390x844` (Entry -> Lobby -> Day 1..5 -> Post-Match Dossier).
