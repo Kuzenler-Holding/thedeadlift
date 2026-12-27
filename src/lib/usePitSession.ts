@@ -73,6 +73,12 @@ function useLocalPit(setError: (e: string | null) => void): Core {
     setView(structuredClone(viewFor(s, "p1", now, "LOCAL")));
   }, []);
 
+  // Local builds only: lets a test rig hand itself any job, twist or day (see tools/playtest)
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_PIT_DEBUG !== "1") return;
+    Object.assign(window, { __pit: { state: () => stateRef.current, publish } });
+  }, [publish]);
+
   const active = view !== null;
   useEffect(() => {
     if (!active) return;

@@ -1,27 +1,17 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { PitCanvas, type PitCanvasHandle, type PitContext } from "@/components/game/PitCanvas";
+import { IDLE_CONTEXT, PitCanvas, type PitCanvasHandle, type PitContext } from "@/components/game/PitCanvas";
 import { MatchHud } from "@/components/hud/MatchHud";
 import { LobbyScreen } from "@/components/lobby/LobbyScreen";
 import { TitleScreen } from "@/components/lobby/TitleScreen";
 import { usePitSession } from "@/lib/usePitSession";
 
-const NOTHING: PitContext = {
-  eat: false,
-  crank: false,
-  jam: false,
-  ride: false,
-  riding: false,
-  peeking: false,
-  shoveTarget: null,
-};
-
 export function GameShell() {
   const session = usePitSession();
   const { view, act, leave, error, busy } = session;
   const controls = useRef<PitCanvasHandle | null>(null);
-  const [ctx, setCtx] = useState<PitContext>(NOTHING);
+  const [ctx, setCtx] = useState<PitContext>(IDLE_CONTEXT);
   const [typing, setTyping] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 

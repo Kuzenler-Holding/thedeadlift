@@ -113,7 +113,7 @@ interface Dust {
   born: number;
 }
 
-const IDLE_CONTEXT: PitContext = {
+export const IDLE_CONTEXT: PitContext = {
   eat: false,
   crank: false,
   jam: false,
@@ -374,7 +374,7 @@ function createPitScreen(
   };
 
   const onEvent = (view: PitView, e: PitEvent) => {
-    if (e.floor !== shownFloor(view)) return;
+    if (e.floor !== shownFloor(view, watched)) return;
     const actor = spotOf(view, e.actorId);
     const target = spotOf(view, e.targetId);
     if (e.kind === "SHOVE") {

@@ -96,6 +96,36 @@ const COMMANDS = {
     await pass(s, 60);
     return hud(s);
   },
+  /** press CRANK 2500 : hold an on-screen button down, the way a thumb does */
+  async press(name, words) {
+    const s = seatOf(name);
+    const ms = Number(words.at(-1)) || 1000;
+    const text = (Number(words.at(-1)) ? words.slice(0, -1) : words).join(" ");
+    const box = await s.page.locator("button:visible").filter({ hasText: text }).first().boundingBox({ timeout: 4000 });
+    await s.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await s.page.mouse.down();
+    await pass(s, ms);
+    await s.page.mouse.up();
+    await pass(s, 60);
+    return hud(s);
+  },
+  /**
+   * pit "me.job='WEIGHER'; s.twist='BLACKOUT'" : solo seats on a build with NEXT_PUBLIC_PIT_DEBUG=1.
+   * Rewrites the running match (s = GameState, me = your PlayerState), for reaching rare screens.
+   */
+  async pit(name, words) {
+    const seat = seatOf(name);
+    const out = await seat.page.evaluate((code) => {
+      const pit = window.__pit;
+      if (!pit?.state()) return "no solo match, or not a NEXT_PUBLIC_PIT_DEBUG=1 build";
+      const s = pit.state();
+      const got = new Function("s", "me", `${code.includes(";") || code.includes("=") ? code : `return ${code}`}`)(s, s.players[0]);
+      pit.publish();
+      return JSON.stringify(got ?? "ok");
+    }, words.join(" "));
+    await pass(seat, 60);
+    return out;
+  },
   /** type <text> : types into the focused field; fill <n> <text> targets the nth input */
   async fill(name, [n, ...words]) {
     const s = seatOf(name);
