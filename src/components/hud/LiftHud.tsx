@@ -68,12 +68,13 @@ export function LiftHud(props: LiftHudProps) {
   const living = view.players.filter((p) => p.alive);
   const target = living.find((p) => p.id === selectedId && p.id !== me.id);
   const hush = view.twist === "SILENCE" && me.alive;
-  // On a call people talk; the lines are only there to reach the bots
+  // On a call people talk; the lines are there for whoever has no voice, and to reach the bots
   const bots = living.some((p) => p.bot || p.away);
   const [more, setMore] = useState(false);
   // With voices in the room all of this waits behind one key
-  const typing = useTyping(view) || more;
-  const lines = me.alive && !hush && (view.comms === "TEXT" || bots);
+  const mute = useTyping(view);
+  const typing = mute || more;
+  const lines = me.alive && !hush && (mute || bots);
   const showLines = lines && typing;
 
   // While pointing, a tap on a body is a finger

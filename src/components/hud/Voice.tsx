@@ -74,7 +74,8 @@ export function MicButton({ view }: { view: PitView }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [shown]);
-  if (!shown) return null;
+  // Once it has started nobody can do anything about it, so it need not shout
+  if (!shown || (!voice.on && view.phase !== "LOBBY")) return null;
 
   const { word, look, say } = LOOK[mic];
   // Before the match there is room to ask nicely
@@ -104,7 +105,7 @@ export function MicButton({ view }: { view: PitView }) {
       </button>
       {why && (
         <p role="alert" className="pit-rise absolute right-0 top-full z-10 mt-2 w-max max-w-[70vw] bg-pit-blood px-3 py-2 font-mono text-sm font-bold text-[#fff6ea]">
-          {voice.on ? "Allow the microphone in your browser." : "No voice in this browser."}
+          {voice.on ? "Allow the microphone in your browser." : "No voice right now. Type."}
         </p>
       )}
     </div>

@@ -62,12 +62,6 @@ class ConvexErrorBoundary extends Component<
             <h1 className="mt-2 font-display text-3xl uppercase tracking-wider text-pit-bone">
               CONNECTION FAULT
             </h1>
-            <p className="mt-3 text-xs leading-relaxed text-pit-stencil">
-              {this.state.error.message || "Unexpected backend query fault."}
-            </p>
-            <p className="mt-2 text-[11px] text-pit-stencil/80">
-              Cached pit room ID will be cleared so you can rejoin cleanly.
-            </p>
             <button
               type="button"
               onClick={this.handleRecover}
@@ -86,7 +80,7 @@ class ConvexErrorBoundary extends Component<
 export function ConvexClientProvider({ children }: { children: ReactNode }) {
   const client = useMemo(() => {
     if (FORCE_LOCAL_SIM || !isValidAbsoluteUrl(CONVEX_URL)) return null;
-    return new ConvexReactClient(CONVEX_URL);
+    return new ConvexReactClient(CONVEX_URL, { unsavedChangesWarning: false });
   }, []);
 
   if (!client) {
