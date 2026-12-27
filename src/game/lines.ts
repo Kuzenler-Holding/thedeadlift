@@ -5,7 +5,7 @@ import type { Claim, ClaimKind, GameState, PlayerState } from "./types";
 
 /**
  * {T} = whoever it is about, {J} = the job they claim, {A} = whoever accused the speaker last,
- * {F} = the speaker's level, {C}/{L} = what they swore came and was left there.
+ * {F} = the speaker's level, {N} = the same, if they swore that nothing came, {C}/{L} = what they swore came and was left there.
  * A line with a hole that cannot be filled is not used.
  */
 export const CLAIM_LINES: Record<ClaimKind, readonly string[]> = {
@@ -36,7 +36,7 @@ export const CLAIM_LINES: Record<ClaimKind, readonly string[]> = {
   ],
   I_ATE_NOTHING: [
     "I ate nothing today.", "I went hungry for you people.", "Listen to my stomach.",
-    "Nothing left on level {F} for me. Who was above us?",
+    "Nothing left on level {N} for me. Who was above us?",
   ],
   I_AM: ["I am {J}.", "Throw me and you lose {J}.", "I did not want to say it. I am {J}.", "{J}. That is me. Now leave me here."],
   I_HAD_A_NOTE: ["There was a note under my bunk.", "I got a note. I am telling you now.", "Somebody left me a note. Ask who else got one."],
@@ -70,7 +70,7 @@ function accuserOf(s: GameState, p: PlayerState): string | null {
 
 /** A line this speaker has not used yet and nobody said tonight. */
 function pick(s: GameState, p: PlayerState, all: readonly string[], holes: Record<string, string | number | null | undefined> = {}): string {
-  const facts: typeof holes = { F: p.saw?.floor, C: p.oath?.came, L: p.oath?.left, A: accuserOf(s, p), ...holes };
+  const facts: typeof holes = { F: p.saw?.floor, N: p.oath?.came === 0 ? p.oath.floor : null, C: p.oath?.came, L: p.oath?.left, A: accuserOf(s, p), ...holes };
   const fits = all.filter((l) => [...l.matchAll(/\{(\w)\}/g)].every((m) => facts[m[1]] !== null && facts[m[1]] !== undefined));
   const fill = (l: string) => l.replace(/\{(\w)\}/g, (_, k: string) => String(facts[k]));
   const tonight = s.chat.filter((l) => l.day === s.day).map((l) => l.text.toUpperCase());
