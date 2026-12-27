@@ -5,7 +5,6 @@ import { PlateIcon, TickIcon } from "@/components/icons/PrisonIcons";
 import type { BoardRow, NightReport, PitView, PlayerView } from "@/game/types";
 import { getServerNow } from "@/lib/serverClock";
 import { ChalkNumber, Crack } from "./chalk";
-import { nameOf } from "./words";
 
 /** People who swore the same thing speak with one voice. */
 interface Voice {
@@ -135,7 +134,7 @@ export function Board({
                             p={by(id)}
                             selected={selectedId === id}
                             onSelect={onSelect}
-                            note={row.slept.includes(id) ? undefined : "RODE IN"}
+                            note={row.slept.includes(id) ? undefined : `FROM ${report.board.find((r) => r.slept.includes(id))?.floor ?? "?"}`}
                           />
                         ))}
                       </div>
@@ -180,7 +179,6 @@ export function Board({
           </div>
         );
       })}
-      <span className="sr-only">{open ? "" : `Waiting for ${nameOf(view, view.me.id)}`}</span>
     </section>
   );
 }

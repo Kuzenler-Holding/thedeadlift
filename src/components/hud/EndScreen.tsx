@@ -1,116 +1,200 @@
 "use client";
 
 import React from "react";
-import type { PitSession, PitView, PlayerView } from "@/game/types";
-import { ClimbGauge, nameOf } from "./parts";
+import { SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
+import { JOBS, NOTES } from "@/game/rules";
+import type { DayTruth, NightReport, PitView } from "@/game/types";
+import { ChalkNumber } from "./chalk";
+import type { Layout, Insets } from "./layout";
+import { useCover } from "./layout";
+import { Portrait } from "./Portrait";
+import { Key, type Act } from "./parts";
+import { nameOf } from "./words";
 
-function fate(p: PlayerView, view: PitView): string {
-  if (p.death) {
-    const how = { THROWN: "THROWN OFF", FELL: "FELL", STARVED: "STARVED" }[p.death.cause];
-    const by = p.death.by && p.death.cause === "FELL" ? `, PUSHED BY ${nameOf(view, p.death.by)}` : "";
-    return `${how} DAY ${p.death.day}${by}`;
+/** The result, with how close it was. */
+function headline(view: PitView): string {
+  const short = view.surface - view.height;
+  if (view.winner === "INMATES") {
+    if (short > 0) return "NO GLUTTONS LEFT";
+    return view.players.find((p) => p.id === view.me.id)?.alive && view.me.role === "INMATE" ? "YOU GOT OUT" : "THEY GOT OUT";
   }
-  if (view.winner === "INMATES") return p.role === "GLUTTON" ? "CAUGHT" : "ESCAPED";
-  return p.role === "GLUTTON" ? "FED" : "LEFT BELOW";
+  if (view.snapped >= view.cables) return "THE LIFT FELL";
+  if (view.day >= view.maxDays && short > 0) return short === 1 ? "ONE LEVEL SHORT" : `${short} LEVELS SHORT`;
+  return view.winReason;
 }
 
-export function EndScreen({ view, act, leave }: { view: PitView; act: PitSession["act"]; leave: () => void }) {
-  const iWon = (view.winner === "GLUTTONS") === (view.me.role === "GLUTTON");
-  const isHost = view.hostId === view.me.id;
+export function EndScreen({
+  view,
+  act,
+  leave,
+  layout,
+  onInsets,
+}: {
+  view: PitView;
+  act: Act;
+  leave: () => void;
+  layout: Layout;
+  onInsets: (insets: Insets) => void;
+}) {
+  const cover = useCover(onInsets);
+  const { me } = view;
+  const won = (view.winner === "GLUTTONS") === (me.role === "GLUTTON");
   const gluttons = view.players.filter((p) => p.role === "GLUTTON");
-  const rows = [...view.players].sort(
-    (a, b) => Number(b.role === "GLUTTON") - Number(a.role === "GLUTTON") || Number(b.alive) - Number(a.alive)
-  );
+  const side = layout !== "PHONE";
+  const host = view.hostId === me.id;
 
   return (
-    <div className="pit-scroll pointer-events-auto absolute inset-0 overflow-y-auto bg-pit-void/95">
-      <div className="mx-auto flex min-h-full max-w-5xl flex-col justify-center gap-6 px-4 pt-14 sm:px-8 short:gap-4 short:pt-6">
-        <header className="pit-slam">
-          <div className={`font-mono text-sm font-bold ${iWon ? "text-pit-signal" : "text-pit-alarm"}`}>
-            {iWon ? "YOU WON" : "YOU LOST"}
-          </div>
-          <h1 className="font-display text-5xl uppercase leading-none text-pit-bone sm:text-8xl short:text-6xl">
-            {view.winner === "INMATES" ? "THE INMATES GOT OUT" : gluttons.length === 1 ? "THE GLUTTON WON" : "THE GLUTTONS WON"}
-          </h1>
-          <p className="mt-2 font-mono text-sm text-pit-bone/90 sm:text-base">{view.winReason}</p>
-          <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
-            <span className="bg-pit-blood px-2 py-1 font-display text-lg uppercase text-pit-bone">
-              {gluttons.length === 1 ? "THE GLUTTON: " : "THE GLUTTONS: "}
-              {gluttons.map((p) => p.name).join(", ")}
-            </span>
-            <ClimbGauge height={view.height} surface={view.surface} />
-          </div>
-        </header>
+    <div
+      ref={cover(side ? "left" : "bottom")}
+      key={side ? "side" : "sheet"}
+      className={`pointer-events-auto absolute flex flex-col bg-pit-void/92 ${side ? "inset-y-0 left-0 w-[40%]" : "inset-x-0 bottom-0 h-[55dvh]"}`}
+    >
+      {side && <span className="pointer-events-none absolute inset-y-0 left-full w-24 bg-gradient-to-r from-pit-void/92 to-transparent" aria-hidden="true" />}
+      <div className="pit-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-9 pb-8 pt-9 touch:px-5 touch:pb-5 touch:pt-5">
+        <div className="pit-slam">
+          <span className={`inline-block px-2.5 pb-1 pt-0.5 font-display text-2xl uppercase leading-none ${won ? "bg-pit-signal text-pit-void" : "bg-pit-blood text-[#fff6ea]"}`}>
+            {won ? "YOU WON" : "YOU LOST"}
+          </span>
+          <h1 className="pit-stencil mt-2 font-display text-[clamp(2.6rem,5.6vw,6rem)] uppercase leading-[0.95] text-pit-bone">{headline(view)}</h1>
+        </div>
 
-        <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
-          <table className="h-fit w-full font-mono text-[13px] tabular-nums text-pit-bone">
-            <thead>
-              <tr className="border-b border-pit-stencil/60 text-left text-xs text-pit-bone/75">
-                <th className="py-1.5 font-medium">INMATE</th>
-                <th className="py-1.5 font-medium">FATE</th>
-                <th className="px-1 text-right font-medium">ATE</th>
-                <th className="hidden px-1 text-right font-medium sm:table-cell">JAMS</th>
-                <th className="px-1 text-right font-medium">SHOVES</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((p) => (
-                <tr key={p.id} className="border-b border-pit-border">
-                  <td className={`py-1.5 pr-2 font-bold ${p.role === "GLUTTON" ? "text-pit-alarm" : ""}`}>
-                    {p.name}
-                    {p.id === view.me.id && <span className="ml-1.5 font-normal text-pit-signal">YOU</span>}
-                  </td>
-                  <td className="py-1.5 pr-2 text-xs text-pit-bone/90">{fate(p, view)}</td>
-                  <td className="px-1 text-right">{p.stats?.plates ?? "-"}</td>
-                  <td className="hidden px-1 text-right sm:table-cell">{p.stats?.jams ?? "-"}</td>
-                  <td className="px-1 text-right">{p.stats?.shoves ?? "-"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <section className="mt-7 flex flex-wrap gap-x-7 gap-y-3 touch:mt-5" aria-label="The gluttons">
+          {gluttons.map((p, i) => (
+            <div key={p.id} className="pit-rise flex items-end gap-3" style={{ animationDelay: `${0.5 + i * 0.25}s` }}>
+              <Portrait look={p.look} width={76} height={84} head className="bg-pit-blood touch:max-h-16" />
+              <div className="pb-1">
+                <div className="font-display text-2xl uppercase leading-none text-pit-bone">{p.id === me.id ? "YOU" : p.name}</div>
+                <div className="mt-1 font-display text-lg uppercase leading-none text-pit-alarm">GLUTTON</div>
+              </div>
+            </div>
+          ))}
+        </section>
 
-          <ol className="space-y-1.5 font-mono text-[13px] text-pit-bone" aria-label="Night by night">
-            {view.reports.map((r) => {
-              const over = r.loadKg - r.limitKg;
+        {view.awards && view.awards.length > 0 && (
+          <ul className="mt-9 space-y-3 touch:mt-6" aria-label="Awards">
+            {view.awards.map((a) => {
+              const p = view.players.find((x) => x.id === a.playerId);
               return (
-                <li key={r.day} className="grid grid-cols-[2.5rem_1fr] items-center gap-2 border-b border-pit-border pb-1.5">
-                  <span className="font-display text-3xl leading-none text-pit-stencil">{r.day}</span>
-                  <span>
-                    <b className={over > 0 ? "text-pit-alarm" : "text-pit-signal"}>
-                      {over > 0 ? `${over} KG OVER` : "LIGHT"}
-                    </b>
-                    {" · "}
-                    {r.thrownId ? `${nameOf(view, r.thrownId)} THROWN` : "NOBODY THROWN"}
-                    {" · "}
-                    {r.climbed > 0 ? `UP ${r.climbed}` : "STALLED"}
-                  </span>
+                <li key={a.title} className="flex items-center gap-3">
+                  {p && <Portrait look={p.look} width={40} height={44} head className="shrink-0" />}
+                  <div className="min-w-0">
+                    <div className="font-display text-2xl uppercase leading-none text-pit-amber touch:text-xl">{a.title}</div>
+                    <div className="mt-1 truncate font-mono text-sm text-pit-bone">
+                      <b>{nameOf(view, a.playerId)}</b> · {a.line}
+                    </div>
+                  </div>
                 </li>
               );
             })}
-          </ol>
-        </div>
+          </ul>
+        )}
 
-        <div className="sticky bottom-0 flex flex-wrap items-center gap-3 bg-pit-void py-4">
-          {isHost ? (
-            <button
-              type="button"
-              onClick={() => act({ type: "REMATCH" })}
-              className="min-h-12 bg-pit-signal px-6 font-display text-2xl uppercase tracking-wide text-pit-void hover:bg-pit-bone"
-            >
-              PLAY AGAIN ▸
-            </button>
-          ) : (
-            <span className="font-mono text-sm text-pit-bone/85">Waiting for {nameOf(view, view.hostId)} to go again.</span>
-          )}
-          <button
-            type="button"
-            onClick={leave}
-            className="min-h-12 px-4 font-display text-xl uppercase text-pit-bone hover:text-pit-signal"
-          >
-            LEAVE
-          </button>
-        </div>
+        {view.truths && view.truths.length > 0 && (
+          <section className="mt-11 touch:mt-8">
+            <h2 className="font-display text-3xl uppercase leading-none text-pit-bone">WHAT REALLY HAPPENED</h2>
+            {view.truths.map((t) => (
+              <Night key={t.day} view={view} truth={t} report={view.reports.find((r) => r.day === t.day)} />
+            ))}
+          </section>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-5 px-9 pb-7 pt-3 touch:px-5 touch:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {host ? (
+          <Key tone="go" className="min-h-14 px-8 text-3xl land:min-h-12 land:px-5 land:text-2xl" onClick={() => act({ type: "REMATCH" })}>
+            PLAY AGAIN
+          </Key>
+        ) : (
+          <span className="font-display text-xl uppercase leading-tight text-pit-bone/80">WAITING FOR {nameOf(view, view.hostId)}</span>
+        )}
+        <button type="button" onClick={leave} className="min-h-12 px-2 font-display text-2xl uppercase text-pit-bone/85 hover:text-pit-bone">
+          LEAVE
+        </button>
       </div>
     </div>
+  );
+}
+
+/** What somebody did that they would rather not have told. */
+function deeds(view: PitView, t: DayTruth): { id: string; text: string; bad: boolean; done?: boolean }[] {
+  return t.people.flatMap((p) => {
+    const out: { id: string; text: string; bad: boolean; done?: boolean }[] = [];
+    if (p.ate > 1) out.push({ id: p.id, text: `ATE ${p.ate}`, bad: true });
+    if (p.jammed) out.push({ id: p.id, text: "JAMMED THE CHAIN", bad: true });
+    if (p.forged) out.push({ id: p.id, text: "FAKED A PLATE", bad: true });
+    if (p.shoved > 0) out.push({ id: p.id, text: p.shoved > 1 ? `SHOVED ${p.shoved} TIMES` : "SHOVED SOMEBODY", bad: false });
+    if (p.note) out.push({ id: p.id, text: `NOTE: ${NOTES[p.note].order.replace(/\.$/, "")}`, bad: false, done: p.noteDone });
+    return out;
+  });
+}
+
+function Night({ view, truth, report }: { view: PitView; truth: DayTruth; report?: NightReport }) {
+  const thrown = view.players.find((p) => p.id === report?.thrownId);
+  const caught = report?.thrownRole === "GLUTTON";
+  const list = deeds(view, truth);
+  return (
+    <article className="mt-6 border-t-2 border-pit-bone/25 pt-4">
+      <header className="flex items-end justify-between gap-3 font-display uppercase leading-none">
+        <span className="pit-stencil text-3xl text-pit-bone/60">NIGHT {truth.day}</span>
+        <span className="flex items-center gap-1.5 text-2xl tabular-nums text-pit-bone">
+          <UpIcon className="h-5 w-5" />
+          {report?.climbed ?? 0}
+        </span>
+      </header>
+      {thrown && (
+        <div className="mt-2.5 flex items-center gap-2.5 font-display text-xl uppercase leading-none">
+          <SkullIcon className="h-5 w-5 shrink-0 text-pit-bone/70" />
+          <span className="text-pit-bone">{nameOf(view, thrown.id)}</span>
+          <span className={`px-2 pb-1 pt-0.5 text-lg ${caught ? "bg-pit-signal text-pit-void" : "bg-pit-blood text-[#fff6ea]"}`}>
+            {caught ? "GLUTTON" : report?.thrownJob && report.thrownJob !== "NONE" ? JOBS[report.thrownJob].title : "INNOCENT"}
+          </span>
+        </div>
+      )}
+
+      <div className="mt-3 space-y-1.5">
+        {truth.levels.map((l) => {
+          const lies = truth.people.filter((p) => p.lied && p.oath?.floor === l.floor);
+          return (
+            <div key={l.floor} className="grid grid-cols-[1.8rem_1fr] items-start gap-x-2">
+              <span className="pt-1 font-display text-2xl leading-none text-pit-bone/45">{l.floor}</span>
+              <div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 font-mono text-[13px] leading-tight text-pit-bone/75">{l.slept.map((id) => nameOf(view, id)).join(" · ")}</span>
+                  <Numbers came={l.came} left={l.left} />
+                </div>
+                {lies.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-3 text-pit-alarm">
+                    <span className="font-mono text-[13px] font-bold">{nameOf(view, p.id)} SWORE</span>
+                    <Numbers came={p.oath!.came} left={p.oath!.left} bad />
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {list.length > 0 && (
+        <ul className="mt-3 space-y-1 font-mono text-[13px] leading-snug text-pit-bone">
+          {list.map((d, i) => (
+            <li key={i} className="flex items-center gap-1.5">
+              <b className={d.bad ? "text-pit-alarm" : "text-pit-amber"}>{nameOf(view, d.id)}</b>
+              <span className="uppercase">{d.text}</span>
+              {d.done && <TickIcon className="h-3.5 w-3.5" />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
+  );
+}
+
+function Numbers({ came, left, bad = false }: { came: number | null; left: number | null; bad?: boolean }) {
+  return (
+    <span className="grid w-24 shrink-0 grid-cols-[1fr_auto_1fr] items-center justify-items-center">
+      <ChalkNumber value={came} size={25} bad={bad} />
+      <span className={`font-mono text-sm ${bad ? "text-pit-alarm" : "text-pit-bone/50"}`}>▸</span>
+      <ChalkNumber value={left} size={25} bad={bad} />
+    </span>
   );
 }

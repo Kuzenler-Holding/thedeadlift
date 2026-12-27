@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { DownIcon, SkullIcon, UpIcon, WinchIcon } from "@/components/icons/PrisonIcons";
+import { ChainIcon, DownIcon, SkullIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { RULES } from "@/game/rules";
 import type { Action, NightReport, PitView } from "@/game/types";
 import { getServerNow } from "@/lib/serverClock";
@@ -161,8 +161,8 @@ export function Sign({ view, report, className = "" }: { view: PitView; report: 
           <div className="flex items-center justify-between font-mono text-[13px] font-bold tabular-nums text-pit-bone/80 land:text-xs">
             <span>{last ? "LAST NIGHT" : `NIGHT ${view.day}/${view.maxDays}`}</span>
             {report.weakKg > 0 && (
-              <span className="flex items-center gap-1" aria-label={`Bad winches cost ${report.weakKg} kilos`}>
-                <WinchIcon className="h-4 w-4" />
+              <span className="flex items-center gap-1" aria-label={`Bad chains cost ${report.weakKg} kilos`}>
+                <ChainIcon className="h-4 w-4" />
                 −{report.weakKg}
               </span>
             )}

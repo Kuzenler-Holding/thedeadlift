@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { IDLE_CONTEXT, PitCanvas, type PitCanvasHandle, type PitContext } from "@/components/game/PitCanvas";
+import { NO_INSETS, type Insets } from "@/components/hud/layout";
 import { MatchHud } from "@/components/hud/MatchHud";
 import { LobbyScreen } from "@/components/lobby/LobbyScreen";
 import { TitleScreen } from "@/components/lobby/TitleScreen";
@@ -14,24 +15,39 @@ export function GameShell() {
   const [ctx, setCtx] = useState<PitContext>(IDLE_CONTEXT);
   const [typing, setTyping] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [insets, setInsets] = useState<Insets>(NO_INSETS);
+  const covered = useCallback(
+    (next: Insets) =>
+      setInsets((old) =>
+        old.top === next.top && old.right === next.right && old.bottom === next.bottom && old.left === next.left ? old : next
+      ),
+    []
+  );
+
+  // A pick belongs to one evening on one lift
+  const picking = view?.phase === "LIFT";
+  useEffect(() => {
+    if (!picking) setSelectedId(null);
+  }, [picking]);
 
   return (
     <>
       <div className="fixed inset-0">
-      <PitCanvas
-        ref={controls}
-        view={view}
-        act={act}
-        move={session.move}
-        livePositionsRef={session.livePositionsRef}
-        inputEnabled={Boolean(view) && !typing}
-        onContext={setCtx}
-        onSelectPlayer={setSelectedId}
-        selectedId={selectedId}
-      />
+        <PitCanvas
+          ref={controls}
+          view={view}
+          act={act}
+          move={session.move}
+          livePositionsRef={session.livePositionsRef}
+          inputEnabled={Boolean(view) && !typing}
+          onContext={setCtx}
+          onSelectPlayer={picking ? setSelectedId : undefined}
+          selectedId={selectedId}
+          insets={insets}
+        />
       </div>
       {!view ? (
-        <TitleScreen mode={session.mode} busy={busy} error={error} create={session.create} join={session.join} />
+        <TitleScreen session={session} />
       ) : view.phase === "LOBBY" ? (
         <LobbyScreen
           view={view}
@@ -41,6 +57,7 @@ export function GameShell() {
           error={error}
           controls={controls}
           onTyping={setTyping}
+          onInsets={covered}
         />
       ) : (
         <MatchHud
@@ -53,7 +70,13 @@ export function GameShell() {
           selectedId={selectedId}
           onSelect={setSelectedId}
           onTyping={setTyping}
+          onInsets={covered}
         />
+      )}
+      {session.offline && (
+        <div role="alert" className="fixed inset-x-0 top-0 z-[59] bg-pit-amber py-1 text-center font-display text-lg uppercase leading-none tracking-wide text-pit-void">
+          RECONNECTING
+        </div>
       )}
     </>
   );

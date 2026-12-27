@@ -21,7 +21,7 @@ export function intelText(view: PitView, i: Intel): string {
     case "WINCH_JAMMED":
       return "SOMEBODY JAMMED IT";
     case "WINCH_FIXED":
-      return "WINCH FIXED";
+      return "CHAIN FIXED";
     case "JAMS_HEARD":
       return i.n ? `YOU HEARD ${i.n} ${i.n === 1 ? "JAM" : "JAMS"}` : "YOU HEARD NO JAMS";
     case "FAKE_PLATE":
