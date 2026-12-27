@@ -56,7 +56,7 @@ export function usePitAudio(view: PitView): void {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [events]);
 
-  const tooHeavy = Boolean(report && report.loadKg > report.limitKg);
+  const tooHeavy = Boolean(report && report.load !== "HOLDS");
   useEffect(() => {
     if (phase === "WAKE") pitAudio.playSting(view.starvedLastNight.length > 0);
     if (phase === "ENDED") pitAudio.playSting((view.winner === "GLUTTONS") !== (me.role === "GLUTTON"));
