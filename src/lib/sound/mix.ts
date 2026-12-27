@@ -22,6 +22,8 @@ const MAKEUP = -3.86;
 
 /** Into the limiter, so that a whole evening lands around -20 LUFS. */
 const LIFT = 2.5;
+/** And out of it: the loudest moment of a match peaks around -3 dB. */
+const OUT = 1.5;
 
 export interface Placed {
   /** Context time. */
@@ -113,7 +115,7 @@ export class Mix {
     limiter.ratio.value = 14;
     limiter.attack.value = 0.002;
     limiter.release.value = 0.16;
-    const back = gain(db(MAKEUP));
+    const back = gain(db(MAKEUP + OUT));
     // The last word: whatever slips through the limiter is bent, never clipped
     const guard = ctx.createWaveShaper();
     const curve = new Float32Array(2049);
