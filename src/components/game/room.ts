@@ -1,6 +1,6 @@
 import { ROOM } from "@/game/rules";
 import {
-  FLOOR_HEIGHT_RATIO, clamp01, ramp, reducedMotion, seeded, worldToScreen, type RoomProjection, type ScreenPoint,
+  clamp01, ramp, reducedMotion, seeded, worldToScreen, type RoomProjection, type ScreenPoint,
 } from "./cellPhysics";
 import { furnish } from "./furniture";
 import { glowAt, makeCanvas, quad, seg, stencil, trace, weather, type Ctx, type Pt } from "./paint";
@@ -588,8 +588,4 @@ export function drawCandles(ctx: Ctx, proj: RoomProjection, time: number, power:
 export function lightPast(z: number | null): number {
   if (z === null || z <= 0) return 1;
   return 1 - 0.86 * ramp(z, 4, 90) * (1 - ramp(z, SLAB_DROP * 0.82, SLAB_DROP * 1.05));
-}
-
-export function deckY(proj: RoomProjection): number {
-  return FLOOR_HEIGHT_RATIO * proj.baseScale;
 }

@@ -31,10 +31,12 @@ export function furnish(
 
   pipes(kit, v);
   if (floor > 0) {
-    const n = P(0, BACK, 16);
-    stencil(c, String(floor).padStart(2, "0"), n.x, n.y - 40 * k, 104 * k, 1, fixed, "#d3cdb4", 0.46);
+    const n = P(0, BACK, 62);
+    stencil(c, String(floor).padStart(2, "0"), n.x, n.y, 88 * k, 1, fixed, "#d3cdb4", 0.46);
   }
   vent(kit, v % 2 ? -150 : -122);
+  pegs(kit, v % 2 ? 10 : 34, v);
+  plaster(kit, v % 2 ? 128 : -58);
   bulb(kit, v % 4 !== 0);
   tallies(kit, v % 2 ? -98 : 98, 3 + v * 2 + day * 3, rnd);
   bed(kit, -272, -114, v % 4, BLANKETS[v % 5], v % 2 === 0);
@@ -234,6 +236,48 @@ function vent({ c, P, k }: Kit, y: number): void {
   g.addColorStop(0, "rgba(6,8,6,0.5)");
   g.addColorStop(1, "rgba(6,8,6,0)");
   quad(c, [P(-HW, y - 24, 80), P(-HW, y + 24, 80), P(-HW, y + 18, 22), P(-HW, y - 16, 22)], g);
+}
+
+/** A plank with nails in it, and what people own. */
+function pegs({ c, P, k }: Kit, y: number, v: number): void {
+  quad(c, [P(-HW, y - 40, 96), P(-HW, y + 40, 96), P(-HW, y + 40, 88), P(-HW, y - 40, 88)], "#3d3424", LINE, 1.3 * k);
+  for (const d of [-28, 0, 28]) {
+    const n = P(-HW, y + d, 91);
+    seg(c, n, { x: n.x + 5 * k, y: n.y - k }, "#17180f", 2.6 * k);
+  }
+  const coat = ["#3f4030", "#4b3a2a", "#3b3f3c", "#4c3029"][v % 4];
+  const d = v % 3 === 1 ? 28 : -28;
+  const at = (u: number, z: number, x = -HW + 3) => P(x, y + d + u, z);
+  cloth(c, [at(-3, 92), at(4, 92), at(13, 82), at(15, 50), at(14, 22), at(4, 18), at(-7, 20), at(-15, 24), at(-14, 52), at(-12, 80)], coat, LINE, 1.3 * k);
+  seg(c, at(1, 86), at(0, 24), "rgba(8,8,5,0.5)", 1.8 * k);
+  seg(c, at(-7, 78), at(-9, 30), "rgba(222,214,186,0.13)", 2 * k);
+  if (v % 2) {
+    const r = (u: number, z: number) => P(-HW + 2, y - d * 0.1 + u, z);
+    quad(c, [r(-7, 90), r(8, 90), r(9, 52), r(-6, 56)], "#6f6a58", LINE, 1.2 * k);
+    seg(c, r(-6, 64), r(9, 60), "rgba(110,46,30,0.6)", 2.2 * k);
+  }
+}
+
+/** Render fallen off the wall, brick and wire behind it. */
+function plaster({ c, P, k, rnd }: Kit, y: number): void {
+  const pts: Pt[] = [];
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * TAU;
+    const r = 0.7 + rnd() * 0.5;
+    pts.push(P(-HW, y + Math.cos(a) * 34 * r, 60 + Math.sin(a) * 26 * r));
+  }
+  quad(c, pts, "#2b2520", "rgba(196,200,180,0.2)", 1.6 * k);
+  c.save();
+  c.beginPath();
+  pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+  c.clip();
+  for (let row = 0; row < 7; row++)
+    for (let i = -4; i < 5; i++) {
+      const u = y + i * 17 + (row % 2) * 8;
+      const z = 32 + row * 9;
+      quad(c, [P(-HW, u, z + 7), P(-HW, u + 15, z + 7), P(-HW, u + 15, z), P(-HW, u, z)], rnd() > 0.5 ? "#4a3428" : "#3e2f26");
+    }
+  c.restore();
 }
 
 /** Behind its cage on the right wall. On some levels nobody has paid for it in years. */
@@ -452,8 +496,8 @@ function sink(kit: Kit, y: number, v: number): void {
   /* mirror, cracked on every level, never the same way */
   const Q = (u: number, w: number) => P(HW, y - 26 + 52 * u, 126 - 44 * w);
   quad(c, [Q(-0.06, -0.08), Q(1.06, -0.08), Q(1.06, 1.08), Q(-0.06, 1.08)], "#24261f", LINE, 1.4 * k);
-  quad(c, [Q(0, 0), Q(1, 0), Q(1, 1), Q(0, 1)], "#4d574f");
-  quad(c, [Q(0.1, 0), Q(0.42, 0), Q(0.86, 1), Q(0.5, 1)], "rgba(208,222,204,0.14)");
+  quad(c, [Q(0, 0), Q(1, 0), Q(1, 1), Q(0, 1)], "#66736a");
+  quad(c, [Q(0.1, 0), Q(0.42, 0), Q(0.86, 1), Q(0.5, 1)], "rgba(214,228,210,0.24)");
   const cu = 0.3 + (v % 3) * 0.2;
   const cv = 0.4 + (v % 2) * 0.2;
   for (const [u, w] of [[0, 0.1], [1, 0.2], [0.8, 1], [0.1, 0.9], [0.6, 0]]) {

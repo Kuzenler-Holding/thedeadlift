@@ -17,7 +17,7 @@ const ARM = 15.5;
 export type Act =
   | "IDLE" | "EAT" | "PEEK" | "RIDE" | "FORGE" | "WEIGH"
   | "SHOVE" | "FLINCH" | "TEETER" | "VOMIT" | "FALL" | "HANG"
-  | "SWEAR" | "TALK" | "POINT" | "WAIT" | "PLEAD" | "BUCKLE" | "SHIELD" | "FEAST" | "WAKE";
+  | "SWEAR" | "TALK" | "POINT" | "WAIT" | "PLEAD" | "BUCKLE" | "SHIELD" | "FEAST" | "WAKE" | "SIT" | "LEAN";
 
 /** Joints, eased from frame to frame so no pose ever pops. */
 export interface Rig {
@@ -77,6 +77,8 @@ export interface Actor {
   light: number;
   /** 0..1: how much of that light is candle and food. */
   warm: number;
+  /** Their voice is heard right now. */
+  loud: boolean;
   rig: Rig | null;
 }
 
@@ -90,7 +92,7 @@ export function newActor(id: string, name: string, look: InmateAppearance, x: nu
   return {
     id, name, x, y, z: 0, facing: "DOWN", walking: false, walk: 0, look, act: "IDLE", k: 0, aim: null, dish: 0,
     isSelf: false, tagColor: "#e4e0d3", riding: false, down: 0, girth: 1, stoop: 0, tired: 0, tilt: 0, spin: 0,
-    shrink: 1, alpha: 1, shadow: false, ate: 0, light: 0, warm: 0, rig: null,
+    shrink: 1, alpha: 1, shadow: false, ate: 0, light: 0, warm: 0, loud: false, rig: null,
   };
 }
 
@@ -159,7 +161,7 @@ function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: numb
   P.stamp = 0;
 
   const hip = -25 + P.crouch * 13;
-  if (a.walking) {
+  if (a.walking && !(a.act === "EAT" && a.k > 0.3)) {
     const s = Math.sin(a.walk);
     P.lean += f * 0.09;
     if (f) {
@@ -391,6 +393,26 @@ function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: numb
       P.snap = 22;
       break;
     }
+    case "SIT": {
+      // On the edge of a bed: elbows on the knees, or hands on the mattress
+      const slump = Math.sin(t * 0.21) > 0 ? 1 : 0;
+      P.crouch = 0.94;
+      P.hunch += 2 + slump * 8;
+      P.lean = Math.sin(t * 0.5) * 0.03;
+      put(0, slump ? -4 : -sw - 7, slump ? hip + 2 : hip + 11);
+      put(1, slump ? 4 : sw + 7, slump ? hip + 2 : hip + 11);
+      P.wide = 4;
+      P.snap = 6;
+      break;
+    }
+    case "LEAN":
+      // Shoulders on the wall, arms folded
+      put(0, f * 5 + 3, -40 + breath * 0.5);
+      put(1, f * 5 - 3, -37 + breath * 0.5);
+      P.lean = -f * 0.15;
+      P.wide = 1.5;
+      P.snap = 7;
+      break;
     case "SHIELD":
       put(w, d * 7, -76 + breath * 0.4);
       shape(w, PALM);
@@ -801,7 +823,7 @@ function hair(c: Ctx, app: InmateAppearance, facing: PlayerFacing, y: number, r:
   }
 }
 
-function paintBody(c: Ctx, a: Actor, app: InmateAppearance, facing: PlayerFacing, rig: Rig, sw: number, t: number): void {
+function paintBody(c: Ctx, a: Actor, app: InmateAppearance, facing: PlayerFacing, rig: Rig, sw: number): void {
   const f = facing === "LEFT" ? -1 : facing === "RIGHT" ? 1 : 0;
   const side = f !== 0;
   const hip = -25 + rig.crouch * 13;
@@ -933,6 +955,7 @@ export function drawActor(ctx: Ctx, proj: RoomProjection, a: Actor, how: ActorPa
     ay = (p.y - base.y) / s;
   }
   poseFor(a, facing, sw, t, ax, ay);
+  if (a.loud) P.mouth = Math.max(P.mouth, 0.25 + 0.55 * Math.abs(Math.sin(t * 9.3) * Math.sin(t * 4.1)));
   const rig = a.rig ?? newRig();
   if (rig.at < 0) {
     Object.assign(rig, { x0: P.x0, y0: P.y0, x1: P.x1, y1: P.y1, lean: P.lean, crouch: P.crouch, hunch: P.hunch, at: how.time });
@@ -990,10 +1013,10 @@ export function drawActor(ctx: Ctx, proj: RoomProjection, a: Actor, how: ActorPa
   pass = "RIM";
   ctx.strokeStyle = how.rim ?? "rgba(206,210,190,0.36)";
   if (a.shadow) ctx.translate(0, -0.7);
-  paintBody(ctx, a, app, facing, rig, sw, t);
+  paintBody(ctx, a, app, facing, rig, sw);
   if (a.shadow) ctx.translate(0, 1.3);
   pass = "PAINT";
-  paintBody(ctx, a, app, facing, rig, sw, t);
+  paintBody(ctx, a, app, facing, rig, sw);
   ctx.restore();
 }
 

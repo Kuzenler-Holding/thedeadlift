@@ -50,10 +50,12 @@ export interface Tag {
   doomed?: boolean;
   /** Plates a nameless shadow has finished. */
   plates?: number;
+  /** Their voice is heard right now. */
+  voice?: boolean;
 }
 
 /** Names that move over instead of lying on top of each other, and never leave the free area. */
-export function drawTags(ctx: Ctx, tags: Tag[], area: Box): Box[] {
+export function drawTags(ctx: Ctx, tags: Tag[], area: Box, time = 0): Box[] {
   const placed: Box[] = [];
   ctx.textAlign = "center";
   ctx.lineJoin = "round";
@@ -64,7 +66,8 @@ export function drawTags(ctx: Ctx, tags: Tag[], area: Box): Box[] {
       continue;
     }
     ctx.font = font(700, size);
-    const w = ctx.measureText(t.text).width + 8;
+    const mark = t.voice ? size + 3 : 0;
+    const w = ctx.measureText(t.text).width + 8 + mark;
     const h = size + 3;
     const box: Box = {
       x: clamp(t.x - w / 2, area.x + 2, area.x + area.w - w - 2),
@@ -76,8 +79,9 @@ export function drawTags(ctx: Ctx, tags: Tag[], area: Box): Box[] {
       box.y = hit.y - h - 0.5;
     }
     placed.push(box);
-    const cx = box.x + w / 2;
+    const cx = box.x + (w + mark) / 2;
     const base = box.y + size - 0.5;
+    if (mark) voiceMark(ctx, box.x + 4, box.y + h / 2, size, time);
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = "rgba(8,9,8,0.88)";
     ctx.strokeText(t.text, cx, base);
@@ -100,6 +104,18 @@ export function drawTags(ctx: Ctx, tags: Tag[], area: Box): Box[] {
     }
   }
   return placed;
+}
+
+/** Three bars moving with a voice. */
+function voiceMark(ctx: Ctx, x: number, y: number, size: number, time: number): void {
+  const w = Math.max(2, size * 0.2);
+  for (const [color, grow] of [["rgba(8,9,8,0.88)", 1.7], [BONE, 0]] as const) {
+    ctx.fillStyle = color;
+    for (let i = 0; i < 3; i++) {
+      const h = size * (0.42 + 0.5 * Math.abs(Math.sin(time * (0.011 + i * 0.003) + i * 1.9)));
+      ctx.fillRect(x + i * w * 1.65 - grow, y - h / 2 - grow, w + grow * 2, h + grow * 2);
+    }
+  }
 }
 
 /** One small empty plate per meal: you cannot see who it is, but you can count. */

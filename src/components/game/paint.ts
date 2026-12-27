@@ -5,7 +5,6 @@ import { font } from "./overlay";
 
 export type Ctx = CanvasRenderingContext2D;
 export type Pt = { x: number; y: number };
-const TAU = Math.PI * 2;
 
 export function trace(c: Ctx, pts: readonly Pt[]): void {
   c.beginPath();
