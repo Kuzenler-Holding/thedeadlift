@@ -10,7 +10,7 @@ import {
   type MutationBuilder,
   type QueryBuilder,
 } from "convex/server";
-import { v, type GenericId } from "convex/values";
+import { ConvexError, v, type GenericId } from "convex/values";
 import type schema from "./schema";
 import {
   BOT_CALLSIGNS,
@@ -1536,7 +1536,7 @@ export async function handleKillAndLoot(
       if (attacker.item === victim.item) {
         newAttackerCharges += 1;
         lootNote = ` + 1 ${victim.item} CHARGE`;
-      } else if (attacker.itemChargesLeft <= 0) {
+      } else if (attacker.item !== "CROWBAR" && attacker.itemChargesLeft <= 0) {
         newAttackerItem = victim.item;
         newAttackerCharges = 1;
         lootNote = ` + ${victim.item} (1 CHARGE)`;
@@ -1565,15 +1565,31 @@ export async function handleKillAndLoot(
     0,
     GAME_CONFIG.MAX_PANIC
   );
+  const nextAttackerPocket = attacker.pocketRations + lootedRations;
+  const nextAttackerBlood = isLegalJustice ? attacker.bloodStained : true;
+  const nextAttackerRep = isLegalJustice ? (attacker.repTier ?? "CLEAN") : "FLAGGED";
+  const nextAttackerWeight = isLegalJustice ? attacker.weightPenalty : true;
+
+  // Keep caller in-memory copies synchronized to avoid stale overwrite in multi-action bot ticks
+  attacker.pocketRations = nextAttackerPocket;
+  attacker.item = newAttackerItem;
+  attacker.itemChargesLeft = newAttackerCharges;
+  attacker.panic = newAttackerPanic;
+  attacker.bloodStained = nextAttackerBlood;
+  attacker.repTier = nextAttackerRep;
+  attacker.weightPenalty = nextAttackerWeight;
+  room.manifest = updatedManifest;
+  room.tableDishes = updatedDishes;
+  room.bloodyFloors = updatedBloodyFloors;
 
   await ctx.db.patch(attacker._id, {
-    pocketRations: attacker.pocketRations + lootedRations,
+    pocketRations: nextAttackerPocket,
     item: newAttackerItem,
     itemChargesLeft: newAttackerCharges,
     panic: newAttackerPanic,
-    bloodStained: isLegalJustice ? attacker.bloodStained : true,
-    repTier: isLegalJustice ? (attacker.repTier ?? "CLEAN") : "FLAGGED",
-    weightPenalty: isLegalJustice ? attacker.weightPenalty : true,
+    bloodStained: nextAttackerBlood,
+    repTier: nextAttackerRep,
+    weightPenalty: nextAttackerWeight,
   });
 
   await ctx.db.patch(room._id, {
@@ -1612,24 +1628,24 @@ export async function executePassRationDownCore(
   now: number
 ): Promise<PlayerDoc> {
   if (room.phase !== "DROP" && room.phase !== "LOCKDOWN") {
-    throw new Error("CAN ONLY PASS RATIONS DURING DROP OR LOCKDOWN");
+    throw new ConvexError("CAN ONLY PASS RATIONS DURING DROP OR LOCKDOWN");
   }
-  if (!player.alive) throw new Error("INMATE CANNOT ACT");
+  if (!player.alive) throw new ConvexError("INMATE CANNOT ACT");
   if (now < player.restrainedUntil) {
-    throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+    throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
   }
   if (player.floor >= room.totalFloors) {
-    throw new Error("NO LEVEL BELOW YOUR CELL");
+    throw new ConvexError("NO LEVEL BELOW YOUR CELL");
   }
   if (player.pocketRations <= 0) {
-    throw new Error("NEED AT LEAST 1 POCKET RATION TO PASS DOWN");
+    throw new ConvexError("NEED AT LEAST 1 POCKET RATION TO PASS DOWN");
   }
 
   const below = players
     .filter((p) => p.alive && p.floor === player.floor + 1)
     .sort((a, b) => a.hunger - b.hunger);
   if (below.length === 0) {
-    throw new Error("NO LIVING INMATES ON LEVEL BELOW");
+    throw new ConvexError("NO LIVING INMATES ON LEVEL BELOW");
   }
   const recipient = below[0];
   const st = getStats(player);
@@ -1684,10 +1700,10 @@ export async function executeQuickPingCore(
     room.phase !== "DROP" &&
     room.phase !== "LOCKDOWN"
   ) {
-    throw new Error("QUICK PINGS ONLY AVAILABLE DURING ACTIVE PLAY");
+    throw new ConvexError("QUICK PINGS ONLY AVAILABLE DURING ACTIVE PLAY");
   }
   if (!player.alive || player.floor <= 0) {
-    throw new Error("INMATE CANNOT PING");
+    throw new ConvexError("INMATE CANNOT PING");
   }
 
   const text = `[PING] ${ping}`;
@@ -1736,21 +1752,21 @@ export async function executeRestAtBunkCore(
   now: number
 ): Promise<void> {
   if (room.phase !== "DROP") {
-    throw new Error("REST AT BUNK ONLY AVAILABLE DURING DROP WAIT");
+    throw new ConvexError("REST AT BUNK ONLY AVAILABLE DURING DROP WAIT");
   }
-  if (!player.alive) throw new Error("INMATE CANNOT ACT");
+  if (!player.alive) throw new ConvexError("INMATE CANNOT ACT");
   if (player.floor === room.slabFloor) {
-    throw new Error("CANNOT REST WHILE THE SLAB IS ON YOUR LEVEL");
+    throw new ConvexError("CANNOT REST WHILE THE SLAB IS ON YOUR LEVEL");
   }
   if (now < player.restrainedUntil) {
-    throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+    throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
   }
   if (player.restedToday) {
-    throw new Error("ALREADY RESTED AT BUNK TODAY (1×/DAY)");
+    throw new ConvexError("ALREADY RESTED AT BUNK TODAY (1×/DAY)");
   }
   const currentEnr = player.energy ?? GAME_CONFIG.START_ENERGY;
   if (currentEnr >= GAME_CONFIG.BUNK_REST_CAP) {
-    throw new Error(`ALREADY WELL-RESTED (${GAME_CONFIG.BUNK_REST_CAP} ENR CAP)`);
+    throw new ConvexError(`ALREADY WELL-RESTED (${GAME_CONFIG.BUNK_REST_CAP} ENR CAP)`);
   }
 
   const nextEnr = Math.min(
@@ -1799,26 +1815,26 @@ export async function executeProposePactCore(
     room.phase !== "DROP" &&
     room.phase !== "LOCKDOWN"
   ) {
-    throw new Error("PACTS ONLY AVAILABLE DURING ACTIVE PLAY");
+    throw new ConvexError("PACTS ONLY AVAILABLE DURING ACTIVE PLAY");
   }
-  if (!player.alive) throw new Error("INMATE CANNOT ACT");
+  if (!player.alive) throw new ConvexError("INMATE CANNOT ACT");
   if (now < player.restrainedUntil) {
-    throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+    throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
   }
   if (!target.alive || target._id === player._id) {
-    throw new Error("INVALID PACT TARGET");
+    throw new ConvexError("INVALID PACT TARGET");
   }
   if (Math.abs(target.floor - player.floor) !== 1) {
-    throw new Error("PACTS CAN ONLY BE PROPOSED TO ADJACENT LEVELS (ABOVE/BELOW)");
+    throw new ConvexError("PACTS CAN ONLY BE PROPOSED TO ADJACENT LEVELS (ABOVE/BELOW)");
   }
 
   const pacts = room.activePacts ?? [];
   if (pacts.some((p) => p.day === room.day && p.fromId === player._id)) {
-    throw new Error("ALREADY PROPOSED A PACT TODAY (1×/DAY)");
+    throw new ConvexError("ALREADY PROPOSED A PACT TODAY (1×/DAY)");
   }
   const currentEnr = player.energy ?? GAME_CONFIG.START_ENERGY;
   if (currentEnr < GAME_CONFIG.ENERGY_COST_PACT) {
-    throw new Error(`NEED ${GAME_CONFIG.ENERGY_COST_PACT} ENERGY TO PROPOSE PACT`);
+    throw new ConvexError(`NEED ${GAME_CONFIG.ENERGY_COST_PACT} ENERGY TO PROPOSE PACT`);
   }
 
   const pact: PactDoc = {
@@ -1882,20 +1898,20 @@ export async function executeRespondPactCore(
     room.phase !== "DROP" &&
     room.phase !== "LOCKDOWN"
   ) {
-    throw new Error("PACTS ONLY AVAILABLE DURING ACTIVE PLAY");
+    throw new ConvexError("PACTS ONLY AVAILABLE DURING ACTIVE PLAY");
   }
-  if (!player.alive) throw new Error("INMATE CANNOT ACT");
+  if (!player.alive) throw new ConvexError("INMATE CANNOT ACT");
   if (now < player.restrainedUntil) {
-    throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+    throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
   }
 
   const pacts = room.activePacts ?? [];
   const targetPact = pacts.find(
     (p) => p.id === pactId && p.status === "PENDING"
   );
-  if (!targetPact) throw new Error("PENDING PACT NOT FOUND");
+  if (!targetPact) throw new ConvexError("PENDING PACT NOT FOUND");
   if (targetPact.toId !== player._id) {
-    throw new Error("ONLY THE RECIPIENT CAN RESPOND TO THIS PACT");
+    throw new ConvexError("ONLY THE RECIPIENT CAN RESPOND TO THIS PACT");
   }
 
   if (accept) {
@@ -1947,18 +1963,18 @@ export async function executeFrameDishesCore(
   now: number
 ): Promise<void> {
   if (player.subRole !== "SABOTEUR") {
-    throw new Error("ONLY THE SABOTEUR CAN USE PLATE FRAME");
+    throw new ConvexError("ONLY THE SABOTEUR CAN USE PLATE FRAME");
   }
   if (player.frameUsed) {
-    throw new Error("PLATE FRAME ALREADY USED THIS MATCH (1×/MATCH)");
+    throw new ConvexError("PLATE FRAME ALREADY USED THIS MATCH (1×/MATCH)");
   }
   assertSlabActionAllowed(room, player, now);
   if (dishIdA === dishIdB) {
-    throw new Error("SELECT TWO DISTINCT DISHES TO SWAP");
+    throw new ConvexError("SELECT TWO DISTINCT DISHES TO SWAP");
   }
   const currentEnr = player.energy ?? GAME_CONFIG.START_ENERGY;
   if (currentEnr < GAME_CONFIG.ENERGY_COST_LACE) {
-    throw new Error(`NEED ${GAME_CONFIG.ENERGY_COST_LACE} ENERGY TO FRAME DISHES`);
+    throw new ConvexError(`NEED ${GAME_CONFIG.ENERGY_COST_LACE} ENERGY TO FRAME DISHES`);
   }
 
   const dishes = room.tableDishes ?? [];
@@ -1969,7 +1985,7 @@ export async function executeFrameDishesCore(
     (d) => d.id === dishIdB && !d.eaten && dCategory(d) !== "DRINK"
   );
   if (idxA === -1 || idxB === -1) {
-    throw new Error("BOTH TARGETS MUST BE UNEATEN FOOD PLATES");
+    throw new ConvexError("BOTH TARGETS MUST BE UNEATEN FOOD PLATES");
   }
 
   const dishA = dishes[idxA];
@@ -2054,24 +2070,24 @@ export async function executeIssueWarrantCore(
   now: number
 ): Promise<boolean> {
   if (player.subRole !== "ENFORCER") {
-    throw new Error("ONLY THE ENFORCER CAN ISSUE A JUSTICE WARRANT");
+    throw new ConvexError("ONLY THE ENFORCER CAN ISSUE A JUSTICE WARRANT");
   }
   if (player.warrantUsedToday) {
-    throw new Error("JUSTICE WARRANT ALREADY USED TODAY (1×/DAY)");
+    throw new ConvexError("JUSTICE WARRANT ALREADY USED TODAY (1×/DAY)");
   }
   if (room.phase !== "DROP" && room.phase !== "LOCKDOWN") {
-    throw new Error("WARRANT ONLY AVAILABLE DURING DROP OR LOCKDOWN");
+    throw new ConvexError("WARRANT ONLY AVAILABLE DURING DROP OR LOCKDOWN");
   }
-  if (!player.alive) throw new Error("INMATE CANNOT ACT");
+  if (!player.alive) throw new ConvexError("INMATE CANNOT ACT");
   if (now < player.restrainedUntil) {
-    throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+    throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
   }
   const cellmate = players.find(
     (p) => p._id !== player._id && p.alive && p.floor === player.floor
   );
-  if (!cellmate) throw new Error("NO LIVING CELLMATE ON YOUR LEVEL");
+  if (!cellmate) throw new ConvexError("NO LIVING CELLMATE ON YOUR LEVEL");
   if (cellmate.repTier !== "FLAGGED") {
-    throw new Error("WARRANT REQUIRES A PUBLICLY FLAGGED SUSPECT");
+    throw new ConvexError("WARRANT REQUIRES A PUBLICLY FLAGGED SUSPECT");
   }
 
   const newHp = clamp(
@@ -2093,6 +2109,7 @@ export async function executeIssueWarrantCore(
   player.posY = melee.y;
   player.facing = melee.facing;
 
+  room.bloodyFloors = bloodyFloors;
   await ctx.db.patch(room._id, { bloodyFloors });
   await ctx.db.patch(player._id, {
     warrantUsedToday: true,
@@ -2496,8 +2513,9 @@ export async function reconcileLockdownReadySkip(
   const allHumansReady =
     aliveHumans.length > 0 && readyPlayerIds.length === aliveHumans.length;
   const anyPendingThermal = players.some((p) => p.alive && p.pendingThermal);
+  const anyHumanPendingThermal = aliveHumans.some((p) => p.pendingThermal);
 
-  if (allHumansReady && !room.lockdownOriginalEndsAt) {
+  if (allHumansReady && !anyHumanPendingThermal && !room.lockdownOriginalEndsAt) {
     const origEndsAt = room.phaseEndsAt;
     const nextToken = room.phaseToken + 1;
     const newEndsAt = Math.min(
@@ -2536,6 +2554,13 @@ export async function reconcileLockdownReadySkip(
       advancePhaseRef,
       { roomId: room._id, expectedToken: nextToken }
     );
+    if (restoredEndsAt - now > 2500) {
+      await ctx.scheduler.runAfter(
+        Math.min(2000, Math.max(250, restoredEndsAt - now - 1500)),
+        runBotTickRef,
+        { roomId: room._id, expectedToken: nextToken, isFollowUp: true }
+      );
+    }
     if (anyPendingThermal && room.thermalEndsAt && room.thermalEndsAt > now) {
       await ctx.scheduler.runAfter(
         Math.max(50, room.thermalEndsAt - now),
@@ -2554,22 +2579,22 @@ function assertSlabActionAllowed(
   now: number
 ): void {
   if (room.phase !== "DROP") {
-    throw new Error("THE SLAB IS NOT CURRENTLY DROPPING");
+    throw new ConvexError("THE SLAB IS NOT CURRENTLY DROPPING");
   }
   if (!player.alive) {
-    throw new Error("DECEASED INMATES CANNOT ACT");
+    throw new ConvexError("DECEASED INMATES CANNOT ACT");
   }
   if (player.floor !== room.slabFloor) {
-    throw new Error("THE SLAB IS NOT LOCKED ON YOUR LEVEL");
+    throw new ConvexError("THE SLAB IS NOT LOCKED ON YOUR LEVEL");
   }
   if (now < player.restrainedUntil) {
-    throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+    throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
   }
   if (now < player.intimidatedUntil) {
-    throw new Error("YOU ARE INTIMIDATED BY A CROWBAR");
+    throw new ConvexError("YOU ARE INTIMIDATED BY A CROWBAR");
   }
   if (now < (player.shovedUntil ?? 0)) {
-    throw new Error("YOU WERE SHOVED BACK FROM THE SLAB");
+    throw new ConvexError("YOU WERE SHOVED BACK FROM THE SLAB");
   }
 }
 
@@ -2653,7 +2678,7 @@ export const joinRoom = mutation({
       .first()) as RoomDoc | null;
 
     if (!room) {
-      throw new Error(`ROOM CODE ${code} NOT FOUND`);
+      throw new ConvexError(`ROOM CODE ${code} NOT FOUND`);
     }
 
     const existing = await getPlayerBySession(ctx, room._id, args.sessionId);
@@ -2667,12 +2692,12 @@ export const joinRoom = mutation({
     }
 
     if (room.phase !== "LOBBY") {
-      throw new Error("CONCRETE PIT SEALED — MATCH ALREADY IN PROGRESS");
+      throw new ConvexError("CONCRETE PIT SEALED — MATCH ALREADY IN PROGRESS");
     }
 
     const players = await getRoomPlayers(ctx, room._id);
     if (players.length >= GAME_CONFIG.MAX_PLAYERS) {
-      throw new Error(`PIT AT MAXIMUM CAPACITY (${GAME_CONFIG.MAX_PLAYERS})`);
+      throw new ConvexError(`PIT AT MAXIMUM CAPACITY (${GAME_CONFIG.MAX_PLAYERS})`);
     }
 
     const now = Date.now();
@@ -2710,10 +2735,10 @@ export const setLoadout = mutation({
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase !== "LOBBY") {
-      throw new Error("LOADOUT CAN ONLY BE CHANGED IN LOBBY");
+      throw new ConvexError("LOADOUT CAN ONLY BE CHANGED IN LOBBY");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE RECORD NOT FOUND");
+    if (!player) throw new ConvexError("INMATE RECORD NOT FOUND");
 
     await ctx.db.patch(player._id, {
       item: args.item,
@@ -2732,11 +2757,11 @@ export const setFillWithBots = mutation({
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase !== "LOBBY") {
-      throw new Error("BOT FILL CAN ONLY BE CHANGED IN LOBBY");
+      throw new ConvexError("BOT FILL CAN ONLY BE CHANGED IN LOBBY");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.isHost) {
-      throw new Error("ONLY THE HOST CAN TOGGLE BOT FILL");
+      throw new ConvexError("ONLY THE HOST CAN TOGGLE BOT FILL");
     }
 
     await ctx.db.patch(room._id, { fillWithBots: args.fillWithBots });
@@ -2753,11 +2778,11 @@ export const setSmugglerEnabled = mutation({
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase !== "LOBBY") {
-      throw new Error("SMUGGLER TOGGLE CAN ONLY BE CHANGED IN LOBBY");
+      throw new ConvexError("SMUGGLER TOGGLE CAN ONLY BE CHANGED IN LOBBY");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.isHost) {
-      throw new Error("ONLY THE HOST CAN TOGGLE SMUGGLER MODE");
+      throw new ConvexError("ONLY THE HOST CAN TOGGLE SMUGGLER MODE");
     }
 
     await ctx.db.patch(room._id, { smugglerEnabled: args.enabled });
@@ -2774,11 +2799,11 @@ export const setLobbyPreset = mutation({
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase !== "LOBBY") {
-      throw new Error("PRESET CAN ONLY BE CHANGED IN LOBBY");
+      throw new ConvexError("PRESET CAN ONLY BE CHANGED IN LOBBY");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.isHost) {
-      throw new Error("ONLY THE HOST CAN CHANGE LOBBY PRESET");
+      throw new ConvexError("ONLY THE HOST CAN CHANGE LOBBY PRESET");
     }
     await ctx.db.patch(room._id, { lobbyPreset: args.preset });
     return null;
@@ -2794,11 +2819,11 @@ export const setCommsMode = mutation({
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase !== "LOBBY") {
-      throw new Error("COMMS MODE CAN ONLY BE CHANGED IN LOBBY");
+      throw new ConvexError("COMMS MODE CAN ONLY BE CHANGED IN LOBBY");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.isHost) {
-      throw new Error("ONLY THE HOST CAN CHANGE COMMS MODE");
+      throw new ConvexError("ONLY THE HOST CAN CHANGE COMMS MODE");
     }
     await ctx.db.patch(room._id, { commsMode: args.mode });
     return null;
@@ -2814,10 +2839,10 @@ export const setChosenPlate = mutation({
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase !== "LOBBY") {
-      throw new Error("CHOSEN PLATE CAN ONLY BE CHANGED IN LOBBY");
+      throw new ConvexError("CHOSEN PLATE CAN ONLY BE CHANGED IN LOBBY");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE RECORD NOT FOUND");
+    if (!player) throw new ConvexError("INMATE RECORD NOT FOUND");
 
     await ctx.db.patch(player._id, { chosenPlate: args.plate });
     return null;
@@ -2833,13 +2858,13 @@ export const setPreferredDish = mutation({
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase !== "LOBBY") {
-      throw new Error("PREFERRED DISH CAN ONLY BE CHANGED IN LOBBY");
+      throw new ConvexError("PREFERRED DISH CAN ONLY BE CHANGED IN LOBBY");
     }
     if (!isValidDishKind(args.kind)) {
-      throw new Error("INVALID DISH SELECTION");
+      throw new ConvexError("INVALID DISH SELECTION");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE RECORD NOT FOUND");
+    if (!player) throw new ConvexError("INMATE RECORD NOT FOUND");
 
     await ctx.db.patch(player._id, { preferredDish: args.kind });
     return null;
@@ -2853,12 +2878,12 @@ export const startMatch = mutation({
   },
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
-    if (room.phase !== "LOBBY") throw new Error("MATCH ALREADY STARTED");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
+    if (room.phase !== "LOBBY") throw new ConvexError("MATCH ALREADY STARTED");
 
     const requester = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!requester || !requester.isHost) {
-      throw new Error("ONLY THE HOST CAN SEAL THE PIT");
+      throw new ConvexError("ONLY THE HOST CAN SEAL THE PIT");
     }
 
     const now = Date.now();
@@ -2903,12 +2928,12 @@ export const startMatch = mutation({
 
     const allPlayers = await getRoomPlayers(ctx, room._id);
     if (allPlayers.length < GAME_CONFIG.MIN_PLAYERS) {
-      throw new Error(
+      throw new ConvexError(
         `NEED AT LEAST ${GAME_CONFIG.MIN_PLAYERS} INMATES (ENABLE BOT FILL OR INVITE MORE)`
       );
     }
     if (allPlayers.length > GAME_CONFIG.MAX_PLAYERS) {
-      throw new Error(`MAXIMUM ${GAME_CONFIG.MAX_PLAYERS} INMATES ALLOWED`);
+      throw new ConvexError(`MAXIMUM ${GAME_CONFIG.MAX_PLAYERS} INMATES ALLOWED`);
     }
 
     // Clear old logs/messages/cctv/hallucinations
@@ -3781,14 +3806,14 @@ export const takeRation = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
 
     assertSlabActionAllowed(room, player, now);
 
     if (room.rationsRemaining <= 0) {
-      throw new Error("NO RATIONS REMAINING ON THE SLAB");
+      throw new ConvexError("NO RATIONS REMAINING ON THE SLAB");
     }
 
     const picked = pickTableDish(room, player, args.dishId);
@@ -3796,7 +3821,7 @@ export const takeRation = mutation({
     const isDrink = Boolean(dish && dCategory(dish) === "DRINK");
 
     if (!isDrink && player.hunger >= GAME_CONFIG.MAX_HUNGER) {
-      throw new Error("STOMACH FULL — HOARD A PLATE OR GRAB A DRINK");
+      throw new ConvexError("STOMACH FULL — HOARD A PLATE OR GRAB A DRINK");
     }
 
     const nextDishes = picked
@@ -3995,23 +4020,26 @@ export const hoardRation = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
 
     assertSlabActionAllowed(room, player, now);
 
     if (room.rationsRemaining <= 0) {
-      throw new Error("NO RATIONS REMAINING ON THE SLAB");
+      throw new ConvexError("NO RATIONS REMAINING ON THE SLAB");
     }
     if (player.pendingThermal) {
-      throw new Error("ALREADY HOLDING AN UNSEALED PLATE — WAIT FOR LOCKDOWN");
+      throw new ConvexError("ALREADY HOLDING AN UNSEALED PLATE — WAIT FOR LOCKDOWN");
     }
 
     const picked = pickTableDish(room, player, args.dishId, "FOOD");
+    if ((room.tableDishes?.length ?? 0) > 0 && !picked) {
+      throw new ConvexError("NO FOOD PLATES REMAINING TO HOARD");
+    }
     const dish = picked ? picked.dishes[picked.index] : null;
     if (dish && dCategory(dish) === "DRINK") {
-      throw new Error("DRINKS MUST BE CONSUMED ON THE SLAB");
+      throw new ConvexError("DRINKS MUST BE CONSUMED ON THE SLAB");
     }
     const nextDishes = picked
       ? picked.dishes.map((d, idx) =>
@@ -4128,14 +4156,14 @@ export const resolveThermal = mutation({
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase !== "LOCKDOWN") {
-      throw new Error("NO ACTIVE THERMAL OVERRIDE");
+      throw new ConvexError("NO ACTIVE THERMAL OVERRIDE");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.alive || !player.pendingThermal) {
-      throw new Error("NO ACTIVE THERMAL OVERRIDE");
+      throw new ConvexError("NO ACTIVE THERMAL OVERRIDE");
     }
     if (room.thermalEndsAt && now > room.thermalEndsAt) {
-      throw new Error("THERMAL OVERRIDE WINDOW EXPIRED");
+      throw new ConvexError("THERMAL OVERRIDE WINDOW EXPIRED");
     }
 
     const players = await getRoomPlayers(ctx, room._id);
@@ -4157,17 +4185,17 @@ export const scrapeTray = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
 
     assertSlabActionAllowed(room, player, now);
 
     if (room.rationsRemaining > 0) {
-      throw new Error("RATIONS STILL ON THE SLAB — SCRAPE ONLY WHEN EMPTY");
+      throw new ConvexError("RATIONS STILL ON THE SLAB — SCRAPE ONLY WHEN EMPTY");
     }
     if (room.scrapedFloor === player.floor) {
-      throw new Error("TRAY ALREADY SCRAPED ON THIS LEVEL");
+      throw new ConvexError("TRAY ALREADY SCRAPED ON THIS LEVEL");
     }
 
     const crowbarBonus =
@@ -4212,9 +4240,9 @@ export const passRationDown = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
     const players = await getRoomPlayers(ctx, room._id);
     await executePassRationDownCore(ctx, room, player, players, now);
     return null;
@@ -4229,9 +4257,9 @@ export const restAtBunk = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
     await executeRestAtBunkCore(ctx, room, player, now);
     return null;
   },
@@ -4247,12 +4275,12 @@ export const proposePact = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
     const target = (await ctx.db.get(args.targetPlayerId)) as PlayerDoc | null;
     if (!target || target.roomId !== room._id) {
-      throw new Error("TARGET INMATE NOT FOUND");
+      throw new ConvexError("TARGET INMATE NOT FOUND");
     }
     await executeProposePactCore(ctx, room, player, target, args.kind, now);
     return null;
@@ -4269,9 +4297,9 @@ export const respondPact = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
     await executeRespondPactCore(ctx, room, player, args.pactId, args.accept, now);
     return null;
   },
@@ -4287,9 +4315,9 @@ export const frameDishes = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
     await executeFrameDishesCore(ctx, room, player, args.dishIdA, args.dishIdB, now);
     return null;
   },
@@ -4303,9 +4331,9 @@ export const issueWarrant = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
     const players = await getRoomPlayers(ctx, room._id);
     const ended = await executeIssueWarrantCore(ctx, room, player, players, now);
     if (!ended) {
@@ -4324,21 +4352,21 @@ export const shoveCellmate = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
 
     assertSlabActionAllowed(room, player, now);
 
     if (player.shoveUsedThisDrop) {
-      throw new Error("SHOVE ALREADY USED THIS DROP");
+      throw new ConvexError("SHOVE ALREADY USED THIS DROP");
     }
 
     const players = await getRoomPlayers(ctx, room._id);
     const cellmate = players.find(
       (p) => p._id !== player._id && p.alive && p.floor === player.floor
     );
-    if (!cellmate) throw new Error("NO LIVING CELLMATE TO SHOVE");
+    if (!cellmate) throw new ConvexError("NO LIVING CELLMATE TO SHOVE");
 
     const gate = evaluateAttackGate(
       room,
@@ -4347,13 +4375,13 @@ export const shoveCellmate = mutation({
       GAME_CONFIG.ENERGY_COST_SHOVE
     );
     if (!gate.allowed) {
-      throw new Error(
+      throw new ConvexError(
         "FORCE LOCKED — NEED HUNGER < 35, GRUDGE, FLAGGED TARGET, OR DAY 2+ AMBUSH (65+ ENR)"
       );
     }
     const currentEnr = player.energy ?? GAME_CONFIG.START_ENERGY;
     if (currentEnr < gate.energyCost) {
-      throw new Error(`NEED ${gate.energyCost} ENERGY (${gate.reason})`);
+      throw new ConvexError(`NEED ${gate.energyCost} ENERGY (${gate.reason})`);
     }
 
     const recoilHp =
@@ -4522,22 +4550,22 @@ export const brawlCellmate = mutation({
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase !== "LOCKDOWN") {
-      throw new Error("BRAWL ONLY AVAILABLE DURING LOCKDOWN");
+      throw new ConvexError("BRAWL ONLY AVAILABLE DURING LOCKDOWN");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player || !player.alive) throw new Error("INMATE CANNOT ACT");
+    if (!player || !player.alive) throw new ConvexError("INMATE CANNOT ACT");
     if (now < player.restrainedUntil) {
-      throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+      throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
     }
     if (player.brawlUsedThisLockdown) {
-      throw new Error("BRAWL ALREADY USED THIS LOCKDOWN");
+      throw new ConvexError("BRAWL ALREADY USED THIS LOCKDOWN");
     }
 
     const players = await getRoomPlayers(ctx, room._id);
     const cellmate = players.find(
       (p) => p._id !== player._id && p.alive && p.floor === player.floor
     );
-    if (!cellmate) throw new Error("NO LIVING CELLMATE TO BRAWL");
+    if (!cellmate) throw new ConvexError("NO LIVING CELLMATE TO BRAWL");
 
     const gate = evaluateAttackGate(
       room,
@@ -4546,13 +4574,13 @@ export const brawlCellmate = mutation({
       GAME_CONFIG.ENERGY_COST_BRAWL
     );
     if (!gate.allowed) {
-      throw new Error(
+      throw new ConvexError(
         "FORCE LOCKED — NEED HUNGER < 35, GRUDGE, FLAGGED TARGET, OR DAY 2+ AMBUSH (65+ ENR)"
       );
     }
     const currentEnr = player.energy ?? GAME_CONFIG.START_ENERGY;
     if (currentEnr < gate.energyCost) {
-      throw new Error(`NEED ${gate.energyCost} ENERGY (${gate.reason})`);
+      throw new ConvexError(`NEED ${gate.energyCost} ENERGY (${gate.reason})`);
     }
 
     const recoilHp =
@@ -4729,12 +4757,12 @@ export const toggleReady = mutation({
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
     if (!room || room.phase !== "LOCKDOWN") {
-      throw new Error("READY-SKIP ONLY AVAILABLE DURING LOCKDOWN");
+      throw new ConvexError("READY-SKIP ONLY AVAILABLE DURING LOCKDOWN");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player || !player.alive) throw new Error("INMATE CANNOT ACT");
+    if (!player || !player.alive) throw new ConvexError("INMATE CANNOT ACT");
     if (!player.lockdownReady && player.pendingThermal) {
-      throw new Error("RESOLVE THERMAL OVERRIDE FIRST");
+      throw new ConvexError("RESOLVE THERMAL OVERRIDE FIRST");
     }
 
     await ctx.db.patch(player._id, {
@@ -4753,13 +4781,13 @@ export const sendQuickPing = mutation({
   },
   handler: async (ctx, args) => {
     if (!QUICK_PINGS.includes(args.ping)) {
-      throw new Error("INVALID QUICK PING");
+      throw new ConvexError("INVALID QUICK PING");
     }
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
     await executeQuickPingCore(ctx, room, player, args.ping, now);
     return null;
   },
@@ -4773,13 +4801,13 @@ export const spectateFloor = mutation({
   },
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || player.alive) {
-      throw new Error("SPECTATOR CCTV IS ONLY FOR DECEASED INMATES");
+      throw new ConvexError("SPECTATOR CCTV IS ONLY FOR DECEASED INMATES");
     }
     if (args.floor < 1 || args.floor > room.totalFloors) {
-      throw new Error("FLOOR OUT OF RANGE");
+      throw new ConvexError("FLOOR OUT OF RANGE");
     }
     // Strictly read-only: NEVER writes to cctvPeeks (zero REC light leak)
     return { targetFloor: args.floor };
@@ -4793,15 +4821,15 @@ export const eatPocketRation = mutation({
   },
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     if (room.phase !== "DROP" && room.phase !== "LOCKDOWN") {
-      throw new Error("CAN ONLY EAT POCKET RATIONS DURING DROP OR LOCKDOWN");
+      throw new ConvexError("CAN ONLY EAT POCKET RATIONS DURING DROP OR LOCKDOWN");
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player || !player.alive) throw new Error("INMATE CANNOT ACT");
-    if (player.pocketRations <= 0) throw new Error("NO POCKET RATIONS LEFT");
+    if (!player || !player.alive) throw new ConvexError("INMATE CANNOT ACT");
+    if (player.pocketRations <= 0) throw new ConvexError("NO POCKET RATIONS LEFT");
     if (player.hunger >= GAME_CONFIG.MAX_HUNGER) {
-      throw new Error("ALREADY AT FULL HUNGER");
+      throw new ConvexError("ALREADY AT FULL HUNGER");
     }
 
     await ctx.db.patch(player._id, {
@@ -4826,14 +4854,14 @@ export const crackContrabandTray = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
 
     assertSlabActionAllowed(room, player, now);
 
     if (!room.contrabandIntact) {
-      throw new Error("CONTRABAND TRAY ALREADY BREACHED");
+      throw new ConvexError("CONTRABAND TRAY ALREADY BREACHED");
     }
 
     const healedHp =
@@ -4900,13 +4928,13 @@ export const useItem = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     if (room.phase !== "DROP" && room.phase !== "LOCKDOWN") {
-      throw new Error("ITEMS CAN ONLY BE USED DURING DROP OR LOCKDOWN");
+      throw new ConvexError("ITEMS CAN ONLY BE USED DURING DROP OR LOCKDOWN");
     }
 
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player || !player.alive) throw new Error("INMATE CANNOT ACT");
+    if (!player || !player.alive) throw new ConvexError("INMATE CANNOT ACT");
 
     const mode: ItemUseMode = args.mode;
     const players = await getRoomPlayers(ctx, room._id);
@@ -4917,10 +4945,10 @@ export const useItem = mutation({
       return null;
     }
 
-    if (player.itemChargesLeft <= 0) throw new Error("NO ITEM CHARGES LEFT");
+    if (player.itemChargesLeft <= 0) throw new ConvexError("NO ITEM CHARGES LEFT");
 
     if (mode === "CONSUME") {
-      if (player.item !== "PILLS") throw new Error("PILLS NOT EQUIPPED");
+      if (player.item !== "PILLS") throw new ConvexError("PILLS NOT EQUIPPED");
       const newHp = clamp(
         player.hp + GAME_CONFIG.PILLS_HP_GAIN,
         0,
@@ -4954,15 +4982,15 @@ export const useItem = mutation({
 
     if (mode === "LACE_SLAB") {
       if (player.item !== "TAINTED_CAN") {
-        throw new Error("TAINTED CAN NOT EQUIPPED");
+        throw new ConvexError("TAINTED CAN NOT EQUIPPED");
       }
       assertSlabActionAllowed(room, player, now);
       if (room.rationsRemaining <= 0) {
-        throw new Error("NO RATIONS ON THE SLAB TO LACE");
+        throw new ConvexError("NO RATIONS ON THE SLAB TO LACE");
       }
       const currentEnr = player.energy ?? GAME_CONFIG.START_ENERGY;
       if (currentEnr < GAME_CONFIG.ENERGY_COST_LACE) {
-        throw new Error(`NEED ${GAME_CONFIG.ENERGY_COST_LACE} ENERGY TO LACE`);
+        throw new ConvexError(`NEED ${GAME_CONFIG.ENERGY_COST_LACE} ENERGY TO LACE`);
       }
       const nextEnr = clamp(
         currentEnr - GAME_CONFIG.ENERGY_COST_LACE,
@@ -4974,7 +5002,7 @@ export const useItem = mutation({
       if (picked) {
         const targetDish = picked.dishes[picked.index];
         if (targetDish.poisoned && targetDish.poisonedByPlayerId === player._id) {
-          throw new Error(`YOU ALREADY LACED ${targetDish.label}`);
+          throw new ConvexError(`YOU ALREADY LACED ${targetDish.label}`);
         }
         const nextDishes = picked.dishes.map((d, idx) =>
           idx === picked.index
@@ -5023,16 +5051,16 @@ export const useItem = mutation({
     }
 
     if (mode === "RESTRAIN") {
-      if (player.item !== "ZIP_TIES") throw new Error("ZIP-TIES NOT EQUIPPED");
+      if (player.item !== "ZIP_TIES") throw new ConvexError("ZIP-TIES NOT EQUIPPED");
       if (room.phase === "DROP") {
         assertSlabActionAllowed(room, player, now);
       } else if (now < player.restrainedUntil) {
-        throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+        throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
       }
       const cellmate = players.find(
         (p) => p._id !== player._id && p.alive && p.floor === player.floor
       );
-      if (!cellmate) throw new Error("NO LIVING CELLMATE TO RESTRAIN");
+      if (!cellmate) throw new ConvexError("NO LIVING CELLMATE TO RESTRAIN");
 
       const until =
         room.phase === "DROP"
@@ -5071,11 +5099,11 @@ export const useItem = mutation({
     }
 
     if (mode === "STRIKE" || mode === "INTIMIDATE") {
-      if (player.item !== "CROWBAR") throw new Error("CROWBAR NOT EQUIPPED");
+      if (player.item !== "CROWBAR") throw new ConvexError("CROWBAR NOT EQUIPPED");
       const cellmate = players.find(
         (p) => p._id !== player._id && p.alive && p.floor === player.floor
       );
-      if (!cellmate) throw new Error("NO LIVING CELLMATE ON YOUR LEVEL");
+      if (!cellmate) throw new ConvexError("NO LIVING CELLMATE ON YOUR LEVEL");
 
       if (mode === "INTIMIDATE") {
         assertSlabActionAllowed(room, player, now);
@@ -5112,7 +5140,7 @@ export const useItem = mutation({
 
       // STRIKE (V3 4-gate restrained hostility, -25 ENR / 0 on warrant)
       if (now < player.restrainedUntil) {
-        throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+        throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
       }
       const gate = evaluateAttackGate(
         room,
@@ -5122,13 +5150,13 @@ export const useItem = mutation({
         { isWarrant: player.subRole === "ENFORCER" && !player.warrantUsedToday && cellmate.repTier === "FLAGGED" }
       );
       if (!gate.allowed) {
-        throw new Error(
+        throw new ConvexError(
           "FORCE LOCKED — NEED HUNGER < 35, GRUDGE, FLAGGED TARGET, OR DAY 2+ AMBUSH (65+ ENR)"
         );
       }
       const currentEnr = player.energy ?? GAME_CONFIG.START_ENERGY;
       if (currentEnr < gate.energyCost) {
-        throw new Error(`NEED ${gate.energyCost} ENERGY (${gate.reason})`);
+        throw new ConvexError(`NEED ${gate.energyCost} ENERGY (${gate.reason})`);
       }
 
       const newHp = clamp(
@@ -5256,18 +5284,18 @@ export const useItem = mutation({
 
     if (mode === "WINCH_RAID" || mode === "WINCH_SNAG" || mode === "WINCH_LOCK") {
       if (player.item !== "WINCH_CABLE") {
-        throw new Error("WINCH CABLE NOT EQUIPPED");
+        throw new ConvexError("WINCH CABLE NOT EQUIPPED");
       }
       if (room.phase !== "LOCKDOWN") {
-        throw new Error("WINCH CABLE CAN ONLY BE USED DURING LOCKDOWN");
+        throw new ConvexError("WINCH CABLE CAN ONLY BE USED DURING LOCKDOWN");
       }
 
       if (mode === "WINCH_LOCK") {
         if (player.floor !== 1) {
-          throw new Error("HOIST LOCK ONLY AVAILABLE ON LVL 01");
+          throw new ConvexError("HOIST LOCK ONLY AVAILABLE ON LVL 01");
         }
         if (room.hoistLockedFloor === 1) {
-          throw new Error("LVL 01 IS ALREADY HOIST-LOCKED");
+          throw new ConvexError("LVL 01 IS ALREADY HOIST-LOCKED");
         }
         await ctx.db.patch(player._id, {
           itemChargesLeft: player.itemChargesLeft - 1,
@@ -5286,21 +5314,21 @@ export const useItem = mutation({
       }
 
       if (player.floor <= 1) {
-        throw new Error("NO LEVEL ABOVE LVL 01");
+        throw new ConvexError("NO LEVEL ABOVE LVL 01");
       }
       if (room.hoistLockedFloor === player.floor - 1) {
-        throw new Error("TARGET LEVEL IS HOIST-LOCKED — CABLE BLOCKED");
+        throw new ConvexError("TARGET LEVEL IS HOIST-LOCKED — CABLE BLOCKED");
       }
       const aboveInmates = players.filter(
         (p) => p.alive && p.floor === player.floor - 1
       );
       if (aboveInmates.length === 0) {
-        throw new Error("NO LIVING INMATES ON LEVEL ABOVE");
+        throw new ConvexError("NO LIVING INMATES ON LEVEL ABOVE");
       }
 
       const currentEnr = player.energy ?? GAME_CONFIG.START_ENERGY;
       if (currentEnr < GAME_CONFIG.ENERGY_COST_WINCH) {
-        throw new Error(`NEED ${GAME_CONFIG.ENERGY_COST_WINCH} ENERGY FOR WINCH`);
+        throw new ConvexError(`NEED ${GAME_CONFIG.ENERGY_COST_WINCH} ENERGY FOR WINCH`);
       }
       const nextEnr = clamp(
         currentEnr - GAME_CONFIG.ENERGY_COST_WINCH,
@@ -5404,7 +5432,7 @@ export const useItem = mutation({
       return null;
     }
 
-    throw new Error("UNSUPPORTED ITEM ACTION");
+    throw new ConvexError("UNSUPPORTED ITEM ACTION");
   },
 });
 
@@ -5416,18 +5444,18 @@ export const peekCctv = mutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     if (room.phase !== "DROP") {
-      throw new Error("CCTV PEEK ONLY AVAILABLE DURING THE SLAB DROP");
+      throw new ConvexError("CCTV PEEK ONLY AVAILABLE DURING THE SLAB DROP");
     }
 
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player || !player.alive) throw new Error("INMATE CANNOT ACT");
+    if (!player || !player.alive) throw new ConvexError("INMATE CANNOT ACT");
     if (player.cctvUsedThisDrop) {
-      throw new Error("CCTV ALREADY USED DURING THIS DROP");
+      throw new ConvexError("CCTV ALREADY USED DURING THIS DROP");
     }
     if (room.slabFloor === player.floor) {
-      throw new Error("THE SLAB IS ALREADY ON YOUR LEVEL");
+      throw new ConvexError("THE SLAB IS ALREADY ON YOUR LEVEL");
     }
 
     const players = await getRoomPlayers(ctx, room._id);
@@ -5435,7 +5463,7 @@ export const peekCctv = mutation({
       players.filter((p) => p.alive && p.floor === player.floor).length === 1;
 
     if (!isSoloCell && player.cctvChargesLeft <= 0) {
-      throw new Error("NO CCTV CHARGES LEFT");
+      throw new ConvexError("NO CCTV CHARGES LEFT");
     }
     const cctvCost =
       (player.trust ?? GAME_CONFIG.START_TRUST) >= GAME_CONFIG.TRUST_HIGH_THRESHOLD
@@ -5443,7 +5471,7 @@ export const peekCctv = mutation({
         : GAME_CONFIG.ENERGY_COST_CCTV;
     const currentEnr = player.energy ?? GAME_CONFIG.START_ENERGY;
     if (currentEnr < cctvCost) {
-      throw new Error(`NEED ${cctvCost} ENERGY FOR CCTV PEEK`);
+      throw new ConvexError(`NEED ${cctvCost} ENERGY FOR CCTV PEEK`);
     }
 
     const st = getStats(player);
@@ -5490,15 +5518,15 @@ export const sendIntercom = mutation({
     if (!text) return null;
 
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player) throw new Error("INMATE NOT FOUND");
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
 
     const channel: IntercomChannel = args.channel;
 
     if (!player.alive) {
       if (channel !== "DEAD") {
-        throw new Error("DECEASED INMATES CAN ONLY USE THE DEAD CHANNEL");
+        throw new ConvexError("DECEASED INMATES CAN ONLY USE THE DEAD CHANNEL");
       }
       await ctx.db.insert("messages", {
         roomId: room._id,
@@ -5514,7 +5542,7 @@ export const sendIntercom = mutation({
     }
 
     if (channel === "DEAD") {
-      throw new Error("LIVING INMATES CANNOT ACCESS THE DEAD CHANNEL");
+      throw new ConvexError("LIVING INMATES CANNOT ACCESS THE DEAD CHANNEL");
     }
 
     if (room.phase === "LOBBY") {
@@ -5533,11 +5561,11 @@ export const sendIntercom = mutation({
 
     let targetFloor = player.floor;
     if (channel === "ABOVE") {
-      if (player.floor <= 1) throw new Error("NO LEVEL ABOVE LVL 01");
+      if (player.floor <= 1) throw new ConvexError("NO LEVEL ABOVE LVL 01");
       targetFloor = player.floor - 1;
     } else if (channel === "BELOW") {
       if (player.floor >= room.totalFloors) {
-        throw new Error("NO LEVEL BELOW BOTTOM FLOOR");
+        throw new ConvexError("NO LEVEL BELOW BOTTOM FLOOR");
       }
       targetFloor = player.floor + 1;
     }
@@ -5564,11 +5592,11 @@ export const resetMatch = mutation({
   },
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
-    if (!room) throw new Error("ROOM NOT FOUND");
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
     const requester = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!requester) throw new Error("INMATE NOT FOUND");
+    if (!requester) throw new ConvexError("INMATE NOT FOUND");
     if (!requester.isHost && room.phase !== "ENDED") {
-      throw new Error("ONLY THE HOST CAN RESET AN ACTIVE MATCH");
+      throw new ConvexError("ONLY THE HOST CAN RESET AN ACTIVE MATCH");
     }
 
     const players = await getRoomPlayers(ctx, room._id);
@@ -6192,6 +6220,7 @@ export const getRoomState = query({
       totalHostileActs: room.totalHostileActs ?? 0,
       activePacts: visiblePacts,
       smugglerEnabled: Boolean(room.smugglerEnabled),
+      thermalEndsAt: room.thermalEndsAt ?? null,
     };
   },
 });
@@ -6200,11 +6229,11 @@ export const setMaxDays = mutation({
   args: { roomId: v.id("rooms"), sessionId: v.string(), maxDays: v.number() },
   handler: async (ctx, args) => {
     const room = await getRoom(ctx, args.roomId);
-    if (!room || room.phase !== "LOBBY") throw new Error("FIXED DAYS CAN ONLY BE CHANGED IN LOBBY");
+    if (!room || room.phase !== "LOBBY") throw new ConvexError("FIXED DAYS CAN ONLY BE CHANGED IN LOBBY");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
-    if (!player || !player.isHost) throw new Error("ONLY THE HOST CAN SET FIXED DAYS");
+    if (!player || !player.isHost) throw new ConvexError("ONLY THE HOST CAN SET FIXED DAYS");
     if (!MAX_DAYS_OPTIONS.includes(args.maxDays as (typeof MAX_DAYS_OPTIONS)[number])) {
-      throw new Error("INVALID FIXED DAYS OPTION (USE 5, 7, OR 10)");
+      throw new ConvexError("INVALID FIXED DAYS OPTION (USE 5, 7, OR 10)");
     }
     await ctx.db.patch(room._id, { maxDays: args.maxDays });
     return null;

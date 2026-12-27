@@ -290,6 +290,7 @@ export interface ClientRoomState {
   totalHostileActs?: number;
   activePacts?: ClientPactView[];
   smugglerEnabled?: boolean;
+  thermalEndsAt?: number | null;
 }
 
 export interface GameActions {

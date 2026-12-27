@@ -1483,7 +1483,7 @@ function handleKillAndLoot(
       if (attacker.item === victim.item) {
         attacker.itemChargesLeft += 1;
         lootNote = ` + 1 ${victim.item} CHARGE`;
-      } else if (attacker.itemChargesLeft <= 0) {
+      } else if (attacker.item !== "CROWBAR" && attacker.itemChargesLeft <= 0) {
         attacker.item = victim.item;
         attacker.itemChargesLeft = 1;
         lootNote = ` + ${victim.item} (1 CHARGE)`;
@@ -2756,6 +2756,7 @@ function projectClientRoomState(
     totalHostileActs: room.totalHostileActs,
     activePacts: visiblePacts,
     smugglerEnabled: room.smugglerEnabled,
+    thermalEndsAt: room.thermalEndsAt ?? null,
   };
 }
 
@@ -2811,6 +2812,9 @@ export function useLocalGameSession(): UseGameSessionResult {
   }, [clearScheduledTimers]);
 
   const advancePhaseRef = useRef<(expectedToken: number) => void>(() => {});
+  const runBotTickRef = useRef<
+    (expectedToken: number, isFollowUp?: boolean, floorStartedAt?: number) => void
+  >(() => {});
 
   const resolveThermalTimeouts = useCallback(
     (expectedToken: number) => {
@@ -2843,8 +2847,11 @@ export function useLocalGameSession(): UseGameSessionResult {
       const anyPendingThermal = room.players.some(
         (p) => p.alive && p.pendingThermal
       );
+      const anyHumanPendingThermal = aliveHumans.some(
+        (p) => p.pendingThermal
+      );
 
-      if (allHumansReady && !room.lockdownOriginalEndsAt) {
+      if (allHumansReady && !anyHumanPendingThermal && !room.lockdownOriginalEndsAt) {
         const origEndsAt = room.phaseEndsAt;
         const nextToken = room.phaseToken + 1;
         const newEndsAt = Math.min(
@@ -2874,6 +2881,12 @@ export function useLocalGameSession(): UseGameSessionResult {
           () => advancePhaseRef.current(nextToken),
           Math.max(50, restoredEndsAt - now)
         );
+        if (restoredEndsAt - now > 2500) {
+          scheduleTimeout(
+            () => runBotTickRef.current(nextToken, true),
+            Math.min(2000, Math.max(250, restoredEndsAt - now - 1500))
+          );
+        }
         if (anyPendingThermal && room.thermalEndsAt && room.thermalEndsAt > now) {
           scheduleTimeout(
             () => resolveThermalTimeouts(nextToken),
@@ -4117,6 +4130,7 @@ export function useLocalGameSession(): UseGameSessionResult {
     },
     [clearScheduledTimers, reconcileLockdownReadySkip, syncSnapshot]
   );
+  runBotTickRef.current = runBotTick;
 
   const advancePhase = useCallback(
     (expectedToken: number) => {
@@ -5219,6 +5233,9 @@ export function useLocalGameSession(): UseGameSessionResult {
           }
 
           const picked = pickLocalTableDishWithIndex(room, self, dishId, "FOOD");
+          if (room.tableDishes.length > 0 && !picked) {
+            throw new Error("NO FOOD PLATES REMAINING TO HOARD");
+          }
           const dish = picked?.dish ?? null;
           if (dish && isDrinkDish(dish)) {
             throw new Error("DRINKS MUST BE CONSUMED ON THE SLAB");

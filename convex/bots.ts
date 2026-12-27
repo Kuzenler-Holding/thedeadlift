@@ -513,6 +513,8 @@ export const runBotTick = internalMutation({
           try {
             matchEnded = await executeIssueWarrantCore(ctx, room, bot, players, now);
             if (matchEnded) return null;
+            bloodyFloors = room.bloodyFloors ?? bloodyFloors;
+            manifest = (room.manifest as ManifestEntry[] | undefined) ?? manifest;
             if (!cellmate.alive) {
               manifest = markVictimManifestGhost(manifest, cellmate);
               room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
@@ -737,9 +739,9 @@ export const runBotTick = internalMutation({
               );
               cellmate.alive = false;
               cellmate.hp = 0;
-              manifest = markVictimManifestGhost(manifest, cellmate);
+              manifest = (room.manifest as ManifestEntry[] | undefined) ?? markVictimManifestGhost(manifest, cellmate);
               room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
-              bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+              bloodyFloors = room.bloodyFloors ?? addBloodyFloor(bloodyFloors, bot.floor);
             } else {
               const kb = computeShoveKnockback(cellmate);
               const shovedUntil = now + GAME_CONFIG.SHOVE_KNOCKBACK_MS;
@@ -1443,6 +1445,8 @@ export const runBotTick = internalMutation({
           try {
             matchEnded = await executeIssueWarrantCore(ctx, room, bot, players, now);
             if (matchEnded) return null;
+            bloodyFloors = room.bloodyFloors ?? bloodyFloors;
+            manifest = (room.manifest as ManifestEntry[] | undefined) ?? manifest;
             if (!cellmate.alive) {
               manifest = markVictimManifestGhost(manifest, cellmate);
               room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
@@ -1587,8 +1591,9 @@ export const runBotTick = internalMutation({
               );
               cellmate.alive = false;
               cellmate.hp = 0;
-              manifest = markVictimManifestGhost(manifest, cellmate);
+              manifest = (room.manifest as ManifestEntry[] | undefined) ?? markVictimManifestGhost(manifest, cellmate);
               room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
+              bloodyFloors = room.bloodyFloors ?? bloodyFloors;
               matchEnded = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
               if (matchEnded) return null;
             } else {
@@ -1732,8 +1737,9 @@ export const runBotTick = internalMutation({
               );
               cellmate.alive = false;
               cellmate.hp = 0;
-              manifest = markVictimManifestGhost(manifest, cellmate);
+              manifest = (room.manifest as ManifestEntry[] | undefined) ?? markVictimManifestGhost(manifest, cellmate);
               room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
+              bloodyFloors = room.bloodyFloors ?? bloodyFloors;
             } else {
               cellmate.hp = vicHp;
               cellmate.panic = clamp(
