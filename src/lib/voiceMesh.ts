@@ -8,6 +8,9 @@ import type { PitVoice } from "@/game/types";
  * only by the relay (realtime-relay/src/index.ts), which has it from the game server. Where it may
  * not go, the track is taken off the connection, so not one packet leaves this browser.
  *
+ * A direct connection shows both sides' network addresses to each other. So nothing here says hello
+ * to anybody, or can be reached by anybody, before this player has pressed the microphone themselves.
+ *
  * No React in here; src/lib/voice.ts plugs it in.
  */
 
@@ -110,6 +113,9 @@ export class VoiceMesh implements RelayLine {
 
   private state: MeshState = { on: false, mic: "OFF", speaking: [], silent: [] };
   private running = false;
+  /** They pressed the microphone in this room: from then on we connect. Before that nobody even knows of us. */
+  private joined = false;
+  private room = "";
   private startedAt = 0;
   private n = id();
   private around: Around = { say: "", here: [], walls: false };
@@ -142,22 +148,22 @@ export class VoiceMesh implements RelayLine {
 
   /* ---------- on and off ---------- */
 
-  start(): void {
+  start(room: string): void {
     if (this.running || !VoiceMesh.possible()) return;
     this.running = true;
+    this.room = room;
     this.startedAt = performance.now();
     this.timer = window.setInterval(this.tick, LOOK_MS);
     for (const e of ["pointerdown", "keydown", "touchend"]) window.addEventListener(e, this.wake, true);
     window.addEventListener("online", this.otherNetwork);
     (navigator as { connection?: EventTarget }).connection?.addEventListener?.("change", this.otherNetwork);
-    this.hello();
     void this.reopen();
     this.publish();
   }
 
   stop(): void {
     if (!this.running) return;
-    this.running = false;
+    this.running = this.joined = false;
     window.clearInterval(this.timer);
     for (const e of ["pointerdown", "keydown", "touchend"]) window.removeEventListener(e, this.wake, true);
     window.removeEventListener("online", this.otherNetwork);
@@ -210,7 +216,7 @@ export class VoiceMesh implements RelayLine {
   }
 
   heard(msg: Record<string, unknown>): void {
-    if (!this.running) return;
+    if (!this.running || !this.joined) return;
     if (msg.t === "vi") this.setIce(msg);
     else if (msg.t === "vs") this.setWord(msg);
     else if (msg.t === "vx" && typeof msg.p === "string" && typeof msg.n === "string" && msg.d) {
@@ -247,7 +253,7 @@ export class VoiceMesh implements RelayLine {
   }
 
   private hello(): void {
-    if (this.running) this.send?.({ t: "vh", n: this.n, on: this.mic !== null });
+    if (this.running && this.joined) this.send?.({ t: "vh", n: this.n, on: this.mic !== null });
   }
 
   private meetAll(): void {
@@ -272,7 +278,7 @@ export class VoiceMesh implements RelayLine {
   /* ---------- connections ---------- */
 
   private meet(pid: string, n: string, g?: string): Peer | null {
-    if (!this.ice || !this.running) return null;
+    if (!this.ice || !this.running || !this.joined) return null;
     const offers = this.n < n;
     let pc: RTCPeerConnection;
     try {
@@ -507,6 +513,7 @@ export class VoiceMesh implements RelayLine {
   toggle = (): void => {
     if (!this.running || this.micState === "ASKING") return;
     this.wake();
+    this.join();
     if (this.micState !== "OPEN") return void this.openMic(false);
     this.muted = !this.muted;
     if (this.mic) this.mic.enabled = !this.muted;
@@ -514,6 +521,14 @@ export class VoiceMesh implements RelayLine {
     this.route();
     this.publish();
   };
+
+  /** Whoever then refuses the microphone can still listen. */
+  private join(): void {
+    if (this.joined) return;
+    this.joined = true;
+    this.remember("listen");
+    this.hello();
+  }
 
   private async openMic(muted: boolean): Promise<void> {
     this.micState = "ASKING";
@@ -543,12 +558,16 @@ export class VoiceMesh implements RelayLine {
     this.publish();
   }
 
-  /** After a reload the microphone comes back by itself, if it was open and the browser need not ask. */
+  /** After a reload in the same room we are back in, and so is the microphone if the browser need not ask. */
   private async reopen(): Promise<void> {
-    let was: string | null = null;
+    let was: string | undefined;
     try {
-      was = window.sessionStorage.getItem(MIC_KEY);
-      if (!was) return;
+      const [room, state] = (window.sessionStorage.getItem(MIC_KEY) ?? "").split(":");
+      if (room !== this.room || !state) return;
+      was = state;
+      this.joined = true;
+      this.hello();
+      if (was === "listen") return;
       const allowed = await navigator.permissions.query({ name: "microphone" as PermissionName });
       if (allowed.state !== "granted") return;
     } catch {
@@ -569,9 +588,9 @@ export class VoiceMesh implements RelayLine {
     this.route();
   }
 
-  private remember(state: "on" | "muted" | null): void {
+  private remember(state: "on" | "muted" | "listen" | null): void {
     try {
-      if (state) window.sessionStorage.setItem(MIC_KEY, state);
+      if (state) window.sessionStorage.setItem(MIC_KEY, `${this.room}:${state}`);
       else window.sessionStorage.removeItem(MIC_KEY);
     } catch {
       // Then a reload takes one more click
@@ -607,7 +626,7 @@ export class VoiceMesh implements RelayLine {
     const { say, here, walls } = this.around;
     const speaking: string[] = [];
     const silent: string[] = [];
-    if (this.running) {
+    if (this.running && this.joined) {
       const open = this.micState === "OPEN" && !this.muted && say !== "";
       if (open && this.loud(this.micEar, now)) speaking.push("me");
       for (const p of this.peers.values()) {

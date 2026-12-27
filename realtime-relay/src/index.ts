@@ -185,7 +185,10 @@ export class RoomRelayDO extends DurableObject<Env> {
 
   /* ---------- voices ---------- */
 
-  /** "This browser can do voice", and again whenever its microphone opens or closes. */
+  /**
+   * "I pressed the microphone", and again whenever it opens or closes. Until then this seat is told
+   * about nobody and nobody is told about it, so no connection, and no address, can reach it.
+   */
   private voiceHello(ws: WebSocket, att: Attachment, msg: Record<string, unknown>): void {
     if (typeof msg.n !== "string" || !VALID_ID_RE.test(msg.n)) return;
     this.write(ws, { ...att, mic: { n: msg.n, on: msg.on === true } });

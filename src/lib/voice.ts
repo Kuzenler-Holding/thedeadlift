@@ -18,7 +18,7 @@ export function useVoice(view: PitView | null, relay: boolean): { voice: PitVoic
   useEffect(() => {
     if (!room) return;
     mesh.onChange = setState;
-    mesh.start();
+    mesh.start(room);
     return () => mesh.stop();
   }, [mesh, room]);
 

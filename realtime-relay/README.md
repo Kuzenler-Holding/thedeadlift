@@ -21,7 +21,7 @@ Order does not matter much. A new site with an old relay, or an old tab with a n
 
 ## Voice and IP addresses
 
-**Without the TURN key, players in a voice room can technically find out each other's IP address.** That is how direct connections work. Among friends it is fine, for a streamer with strangers it is not. Such a room can switch to TEXT in the lobby. Steps never reveal an address, only voice does.
+**Without the TURN key, players in a voice room can technically find out each other's IP address.** That is how direct connections work. A browser connects only after its player has pressed the microphone, and only to others who have pressed it too; whoever never presses shows nothing. Among friends it is fine, for a streamer with strangers it is not. Such a room can switch to TEXT in the lobby. Steps never reveal an address, only voice does.
 
 With the key, all voice goes through Cloudflare and nobody sees anybody's address. It also helps people behind strict networks. To switch it on:
 

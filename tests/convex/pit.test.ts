@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../../convex/schema";
 import { pack, seatsOf, unpack } from "../../convex/store";
 import { ROOM_VERSION } from "@/lib/roomVersion";
+import { createGame } from "@/game/engine";
 import { ROOM, RULES } from "@/game/rules";
 import type { Action, GameState, PitView } from "@/game/types";
 
@@ -111,6 +112,12 @@ describe("playing", () => {
       expect(await t.mutation(m("move"), { ...me, x: 0, y: 0, vx: 0, vy: 0, facing: "UP", floor: 0 })).toBeNull();
       await expect(t.mutation(m("act"), { ...me, action: { type: "START" } })).rejects.toThrow(/GONE/);
     }
+  });
+
+  test("a room for friends starts with voices, solo starts without", async () => {
+    const { view } = await room();
+    expect((await view(A)).comms).toBe("VOICE");
+    expect(createGame({ code: "AAAAAA", name: "", session: A, look: 0, fillBots: true, seed: 1, now: Date.now() }).comms).toBe("TEXT");
   });
 
   test("a page from before the last release is asked to reload; a match from before it is over, not a crash", async () => {
