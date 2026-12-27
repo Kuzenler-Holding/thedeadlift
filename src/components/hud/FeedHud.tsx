@@ -25,14 +25,14 @@ function Came({ view, left = false }: { view: PitView; left?: boolean }) {
   const saw = view.me.saw;
   // Whoever rides down watches food that is not theirs to swear to
   if (saw?.came == null || (!left && saw.floor !== view.me.floor)) return null;
-  const word = "text-4xl touch:text-2xl";
+  const word = "whitespace-nowrap text-4xl touch:text-xl land:text-2xl";
   return (
     <span className="pit-onscene flex items-end gap-3 font-display text-7xl uppercase leading-[0.9] tabular-nums text-pit-bone touch:text-5xl land:text-4xl">
       {saw.came}
       <span className={word}>CAME</span>
       {left && saw.left !== null && (
         <>
-          <span className="ml-4">{saw.left}</span>
+          <span className="ml-4 touch:ml-2">{saw.left}</span>
           <span className={word}>LEFT OVER</span>
         </>
       )}
@@ -178,7 +178,8 @@ function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
       </span>
     );
   }
-  if (me.stunUntil > now) {
+  const helped = view.events.some((e) => e.kind === "PULL" && e.targetId === me.id && now - e.at < 1000);
+  if (me.stunUntil > now && !helped) {
     return <span className="pit-stamp bg-pit-blood px-5 py-3 font-display text-3xl uppercase leading-none text-[#fff6ea]">KNOCKED DOWN</span>;
   }
   return (
@@ -245,11 +246,11 @@ export function FeedHud(props: FeedHudProps) {
       <div className={`absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-2 text-center ${layout === "PHONE" ? "top-24" : "top-5 land:top-3"}`}>
         <Food view={view} now={now} />
         {hanging ? (
-          <p className="pit-stamp mt-1 bg-pit-blood px-4 pb-2 pt-1.5 font-display text-4xl uppercase leading-none tabular-nums text-[#fff6ea] touch:text-2xl">
+          <p className="pit-stamp mt-1 whitespace-nowrap bg-pit-blood px-4 pb-2 pt-1.5 font-display text-4xl uppercase leading-none tabular-nums text-[#fff6ea] touch:text-2xl">
             {hanging.name} HANGS ON {secs(hanging.stunUntil, now)}
           </p>
         ) : saved ? (
-          <p className="pit-stamp mt-1 bg-pit-signal px-4 pb-2 pt-1.5 font-display text-4xl uppercase leading-none text-pit-void touch:text-2xl">
+          <p className="pit-stamp mt-1 whitespace-nowrap bg-pit-signal px-4 pb-2 pt-1.5 font-display text-4xl uppercase leading-none text-pit-void touch:text-2xl">
             {nameOf(view, saved.actorId)} PULLED YOU UP
           </p>
         ) : line && <p className="pit-onscene whitespace-nowrap font-mono text-base font-semibold text-pit-bone land:text-sm">{line}</p>}

@@ -55,7 +55,7 @@ export function LobbyScreen({
   const start = host && !enough ? (
     // Friends first; the pit can lend a few bodies if they do not come
     <div className="flex items-center justify-between gap-4">
-      <p className="pit-onscene font-display text-3xl uppercase leading-none text-pit-bone touch:text-2xl">{RULES.MIN_PLAYERS - count} MORE TO START</p>
+      <p className="pit-onscene whitespace-nowrap font-display text-2xl uppercase leading-none text-pit-bone land:text-xl">{RULES.MIN_PLAYERS - count} MORE TO START</p>
       <Key tone="bone" disabled={busy} className="min-h-14 shrink-0 px-6 text-2xl land:min-h-12 land:px-4 land:text-xl" onClick={() => act({ type: "FILL_BOTS", on: true })}>
         ADD BOTS
       </Key>

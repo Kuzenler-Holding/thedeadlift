@@ -38,20 +38,21 @@ function Side({
       <div className={`pit-rise flex flex-col-reverse border-b-4 pb-2 sm:flex-col touch:border-b-[3px] land:flex-col land:pb-1 ${TONES[tone]}`} style={{ animationDelay: `${delay}s` }}>
         <div className="hidden items-end sm:flex land:flex">{heads}</div>
         <h2 className="flex items-end gap-3 whitespace-nowrap font-display uppercase leading-none sm:mt-4 land:mt-1.5 land:gap-2">
-          <span className="text-8xl tabular-nums touch:text-6xl land:text-4xl">{count}</span>
+          <span className="text-8xl tabular-nums touch:text-5xl land:text-4xl">{count}</span>
           <span className="pb-1 text-5xl touch:text-3xl land:pb-0 land:text-2xl">{word}</span>
           <span className="ml-auto flex items-end self-end sm:hidden land:hidden">{heads}</span>
         </h2>
       </div>
       <div className="pit-rise" style={{ animationDelay: `${delay + 1.2}s` }}>
         {note && <p className={`mt-3 font-display text-2xl uppercase leading-none touch:mt-2 touch:text-lg land:mt-1.5 land:text-base ${TONES[tone]}`}>{note}</p>}
-        <ul className={`mt-4 grid gap-x-8 gap-y-4 touch:mt-2.5 touch:gap-y-2 land:mt-2 land:gap-x-4 ${wide ? "sm:grid-cols-2 land:grid-cols-2" : ""}`}>
+        <ul className={`mt-4 grid gap-x-8 gap-y-4 touch:mt-2.5 touch:gap-y-2 land:mt-2 land:gap-x-4 ${wide ? "grid-cols-2 touch:gap-x-3" : ""}`}>
           {jobs.map((job) => (
             <li key={job} className="flex items-start gap-3 touch:gap-2.5">
-              <JobIcon job={job} className={`h-10 w-10 shrink-0 touch:h-7 touch:w-7 land:h-5 land:w-5 ${TONES[tone]}`} />
+              <JobIcon job={job} className={`h-10 w-10 shrink-0 touch:h-6 touch:w-6 land:h-5 land:w-5 ${TONES[tone]}`} />
               <div className="min-w-0">
-                <div className="font-display text-2xl uppercase leading-none text-pit-bone touch:text-xl land:text-lg">{JOBS[job].title.replace("THE ", "")}</div>
-                <p className="mt-1 font-mono text-sm leading-snug text-pit-bone/85 touch:mt-0.5 touch:text-[13px] touch:leading-tight">{JOBS[job].line}</p>
+                {/* The bait is its own headline */}
+                {job !== "BAIT" && <div className="font-display text-2xl uppercase leading-none text-pit-bone xl:text-3xl touch:text-xl land:text-lg">{JOBS[job].title.replace("THE ", "")}</div>}
+                <p className="mt-1 font-mono text-sm leading-snug xl:text-base xl:leading-snug text-pit-bone/85 touch:mt-0.5 touch:text-[13px] touch:leading-tight">{JOBS[job].line}</p>
               </div>
             </li>
           ))}
@@ -100,7 +101,7 @@ export function RosterCard({ players, className = "" }: { players: number; class
           count="1"
           word="BAIT?"
           heads={<HeadIcon asks className={head} />}
-          note={`Maybe, among the ${r.inmates}`}
+          note={`Maybe one of the ${r.inmates}`}
           jobs={["BAIT"]}
           delay={1.1}
         />
