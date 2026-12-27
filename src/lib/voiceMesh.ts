@@ -340,7 +340,7 @@ export class VoiceMesh implements RelayLine {
     let p = this.peers.get(pid);
     if (d.k === "o") {
       if (this.n < n) return;
-      if (!p || p.n !== n || p.g !== d.g) {
+      if (!p || p.n !== n || p.g !== d.g || p.pc.connectionState === "closed") {
         if (p) this.drop(p);
         p = this.meet(pid, n, d.g) ?? undefined;
       }
@@ -359,7 +359,8 @@ export class VoiceMesh implements RelayLine {
         return;
       }
       if (d.k === "r") {
-        if (p.offers) await this.offer(p, true);
+        if (p.offers && p.pc.connectionState === "closed") this.again(p);
+        else if (p.offers) await this.offer(p, true);
         return;
       }
       if (d.k === "a") {
@@ -587,6 +588,8 @@ export class VoiceMesh implements RelayLine {
     const now = performance.now();
     this.askForIce();
     for (const p of [...this.peers.values()]) {
+      // A phone may close connections behind our back, and that fires no event
+      if (p.pc.connectionState === "closed") p.downAt ??= now - 5000;
       if (p.goneAt !== null && now - p.goneAt > PEER_KEEPS_MS) this.drop(p);
       else if (p.downAt !== null && this.send && p.goneAt === null) {
         const patience = p.pc.connectionState === "failed" ? 500 : Math.min(30_000, 5000 * 1.6 ** p.tries);
