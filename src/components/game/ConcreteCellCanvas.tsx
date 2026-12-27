@@ -3760,7 +3760,7 @@ function drawWorldSpeechBubbles(
 
   const belowBubbles = recent(r.messages.BELOW);
   for (const msg of belowBubbles) {
-    const pt = worldToScreen(0, 72, proj, 4);
+    const pt = worldToScreen(0, 12, proj, 12);
     drawBubbleBox(
       ctx,
       pt.x,

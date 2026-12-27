@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
+import { ConvexError } from "convex/values";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isConvexConfigured } from "@/components/ConvexClientProvider";
 import type {
@@ -255,10 +256,32 @@ function generateSessionId(): string {
 }
 
 function cleanConvexError(err: unknown): string {
+  if (err instanceof ConvexError) {
+    if (typeof err.data === "string" && err.data.trim()) return err.data.trim();
+    if (
+      err.data &&
+      typeof err.data === "object" &&
+      "message" in err.data &&
+      typeof (err.data as { message?: unknown }).message === "string"
+    ) {
+      return (err.data as { message: string }).message.trim();
+    }
+  }
+  const maybeData = (err as { data?: unknown } | null)?.data;
+  if (typeof maybeData === "string" && maybeData.trim()) {
+    return maybeData.trim();
+  }
   const raw = err instanceof Error ? err.message : String(err ?? "ACTION FAILED");
+  const convexErrMatch = raw.match(/Uncaught ConvexError:\s*(?:"([^"]+)"|([^\n]+))/i);
+  if (convexErrMatch) {
+    return (convexErrMatch[1] || convexErrMatch[2] || "").trim();
+  }
   const match = raw.match(/Uncaught Error:\s*([^\n]+)/i);
   if (match && match[1]) {
     return match[1].trim();
+  }
+  if (/\[Request ID:[^\]]+\]\s*Server Error/i.test(raw)) {
+    return "ACTION REJECTED — TRY AGAIN OR CHECK PIT STATE";
   }
   return raw.split("\n")[0].trim() || "ACTION FAILED";
 }
@@ -300,6 +323,13 @@ function useConvexGameSession(): UseGameSessionResult {
       }
     }
   }, [roomId, roomState]);
+
+  // Auto-clear transient mutation errors after 5 seconds so stale banners don't linger
+  useEffect(() => {
+    if (!error) return;
+    const id = window.setTimeout(() => setError(null), 5000);
+    return () => window.clearTimeout(id);
+  }, [error]);
 
   // Clear local dead-spectator camera when alive or lobby
   useEffect(() => {

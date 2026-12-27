@@ -195,7 +195,7 @@ export function LobbyView({
         type="button"
         onClick={handleToggleMute}
         aria-label={muted ? "Unmute audio" : "Mute audio"}
-        className="fixed top-4 right-4 z-30 w-9 h-9 border border-pit-border bg-pit-void/75 hover:border-pit-signal flex items-center justify-center transition-colors"
+        className="fixed top-4 right-4 z-30 w-9 h-9 border border-pit-bone/30 bg-pit-void/90 hover:border-pit-signal flex items-center justify-center transition-colors"
       >
         {muted ? (
           <VolumeOffIcon className="w-4 h-4 text-pit-blood" />
@@ -342,9 +342,9 @@ export function LobbyView({
               </button>
             </nav>
 
-            <div className="pt-2 flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.2em] text-pit-stencil">
+            <div className="pt-2 flex items-center gap-2.5 text-[10px] font-mono uppercase tracking-[0.2em] text-pit-bone/80">
               <span
-                className={`w-1.5 h-1.5 ${
+                className={`w-2 h-2 ${
                   mode === "CONVEX" ? "bg-pit-signal" : "bg-pit-amber"
                 }`}
               />
@@ -363,12 +363,12 @@ export function LobbyView({
             <button
               type="button"
               onClick={handleCopyCode}
-              className="flex items-baseline gap-2 border-b border-pit-signal/70 pb-0.5 hover:border-pit-bone transition-colors"
+              className="flex items-baseline gap-2 border border-pit-signal/70 bg-pit-void/90 px-2.5 py-0.5 hover:border-pit-bone transition-colors"
             >
-              <span className="text-[10px] font-mono uppercase tracking-widest text-pit-stencil">
+              <span className="text-[10px] font-mono uppercase tracking-widest text-pit-bone/75">
                 CODE
               </span>
-              <span className="font-mono text-xl font-bold tracking-[0.25em] tabular-nums text-pit-signal">
+              <span className="font-mono text-lg font-bold tracking-[0.25em] tabular-nums text-pit-signal leading-none">
                 {room.code}
               </span>
               {copied && (
@@ -379,8 +379,8 @@ export function LobbyView({
             </button>
 
             {/* Fixed Days Selector (5 / 7 / 10) */}
-            <div className="flex items-center gap-1 font-mono text-xs">
-              <span className="text-[10px] uppercase tracking-widest text-pit-stencil mr-1">
+            <div className="flex items-center gap-1 font-mono text-xs bg-pit-void/85 border border-pit-border px-1.5 py-0.5">
+              <span className="text-[10px] uppercase tracking-widest text-pit-bone/75 mr-1">
                 DAYS
               </span>
               {MAX_DAYS_OPTIONS.map((opt) => {
@@ -490,7 +490,7 @@ export function LobbyView({
                 pitAudio.playClick();
                 actions.leaveRoom();
               }}
-              className="text-[11px] font-mono uppercase tracking-wider text-pit-stencil hover:text-pit-blood transition-colors"
+              className="border border-pit-border bg-pit-void/90 px-2.5 py-0.5 text-[11px] font-mono uppercase tracking-wider text-pit-bone/85 hover:border-pit-blood hover:text-pit-blood transition-colors"
             >
               LEAVE
             </button>
@@ -531,17 +531,18 @@ export function LobbyView({
                     );
                   })}
                 </div>
-                <div className="text-[11px] font-mono text-pit-bone/90 bg-pit-void/65 px-2 py-0.5 inline-block">
-                  <strong className="text-pit-signal uppercase mr-2">
+                <div className="text-[11px] font-mono text-pit-bone/90 bg-pit-void/80 px-2 py-0.5 inline-flex items-center gap-1.5">
+                  <strong className="text-pit-signal uppercase">
                     {selectedItemDef.label}
                   </strong>
-                  <span className="text-pit-stencil">{selectedItemDef.chargeText}</span>
+                  <span className="text-pit-border">·</span>
+                  <span className="text-pit-bone/75">{selectedItemDef.chargeText}</span>
                 </div>
               </div>
 
               {/* Compact Favorite Dish Selector */}
               <div className="space-y-1.5">
-                <div className="flex items-center border border-pit-border bg-pit-void/82 h-12 sm:h-14">
+                <div className="flex items-center border border-pit-border bg-pit-void/90 h-12 sm:h-14">
                   <button
                     type="button"
                     disabled={busy}
@@ -584,7 +585,7 @@ export function LobbyView({
 
               {/* Compact Inmate Look / Style Cycler */}
               <div className="space-y-1.5">
-                <div className="flex items-center border border-pit-border bg-pit-void/82 h-12 sm:h-14">
+                <div className="flex items-center border border-pit-border bg-pit-void/90 h-12 sm:h-14">
                   <button
                     type="button"
                     disabled={busy}

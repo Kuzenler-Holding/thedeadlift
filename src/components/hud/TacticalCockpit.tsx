@@ -606,9 +606,11 @@ export function TacticalCockpit({
       ? GAME_CONFIG.GLUTTON_THERMAL_SEAL_HP
       : GAME_CONFIG.THERMAL_SEAL_HP;
   const thermalLeftMs =
-    thermalDeadlineRef.current > 0
-      ? Math.max(0, Math.min(remainingMs, thermalDeadlineRef.current - now))
-      : Math.min(remainingMs, GAME_CONFIG.THERMAL_OVERRIDE_MS);
+    room.thermalEndsAt && room.thermalEndsAt > 0
+      ? Math.max(0, Math.min(remainingMs, room.thermalEndsAt - now))
+      : thermalDeadlineRef.current > 0
+        ? Math.max(0, Math.min(remainingMs, thermalDeadlineRef.current - now))
+        : Math.min(remainingMs, GAME_CONFIG.THERMAL_OVERRIDE_MS);
   const thermalPct = Math.max(
     0,
     Math.min(100, (thermalLeftMs / GAME_CONFIG.THERMAL_OVERRIDE_MS) * 100)
@@ -619,7 +621,7 @@ export function TacticalCockpit({
       ? `PRE-DROP · ${formatTimer(remainingMs)}`
       : room.phase === "DROP" && !isSlabHere
         ? `SLAB ${formatFloorCode(room.slab.currentFloor)} · ${formatTimer(remainingMs)}`
-        : `${room.phase === "CHAPTER_CARD" ? "DROP" : room.phase} · ${formatTimer(remainingMs)}`;
+        : `${room.phase === "CHAPTER_CARD" ? "STARTING" : room.phase} · ${formatTimer(remainingMs)}`;
 
   const hasCondition = Boolean(
     selfRepTier !== "CLEAN" ||
@@ -649,11 +651,12 @@ export function TacticalCockpit({
       </main>
 
       {/* --------------------- TOP-CENTER MINIMAL STENCIL --------------------- */}
+      {room.phase !== "CHAPTER_CARD" && (
       <div className="pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1">
-        <div className="flex items-center gap-2 sm:gap-2.5 bg-pit-void/78 px-3 py-1 border border-pit-border/80 font-mono text-xs tabular-nums">
+        <div className="flex items-center gap-2 sm:gap-2.5 bg-pit-void/90 px-3 py-1 border border-pit-border font-mono text-xs tabular-nums">
           <span className="font-display text-sm sm:text-base uppercase tracking-wider text-pit-bone leading-none">
             {formatDayCode(room.day)}
-            <span className="text-pit-stencil">/{String(room.maxDays).padStart(2, "0")}</span>
+            <span className="text-pit-bone/60">/{String(room.maxDays).padStart(2, "0")}</span>
           </span>
           <span className="text-pit-border">•</span>
           <span className="font-display text-sm sm:text-base uppercase tracking-wider text-pit-signal leading-none">
@@ -678,7 +681,7 @@ export function TacticalCockpit({
           {(room.phase === "PRE_DROP" || room.phase === "DROP") && (
             <>
               <span className="text-pit-border hidden sm:inline">•</span>
-              <span className="hidden sm:inline text-[10px] text-pit-stencil">
+              <span className="hidden sm:inline text-[10px] text-pit-bone/75">
                 PLATES{" "}
                 <strong className="text-pit-bone">
                   {room.slab.rationsRemaining}/{room.slab.rationsTotal}
@@ -689,7 +692,7 @@ export function TacticalCockpit({
         </div>
 
         {/* Hairline Phase Timer Bar */}
-        <div className="w-48 sm:w-64 h-1 bg-pit-void/80 border border-pit-border/60 overflow-hidden">
+        <div className="w-48 sm:w-64 h-1 bg-pit-void/90 border border-pit-border/80 overflow-hidden">
           <div
             className={`h-full transition-all duration-100 ${
               room.phase === "PURGE" || (isSlabHere && remainingMs < 2500)
@@ -705,12 +708,13 @@ export function TacticalCockpit({
         {error && (
           <div
             role="alert"
-            className="bg-pit-void/90 border-l-2 border-pit-blood px-2.5 py-0.5 text-[10px] font-mono uppercase text-pit-bone"
+            className="bg-pit-void/95 border-l-2 border-pit-blood px-2.5 py-0.5 text-[10px] font-mono uppercase text-pit-bone"
           >
             {error}
           </div>
         )}
       </div>
+      )}
 
       {/* Top-Right Minimal Audio, Secret Alignment/Sub-Role & Exit Icons */}
       <div className="fixed top-3 right-3 z-20 flex items-center gap-1.5">
@@ -792,7 +796,7 @@ export function TacticalCockpit({
             pitAudio.playClick();
             actions.leaveRoom();
           }}
-          className="h-8 px-2 border border-pit-border bg-pit-void/80 hover:border-pit-blood hover:text-pit-blood text-[10px] font-mono uppercase text-pit-stencil transition-colors"
+          className="h-8 px-2.5 border border-pit-border bg-pit-void/90 hover:border-pit-blood hover:text-pit-blood text-[10px] font-mono uppercase text-pit-bone/80 transition-colors"
         >
           EXIT
         </button>
@@ -902,7 +906,7 @@ export function TacticalCockpit({
 
       {/* Top-Left Grainy CCTV Picture-in-Picture Feed */}
       {cctvActive && room.activeCctv && (
-        <div className="pit-cctv-scanlines fixed top-14 left-16 z-20 w-52 sm:w-56 border border-pit-signal bg-pit-void/92 p-2 space-y-1.5 font-mono">
+        <div className="pit-cctv-scanlines fixed top-14 left-16 z-20 w-52 sm:w-56 border border-pit-signal bg-pit-void/95 p-2 space-y-1.5 font-mono">
           <div className="flex items-center justify-between text-[10px]">
             {room.self.alive ? (
               <span className="flex items-center gap-1 text-pit-blood font-bold animate-pulse">
@@ -971,7 +975,7 @@ export function TacticalCockpit({
               </span>
             </div>
             <span className="text-xs font-bold tabular-nums text-pit-blood">
-              {formatTimer(thermalLeftMs)}
+              AUTO-DUMP IN {formatTimer(thermalLeftMs)}
             </span>
           </div>
 
@@ -1032,7 +1036,7 @@ export function TacticalCockpit({
       <div className="pointer-events-none fixed bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2">
         {/* Left: L4D2 4-Bar Vitals (HP, HGR, ENR, TRST) + Secret Role & Public repTier */}
         <div className="flex items-end gap-2 min-w-0">
-          <div className="w-[156px] sm:w-56 bg-pit-void/86 border border-pit-border p-1.5 sm:p-2 space-y-1 font-mono shrink-0">
+          <div className="w-[156px] sm:w-56 bg-pit-void/90 border border-pit-border p-1.5 sm:p-2 space-y-1 font-mono shrink-0">
             <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px]">
               <span className="font-display text-xs sm:text-sm uppercase tracking-wider text-pit-bone truncate">
                 {room.self.nickname}
@@ -1204,7 +1208,7 @@ export function TacticalCockpit({
 
           {/* Compact Cellmate Status Bar (shown xl+) with public repTier */}
           {room.cellmate && (
-            <div className="hidden xl:block w-36 bg-pit-void/76 border border-pit-border/80 p-1.5 space-y-1 font-mono shrink-0">
+            <div className="hidden xl:block w-36 bg-pit-void/85 border border-pit-border/90 p-1.5 space-y-1 font-mono shrink-0">
               <div className="flex items-center justify-between gap-1 text-[10px]">
                 <span className="truncate text-pit-bone/90 uppercase">
                   {room.cellmate.nickname}
@@ -1636,7 +1640,7 @@ export function TacticalCockpit({
           )}
 
           {shoutOpen && (
-            <div className="absolute bottom-14 right-0 w-64 sm:w-72 border border-pit-border bg-pit-void/92 p-2 space-y-1.5 font-mono">
+            <div className="absolute bottom-14 right-0 w-64 sm:w-72 border border-pit-border bg-pit-void/95 p-2 space-y-1.5 font-mono">
               {room.self.alive ? (
                 <div className="grid grid-cols-3 gap-1 text-[9px]">
                   <button

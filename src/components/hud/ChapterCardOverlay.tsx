@@ -121,7 +121,7 @@ export function ChapterCardOverlay({
       room.totalCount >= GAME_CONFIG.SMUGGLER_SHORTCUT_MIN_PLAYERS;
 
     return (
-      <div className="fixed inset-0 z-40 bg-pit-void/94 flex flex-col items-center justify-center p-6 text-center">
+      <div className="fixed inset-0 z-40 bg-pit-void/95 flex flex-col items-center justify-center p-6 text-center">
         <div className="w-full max-w-2xl space-y-5">
           <div className="text-xs font-mono uppercase tracking-[0.35em] text-pit-stencil">
             {GAME_TITLE} · {formatDayCode(room.day)} / {String(room.maxDays).padStart(2, "0")}
@@ -220,15 +220,15 @@ export function ChapterCardOverlay({
   // Gas Blackout: Keep the 2D concrete cell visible underneath as sedation gas floods it!
   if (room.phase === "PURGE") {
     return (
-      <div className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-between py-12 px-4">
-        <div className="text-center space-y-1">
+      <div className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center pt-20 sm:pt-24 px-4">
+        <div className="text-center space-y-1 bg-pit-void/90 border-y border-pit-blood/80 px-6 sm:px-10 py-2.5">
           <div
-            className="font-display text-4xl sm:text-6xl uppercase tracking-wider text-pit-blood animate-pulse"
-            style={{ textShadow: "0 2px 16px rgba(0,0,0,0.9)" }}
+            className="font-display text-4xl sm:text-6xl uppercase tracking-wider text-pit-blood animate-pulse leading-none"
+            style={{ textShadow: "0 2px 16px rgba(0,0,0,0.95)" }}
           >
             GAS BLACKOUT
           </div>
-          <div className="font-mono text-xs uppercase tracking-[0.25em] text-pit-bone/90 tabular-nums">
+          <div className="font-mono text-[11px] sm:text-xs uppercase tracking-[0.22em] text-pit-bone tabular-nums">
             -{GAME_CONFIG.PURGE_HUNGER_DRAIN} HGR · -{GAME_CONFIG.PURGE_ENERGY_DRAIN} ENR · LEVEL RESHUFFLE
           </div>
         </div>
