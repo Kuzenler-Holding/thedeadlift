@@ -10,7 +10,7 @@ import {
   BELOW_SCALE, BELOW_SHIFT, RIM_RX, RIM_RY, SLAB_DROP, drawBeam, drawPit, drawRoom, drawSlabDeck,
   lightPast, roomFor, slabScale, strokeRim, type RoomSpec,
 } from "./room";
-import { SLAB_TOP, drawCables, drawCandles, hanging, hexRing } from "./tableArt";
+import { SLAB_TOP, drawCables, drawCandles, drawMasts, hanging, hexRing } from "./tableArt";
 import type { Table } from "./table";
 
 /** One cell with everything in it, and the cell under it when somebody leans over the edge. */
@@ -32,7 +32,7 @@ export interface CellFrame {
   table: Table | null;
   /** Height of the slab over this floor, or null when it is elsewhere. */
   slabZ: number | null;
-  /** Where the slab is by sound: the light and the cables tell. */
+  /** Where the slab is by sound: the light tells. */
   far: "UP" | "DOWN" | "NONE";
   /** 0..1: how near it still sounds. */
   farAmount: number;
@@ -216,12 +216,11 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
     ctx.restore();
   }
 
-  /* cables the slab hangs on */
-  const strung = f.far === "DOWN" || z !== null;
-  const hum = z !== null && Math.abs(z) > 1 ? 1 : f.far === "DOWN" ? 0.4 * f.farAmount : 0;
+  // The slab hangs on its ropes wherever it goes: they come with it and leave with it
+  const hum = z !== null && Math.abs(z) > 1 ? 1 : 0;
   const slack = 1 - lean * 0.72;
-  const up = z !== null && z >= 0 && table ? slabProjection(proj, z, lean, f.snapped, time) : null;
-  if (strung && !up) drawCables(ctx, proj, false, hum, time, slack, f.snapped);
+  const hung = z !== null && table ? slabProjection(proj, z, lean, f.snapped, time) : null;
+  const up = z !== null && z >= 0 ? hung : null;
 
   const paint = (a: Actor) => {
     if (a.pit) return;
@@ -235,8 +234,18 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
   if (z !== null && z > 0) quad(ctx, hexRing(RIM_RX * 1.04, RIM_RY * 1.04, proj), `rgba(3,4,3,${0.7 * (1 - clamp01(z / SLAB_DROP))})`);
   strokeRim(ctx, proj, f.rim, 2.6 * k);
   for (const a of rest) if (a.pit) drawHanging(ctx, proj, a, { time, rim: RIM_LIGHT });
+  if (hung && z !== null && z < 0) {
+    // Through the hole after the slab. The floor in front hides the rest, and the dark takes them before it stops
+    const [r0, r1, r2, r3] = mouth;
+    ctx.save();
+    trace(ctx, [{ x: r3.x - 9999, y: -9999 }, { x: r3.x - 9999, y: r3.y }, r3, r2, r1, r0, { x: r0.x + 9999, y: r0.y }, { x: r0.x + 9999, y: -9999 }]);
+    ctx.clip();
+    rolled(ctx, hung, (flat) => drawMasts(ctx, flat, 0));
+    drawCables(ctx, hung, hum, time, slack * (1 - ramp(-z, 45, 165)), f.snapped);
+    ctx.restore();
+  }
   if (up && table) {
-    drawCables(ctx, up, true, hum, time, slack, f.snapped);
+    drawCables(ctx, up, hum, time, slack, f.snapped);
     drawSlab(ctx, up, table, riders, f.lock, f.dpr, time);
   }
   if (lean > 0.02) {
@@ -310,7 +319,7 @@ export function drawRide(ctx: Ctx, w: number, h: number, proj: RoomProjection, t
   }
   glowAt(ctx, c.x, c.y, 420 * proj.baseScale, "WARM", 0.34, 0.8);
   const p = ridingProjection(proj, snapped, time);
-  drawCables(ctx, p, true, 1, time, 1, snapped);
+  drawCables(ctx, p, 1, time, 1, snapped);
   drawSlab(ctx, p, table, riders, "#5c5d54", dpr, time);
 }
 

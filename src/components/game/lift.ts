@@ -3,7 +3,7 @@ import { ROOM } from "@/game/rules";
 import { bolted, clamp01, ease, lerp, ramp, reducedMotion, seeded, worldToScreen, type RoomProjection } from "./cellPhysics";
 import { drawSlabDeck } from "./room";
 import { glowAt, makeCanvas, quad, seg, stencil, trace, weather, type Ctx, type Pt } from "./paint";
-import { COS, DECK_Z, SIN, cableSide, drawEmpties, frayed, hexRing, mastAt, paintTop, rope, type Strain } from "./tableArt";
+import { COS, DECK_Z, SIN, cableSide, drawEmpties, frayed, hexRing, mastAt, paintTop, rope, tie, type Strain } from "./tableArt";
 
 /**
  * The lift and the shaft it hangs in. Everything above and below the deck runs toward one point
@@ -464,6 +464,7 @@ export function drawLiftCables(
     if (i >= c.snapped) {
       const hum = still ? 0 : c.strain ? Math.sin(time * (c.strain === 2 ? 0.19 : 0.1) + i) * (c.strain === 2 ? 5.6 : 2.6) * k : Math.sin(time * 0.0016 + i) * 0.8 * k;
       rope(ctx, b, up, hum, w * (c.strain === 2 ? 0.86 : 1), c.strain);
+      tie(ctx, b, up, w, c.strain);
       // One strand has already had enough
       if (c.strain) frayed(ctx, mix(b, up, 0.16), side > 0 ? -0.5 : -2.6, k * 0.62, time, 3);
       if (c.strain === 2) {

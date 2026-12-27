@@ -114,29 +114,80 @@ export type Strain = 0 | 1 | 2;
 /** Which side goes first: alternating, so the deck ends up hanging by the other one. */
 export const cableSide = (i: number): 1 | -1 => (i % 2 ? -1 : 1);
 
+const HEMP = ["#8d7d5c", "#99794a", "#a85f3c"] as const;
+/** More turns than this never fit on a screen; past them a plain line does. */
+const MAX_TURNS = 230;
+
+/** Laid hemp from `a` to `b`. The turns are counted from `a`, so they travel with whatever hangs there. */
 export function rope(ctx: Ctx, a: Pt, b: Pt, bend: number, w: number, strain: Strain): void {
-  const path = (o = 0) => {
+  const mx = (a.x + b.x) / 2 + bend;
+  const my = (a.y + b.y) / 2;
+  const line = () => {
     ctx.beginPath();
-    ctx.moveTo(a.x + o, a.y);
-    ctx.quadraticCurveTo((a.x + b.x) / 2 + bend + o, (a.y + b.y) / 2, b.x + o, b.y);
+    ctx.moveTo(a.x, a.y);
+    ctx.quadraticCurveTo(mx, my, b.x, b.y);
     ctx.stroke();
   };
   ctx.lineCap = "butt";
   ctx.strokeStyle = "#0a0b09";
-  ctx.lineWidth = w * 1.5;
-  path();
-  ctx.strokeStyle = strain === 2 ? "#a3593a" : strain ? "#8a7456" : "#77745f";
-  ctx.lineWidth = w;
-  path();
-  // Strands
-  ctx.setLineDash([w * 0.55, w * 0.75]);
-  ctx.strokeStyle = "rgba(14,14,10,0.7)";
-  ctx.lineWidth = w * 0.8;
-  path();
-  ctx.setLineDash([]);
-  ctx.strokeStyle = "rgba(232,228,206,0.4)";
-  ctx.lineWidth = w * 0.2;
-  path(-w * 0.24);
+  ctx.lineWidth = w * 1.42;
+  line();
+  ctx.strokeStyle = HEMP[strain];
+  ctx.lineWidth = w * 0.94;
+  line();
+
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const step = w * 0.7;
+  const n = Math.min(MAX_TURNS, Math.floor(len / step));
+  const turns: { x: number; y: number; ux: number; uy: number }[] = [];
+  for (let i = 0; i <= n; i++) {
+    const u = (i * step) / len;
+    const v = 1 - u;
+    const dx = v * (mx - a.x) + u * (b.x - mx);
+    const dy = v * (my - a.y) + u * (b.y - my);
+    const l = Math.hypot(dx, dy) || 1;
+    turns.push({ x: v * v * a.x + 2 * v * u * mx + u * u * b.x, y: v * v * a.y + 2 * v * u * my + u * u * b.y, ux: dx / l, uy: dy / l });
+  }
+  // Along the rope, then across it, in rope widths
+  const at = (p: (typeof turns)[number], along: number, across: number): [number, number] => [
+    p.x + (p.ux * along - p.uy * across) * w, p.y + (p.uy * along + p.ux * across) * w,
+  ];
+  const strands = (col: string, lw: number, from: [number, number], via: [number, number], to: [number, number]) => {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = w * lw;
+    ctx.beginPath();
+    for (const p of turns) {
+      ctx.moveTo(...at(p, ...from));
+      ctx.quadraticCurveTo(...at(p, ...via), ...at(p, ...to));
+    }
+    ctx.stroke();
+  };
+  ctx.lineCap = "round";
+  // Every strand bulges a little past the edge, which is what makes it a rope and not a strap
+  strands(HEMP[strain], 0.34, [-0.3, -0.38], [0, -0.1], [0.34, 0.38]);
+  strands("rgba(26,20,11,0.82)", 0.13, [-0.42, -0.52], [0.14, -0.26], [0.02, 0]);
+  strands("rgba(26,20,11,0.82)", 0.13, [0.02, 0], [-0.1, 0.26], [0.46, 0.52]);
+  strands("rgba(240,226,184,0.46)", 0.13, [0.02, -0.34], [0.2, -0.18], [0.3, 0.02]);
+  ctx.lineCap = "butt";
+}
+
+/** How it is made fast to the ring at `a`: a loop, and twine around the splice. */
+export function tie(ctx: Ctx, a: Pt, b: Pt, w: number, strain: Strain): void {
+  const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const ux = (b.x - a.x) / l;
+  const uy = (b.y - a.y) / l;
+  const p = (along: number, across: number): Pt => ({ x: a.x + (ux * along - uy * across) * w, y: a.y + (uy * along + ux * across) * w });
+  for (const [col, lw] of [["#0a0b09", 1.05], [HEMP[strain], 0.62]] as const) {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = w * lw;
+    ctx.beginPath();
+    const [s, c1, c2, e] = [p(1.9, -0.3), p(-1.1, -1.7), p(-1.1, 1.7), p(1.9, 0.3)];
+    ctx.moveTo(s.x, s.y);
+    ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, e.x, e.y);
+    ctx.stroke();
+  }
+  seg(ctx, p(1.5, 0), p(3.3, 0), "#0a0b09", w * 1.9);
+  for (let i = 0; i < 4; i++) seg(ctx, p(1.75 + i * 0.44, -0.74), p(1.85 + i * 0.44, 0.74), i % 2 ? "#b7a883" : "#9c8d69", w * 0.32);
 }
 
 export function frayed(ctx: Ctx, p: Pt, dir: number, k: number, time: number, n = 7): void {
@@ -197,21 +248,27 @@ export function drawMasts(ctx: Ctx, proj: RoomProjection, open = 1): void {
 }
 
 
-/** The slab's ropes in a cell, straight up into the dark. A snapped one stays snapped the next day. */
-export function drawCables(ctx: Ctx, proj: RoomProjection, onTable: boolean, hum: number, time: number, alpha: number, snapped: number): void {
-  const k = proj.baseScale;
+/** The two ropes the slab hangs on by day, from its corners up into the dark. A snapped one stays snapped. */
+export function drawCables(ctx: Ctx, slab: RoomProjection, hum: number, time: number, alpha: number, snapped: number): void {
+  if (alpha <= 0.01) return;
+  const k = slab.baseScale;
+  const mid = worldToScreen(0, 0, slab);
   ctx.save();
   ctx.globalAlpha *= alpha;
   for (let i = 0; i < 2; i++) {
     const side = cableSide(i);
     const m = mastAt(side, 0);
-    const a = onTable ? bolted(m.x, m.y, proj, m.ring) : worldToScreen(m.x, m.y, proj, -58);
+    const a = bolted(m.x, m.y, slab, m.ring);
     if (i < snapped) {
-      if (onTable) frayed(ctx, a, -1.57 + side * 0.9, k * 0.7, time);
+      frayed(ctx, a, -1.57 + side * 0.9, k * 0.7, time);
       continue;
     }
-    const dx = reducedMotion() ? 0 : Math.sin(time * 0.09 + i) * hum * 3;
-    rope(ctx, a, { x: a.x, y: Math.min(-10, a.y - 520 * k) }, dx, 5 * k, 0);
+    // The way the corner itself came down
+    const rise = Math.max(560 * k, a.y + 20);
+    const b = { x: a.x + (a.x - mid.x) * 0.16 * (rise / (330 * k)), y: a.y - rise };
+    const w = 5.4 * k;
+    rope(ctx, a, b, reducedMotion() ? 0 : Math.sin(time * 0.09 + i) * hum * 2, w, 0);
+    tie(ctx, a, b, w, 0);
   }
   ctx.restore();
 }
