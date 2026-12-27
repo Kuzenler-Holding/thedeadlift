@@ -129,6 +129,7 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
       stunUntil: me.stunUntil,
       shoveReadyAt: me.shoveReadyAt,
       canForge: me.job === "FORGER" && !me.forgedToday && me.alive,
+      canPlant: me.job === "SMUGGLER" && !me.plantedToday && me.alive && s.phase === "FEED",
       canRot: ghost && s.phase === "FEED" && s.rotsLeft > 0,
       canUseJob:
         me.alive && !me.usedJob && s.phase === "LIFT" && s.stage === "TALK" && (me.job === "WEIGHER" || me.job === "CLERK"),
@@ -154,6 +155,7 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
       : [],
     winner: s.winner,
     winReason: s.winReason,
+    baitWon: s.baitWon,
     truths: over ? s.history : null,
     awards: over ? awardsFor(s) : null,
   };

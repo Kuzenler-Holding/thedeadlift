@@ -23,6 +23,7 @@ export function awardsFor(s: GameState): Award[] {
   const misses = (p: PlayerState) =>
     p.role === "INMATE" ? days(p).filter((d) => d.point && role.get(d.point) === "INMATE").length : 0;
 
+  give("PERFECT FALL", (p) => (p.id === s.baitWon ? 1 : 0), () => "The Bait. Wanted to be thrown.");
   give("KILLER", (p) => p.stats.kills, (_, n) => plural(n, "kill"));
   give("BEST LIAR", (p) => (p.alive ? lies(p) : 0), (_, n) => `${plural(n, "lie")}, never caught`);
   give("BIGGEST PIG", (p) => p.stats.plates * (p.role === "GLUTTON" ? RULES.GLUTTON_WEIGHT : 1), (p) => `${plural(p.stats.plates, "plate")} eaten`, 4);
@@ -30,7 +31,8 @@ export function awardsFor(s: GameState): Award[] {
   give("WORST LIAR", (p) => (p.alive ? 0 : lies(p)), () => "Lied and died");
   give("ALWAYS WRONG", misses, (_, n) => `Wrong ${n} times`, 2);
   give("CON ARTIST", (p) => days(p).filter((d) => d.forged).length, (_, n) => plural(n, "fake plate"));
+  give("POCKET FULL OF STONES", (p) => days(p).filter((d) => d.planted).length, (_, n) => plural(n, "stone") + " planted", 2);
   give("DIRTY HANDS", (p) => days(p).filter((d) => d.noteDone).length, () => "Obeyed the note");
-  give("SURVIVOR", (p) => (p.job !== "NONE" && p.alive ? 1 : 0), (p) => JOBS[p.job].title);
+  give("SURVIVOR", (p) => (p.job !== "NONE" && p.job !== "BAIT" && p.alive ? 1 : 0), (p) => JOBS[p.job].title);
   return out.slice(0, 5);
 }

@@ -234,7 +234,7 @@ function useOnlinePit(setError: (e: string | null) => void): Core {
     active: view !== null,
     view,
     busy: busy || Boolean(pitId && raw === undefined),
-    create: (name, look) => enter(() => createMut({ name, look, session, fillBots: true })),
+    create: (name, look) => enter(() => createMut({ name, look, session, fillBots: false })),
     join: (code, name, look) => enter(() => joinMut({ code, name, look, session })),
     act: useCallback(
       (action: Action) => {
