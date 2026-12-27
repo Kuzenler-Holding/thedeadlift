@@ -67,8 +67,8 @@ export function LobbyScreen({
     </p>
   );
   const you = <You view={view} act={act} onTyping={onTyping} layout={layout} />;
-  const bots = !solo && (
-    <Toggle on={view.fillBots} disabled={!host} onClick={() => act({ type: "FILL_BOTS", on: !view.fillBots })}>
+  const bots = !solo && host && (
+    <Toggle on={view.fillBots} onClick={() => act({ type: "FILL_BOTS", on: !view.fillBots })}>
       BOTS
     </Toggle>
   );
@@ -140,6 +140,11 @@ export function LobbyScreen({
             ref={cover("bottom")}
             className="pointer-events-auto absolute inset-x-0 bottom-0 flex flex-col gap-4 bg-pit-void/92 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4"
           >
+            {!solo && (
+              <div className="absolute bottom-full right-4 mb-3">
+                <Chat view={view} act={act} onTyping={onTyping} placeholder="SAY SOMETHING" folded className="w-[calc(100vw-2rem)]" />
+              </div>
+            )}
             {you}
             {trouble}
             {comms}
@@ -302,18 +307,17 @@ function People({ view }: { view: PitView }) {
   );
 }
 
-function Toggle({ on, disabled, onClick, children }: { on: boolean; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
+function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
-      disabled={disabled}
       onClick={() => {
         pitAudio.playClick();
         onClick();
       }}
-      className="pit-onscene pointer-events-auto flex min-h-11 items-center gap-2.5 font-display text-2xl uppercase leading-none disabled:opacity-60 touch:text-xl"
+      className="pit-onscene pointer-events-auto flex min-h-11 items-center gap-2.5 font-display text-2xl uppercase leading-none touch:text-xl"
     >
       <span className={`relative h-6 w-11 border-2 border-pit-bone ${on ? "bg-pit-bone" : "bg-pit-void"}`} aria-hidden="true">
         <span className={`absolute inset-y-0.5 w-4 ${on ? "right-0.5 bg-pit-void" : "left-0.5 bg-pit-bone"}`} />

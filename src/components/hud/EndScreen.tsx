@@ -44,24 +44,24 @@ function lastStraw(view: PitView): string {
   return bad * 2 >= living.length ? `${how(p)}. TOO FEW LEFT TO STOP THEM.` : "";
 }
 
-/** The three lies furthest from the truth, one to a person. */
+/** The three lies furthest from the truth. People who told the same one share the line. */
 function bigLies(view: PitView) {
-  const all = (view.truths ?? []).flatMap((t) =>
-    t.people.flatMap((p) => {
+  const told = new Map<string, { ids: string[]; said: number | null; was: number; off: number }>();
+  for (const t of view.truths ?? []) {
+    for (const p of t.people) {
       const level = t.levels.find((l) => l.floor === p.oath?.floor);
-      if (!p.lied || !p.oath || !level) return [];
-      const off = (a: number | null, b: number) => (a === null ? 0.5 : Math.abs(a - b));
+      if (!p.lied || !p.oath || !level) continue;
+      const off = (said: number | null, was: number) => (said === null ? 0.5 : Math.abs(said - was));
       const came = off(p.oath.came, level.came) >= off(p.oath.left, level.left);
       const said = came ? p.oath.came : p.oath.left;
       const was = came ? level.came : level.left;
-      return [{ id: p.id, day: t.day, said, was, off: off(said, was) }];
-    })
-  );
-  const seen = new Set<string>();
-  return all
-    .sort((a, b) => b.off - a.off)
-    .filter((l) => !seen.has(l.id) && seen.add(l.id))
-    .slice(0, 3);
+      const key = `${t.day} ${level.floor} ${came} ${said}`;
+      const same = told.get(key);
+      if (same) same.ids.push(p.id);
+      else told.set(key, { ids: [p.id], said, was, off: off(said, was) });
+    }
+  }
+  return [...told.values()].sort((a, b) => b.off - a.off).slice(0, 3);
 }
 
 export function EndScreen({
@@ -119,11 +119,11 @@ export function EndScreen({
           <ul className="mt-8 space-y-2.5 touch:mt-6" aria-label="The biggest lies">
             {lies.map((l, i) => (
               <li
-                key={l.id}
+                key={i}
                 className="pit-rise font-display text-3xl uppercase leading-none text-pit-bone touch:text-2xl"
                 style={{ animationDelay: `${1.1 + i * 0.5}s` }}
               >
-                {nameOf(view, l.id)} SWORE <span className="text-pit-alarm">{l.said ?? "NOTHING"}</span>. IT WAS {l.was}.
+                {l.ids.map((id) => nameOf(view, id)).join(" AND ")} SWORE <span className="text-pit-alarm">{l.said ?? "NOTHING"}</span>. IT WAS {l.was}.
               </li>
             ))}
           </ul>
@@ -135,7 +135,7 @@ export function EndScreen({
               const p = view.players.find((x) => x.id === a.playerId);
               return (
                 <li key={a.title} className="flex items-center gap-3">
-                  {p && <Portrait look={p.look} width={40} height={44} head className="shrink-0" />}
+                  {p && <Portrait look={p.look} width={40} height={44} head className="pit-mugshot shrink-0" />}
                   <div className="min-w-0">
                     <div className="font-display text-2xl uppercase leading-none text-pit-amber touch:text-xl">{a.title}</div>
                     <div className="mt-1 truncate font-mono text-sm text-pit-bone">

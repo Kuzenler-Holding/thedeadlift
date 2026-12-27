@@ -124,6 +124,7 @@ export function Chat({
   onTyping,
   placeholder,
   autoFocus = false,
+  folded = false,
   className = "w-72",
 }: {
   view: PitView;
@@ -131,9 +132,11 @@ export function Chat({
   onTyping: (on: boolean) => void;
   placeholder: string;
   autoFocus?: boolean;
+  /** No room here: put away even for people without a voice. */
+  folded?: boolean;
   className?: string;
 }) {
-  const always = useTyping(view);
+  const always = useTyping(view) && !folded;
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (open || always) return;

@@ -59,7 +59,7 @@ function Name({
       <VoiceMark id={p.id} className="h-3.5" />
       {partner && <span className="h-2 w-2 shrink-0 bg-pit-blood" aria-label="glutton" />}
       {note && <span className="shrink-0 text-xs font-medium opacity-75">{note}</span>}
-      {p.condition && (
+      {p.condition && p.condition !== "THIN" && (
         <span className={`shrink-0 text-xs font-bold ${p.condition === "FULL" ? "text-pit-amber" : "opacity-75"}`}>{p.condition}</span>
       )}
       {view.stage === "SWEAR" && p.sworn && <TickIcon className="h-3.5 w-3.5 shrink-0" />}
