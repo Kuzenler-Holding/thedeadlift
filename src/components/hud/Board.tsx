@@ -101,7 +101,7 @@ export function Board({
           <ChalkNumber value={report.plates} size={26} />
         </span>
         <span className="text-center">CAME</span>
-        <span className="text-center">LEFT</span>
+        <span className="text-center leading-none">LEFT<br />OVER</span>
       </header>
 
       {report.board.map((row, i) => {

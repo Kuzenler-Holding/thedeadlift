@@ -5,7 +5,7 @@ import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
 import { KeysIcon, MouthIcon, SkullIcon, TickIcon } from "@/components/icons/PrisonIcons";
 import type { PitView } from "@/game/types";
 import { Board } from "./Board";
-import { AtYou, JobTool, LastWords, Needed, PointList, ReadyKey, SayBar, SwearForm, togglePoint } from "./LiftTools";
+import { AtYou, JobTool, LastWords, Needed, PartnerOaths, PointList, ReadyKey, SayBar, SwearForm, togglePoint } from "./LiftTools";
 import { useCover, type Insets, type Layout } from "./layout";
 import { ChatInput, ChatLog, Clock, Key, Ladder, Sign, Stick, type Act } from "./parts";
 import { Chat, useTyping } from "./Voice";
@@ -156,7 +156,10 @@ export function LiftHud(props: LiftHudProps) {
             {!me.alive ? (
               <DeadKeys view={view} act={act} />
             ) : stage === "SWEAR" ? (
-              <SwearForm view={view} act={act} big />
+              <>
+                <PartnerOaths view={view} className="self-center" />
+                <SwearForm view={view} act={act} big />
+              </>
             ) : stage === "TALK" ? (
               <>
                 {hush ? (
@@ -289,6 +292,7 @@ function TouchLift({
           {stage === "SWEAR" && me.alive ? (
             <div className="px-4 pb-5 pt-1">
               <SwearForm view={view} act={act} big={false} />
+              <PartnerOaths view={view} className="mt-3 flex flex-wrap justify-center gap-x-6" />
             </div>
           ) : now === "TOOL" && stage === "POINT" ? (
             <PointList view={view} act={act} className="grid grid-cols-2 gap-2 px-3 pb-3 sm:grid-cols-3 land:grid-cols-2!" />

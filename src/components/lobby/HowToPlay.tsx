@@ -21,12 +21,12 @@ const PAGES: { demo: Demo; title: string; lines: string[]; keys?: [string, strin
   {
     demo: "SWEAR",
     title: "EVERYBODY SWEARS",
-    lines: ["How much food came? How much was left?", "Red crack: somebody lied."],
+    lines: ["How much food came? How much was left over?", "Red crack: somebody lied."],
   },
   {
     demo: "POINT",
     title: "POINT AT A LIAR",
-    lines: ["Most fingers goes over the edge.", "Throw an innocent and a cable snaps.", "There are two cables."],
+    lines: ["Whoever gets the most fingers falls.", "Throw an innocent and a cable snaps.", "There are two cables."],
   },
   {
     demo: "CLIMB",

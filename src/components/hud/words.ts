@@ -14,10 +14,8 @@ export function intelText(view: PitView, i: Intel): string {
       return `${who}: HEAVY`;
     case "WEIGHED_LIGHT":
       return `${who}: LIGHT`;
-    case "OATH_FALSE":
-      return `${who} LIED`;
-    case "OATH_TRUE":
-      return `${who} TOLD THE TRUTH`;
+    case "COUNTED":
+      return `${who} ATE ${i.n || "NOTHING"}`;
     case "FAKE_PLATE":
       return "THAT PLATE WAS EMPTY";
     case "ROTTEN_PLATE":

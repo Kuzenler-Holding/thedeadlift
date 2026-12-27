@@ -60,6 +60,24 @@ function Stepper({
   );
 }
 
+/** What the other gluttons have sworn, so the stories can be made to fit. */
+export function PartnerOaths({ view, className = "" }: { view: PitView; className?: string }) {
+  if (!view.partnerOaths.length) return null;
+  return (
+    <ul aria-label="What your partners swore" className={`pit-onscene font-mono text-base font-bold tabular-nums text-pit-bone touch:text-sm ${className}`}>
+      {view.partnerOaths.map((o) => (
+        <li key={o.id} className="pit-rise flex items-baseline gap-2.5 whitespace-nowrap">
+          <span className="text-pit-alarm">{nameOf(view, o.id)}</span>
+          <span className="text-pit-bone/70">{o.floor}</span>
+          <span>
+            {o.came ?? "?"} → {o.left ?? "?"}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Two numbers, already true. Change them and they turn red. */
 export function SwearForm({ view, act, big }: { view: PitView; act: Act; big: boolean }) {
   const { saw, oath } = view.me;
@@ -93,8 +111,8 @@ export function SwearForm({ view, act, big }: { view: PitView; act: Act; big: bo
   }
   return (
     <div className={`flex items-end ${big ? "gap-10" : "w-full flex-wrap justify-around gap-y-3"}`}>
-      <Stepper label="Food came" value={came} truth={saw.came} onChange={setCame} big={big} />
-      <Stepper label="Food left" value={left} truth={saw.left} onChange={setLeft} big={big} />
+      <Stepper label="CAME" value={came} truth={saw.came} onChange={setCame} big={big} />
+      <Stepper label="LEFT OVER" value={left} truth={saw.left} onChange={setLeft} big={big} />
       <Key
         tone="go"
         className={big ? "h-16 px-9 text-4xl" : "h-14 w-full text-3xl"}
@@ -123,7 +141,8 @@ function linesAbout(view: PitView): Line[] {
     { kind: "TRUST", label: "CLEAN" },
   ];
   if (job === "WEIGHER") lines.push({ kind: "WEIGHED_HEAVY", label: "HEAVY" }, { kind: "WEIGHED_LIGHT", label: "LIGHT" });
-  if (job === "CLERK") lines.push({ kind: "OATH_FALSE", label: "FALSE OATH" }, { kind: "OATH_TRUE", label: "TRUE OATH" });
+  // Out of the clerk's mouth the same words are a count
+  if (job === "CLERK") lines.splice(1, 1, { kind: "COUNTED_TWO", label: "ATE TWO" }, { kind: "COUNTED_ONE", label: "ATE ONE" });
   return lines;
 }
 
@@ -250,10 +269,10 @@ export function JobTool({
       </Key>
     );
   }
-  if (!target) return hint("PICK SOMEBODY TO CHECK");
+  if (!target) return hint("PICK SOMEBODY TO COUNT");
   return (
     <Key tone="bone" className={className} onClick={() => act({ type: "CHECK", targetId: target.id })}>
-      CHECK {target.name}
+      COUNT {target.name}
     </Key>
   );
 }
@@ -308,7 +327,7 @@ export function Needed({ view }: { view: PitView }) {
 export function PointList({ view, act, className = "" }: { view: PitView; act: Act; className?: string }) {
   const { me, report } = view;
   const { on, nobody, falls } = countFingers(view);
-  const heavy = Boolean(report && report.loadKg > report.limitKg);
+  const heavy = Boolean(report && report.load !== "HOLDS");
   const times = view.day === view.maxDays ? RULES.LAST_NIGHT_FACTOR : 1;
   const up = Math.min(view.surface - view.height, (heavy ? RULES.CLIMB_STRAINED : RULES.CLIMB_LIGHT) * times);
   const others = view.players.filter((p) => p.alive && p.id !== me.id);

@@ -84,7 +84,7 @@ function Who({ view }: { view: PitView }) {
       </div>
       <div className="mx-auto w-full max-w-5xl px-6">
         <p className="pit-rise mt-5 font-mono text-lg font-semibold text-pit-bone touch:text-base land:mt-3" style={{ animationDelay: "0.35s" }}>
-          {glutton ? "Keep the lift down. Don't get caught." : "Get the lift out. Find the glutton."}
+          {glutton ? "You weigh double. Don't get caught." : "One plate each and the lift holds."}
         </p>
         <div className="mt-6 flex flex-wrap items-start gap-x-14 gap-y-5 land:mt-3">
           {me.job !== "NONE" && (

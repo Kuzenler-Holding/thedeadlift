@@ -20,6 +20,26 @@ export interface FeedHudProps {
   layout: Layout;
 }
 
+/** How much there was before anybody touched it. This is the number people swear to, so it never moves. */
+function Came({ view, left = false }: { view: PitView; left?: boolean }) {
+  const saw = view.me.saw;
+  // Whoever rides down watches food that is not theirs to swear to
+  if (saw?.came == null || (!left && saw.floor !== view.me.floor)) return null;
+  const word = "text-4xl touch:text-2xl";
+  return (
+    <span className="pit-onscene flex items-end gap-3 font-display text-7xl uppercase leading-[0.9] tabular-nums text-pit-bone touch:text-5xl land:text-4xl">
+      {saw.came}
+      <span className={word}>CAME</span>
+      {left && saw.left !== null && (
+        <>
+          <span className="ml-4">{saw.left}</span>
+          <span className={word}>LEFT OVER</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 /** Where the food is. The one thing everybody in a cell wants to know. */
 function Food({ view, now }: { view: PitView; now: number }) {
   const { where, nextAt } = view.slab;
@@ -28,18 +48,18 @@ function Food({ view, now }: { view: PitView; now: number }) {
   if (where === "HERE") {
     const hot = left <= 3;
     return (
-      <div className="flex flex-col items-center gap-2">
-        <span className={`${big} ${hot ? "text-pit-alarm" : "text-pit-signal"}`}>
-          LEAVES IN
-          <span key={left} className={`text-6xl touch:text-5xl land:text-4xl ${hot ? "pit-tick" : ""}`}>
-            {left}
-          </span>
-        </span>
-        <span className="block h-1.5 w-60 bg-pit-void/80" aria-hidden="true">
+      <div className="flex flex-col items-center gap-2.5 land:gap-1.5">
+        <Came view={view} />
+        <span className="relative block h-7 w-64 bg-pit-void/85 land:h-6" style={{ boxShadow: "0 0 0 2px #0c0d0b" }}>
           <span
-            className={`block h-full ${hot ? "bg-pit-alarm" : "bg-pit-signal"}`}
+            className={`absolute inset-y-0 left-0 ${hot ? "bg-pit-blood" : "bg-pit-bone/30"}`}
             style={{ width: `${Math.max(0, Math.min(1, ((nextAt ?? now) - now) / RULES.SLAB_STOP_MS)) * 100}%` }}
           />
+          <span className="absolute inset-0 grid place-items-center font-display text-xl uppercase leading-none tabular-nums text-pit-bone land:text-lg">
+            <span key={hot ? left : "calm"} className={hot ? "pit-tick" : ""}>
+              LEAVES IN {left}
+            </span>
+          </span>
         </span>
       </div>
     );
@@ -60,11 +80,13 @@ function Food({ view, now }: { view: PitView; now: number }) {
       </span>
     );
   }
-  const lift = secs(view.phaseEndsAt, now);
   return (
-    <span className={`${big} text-pit-bone/80`}>
-      LIFT IN <span className="text-5xl touch:text-4xl">{lift}</span>
-    </span>
+    <div className="flex flex-col items-center gap-2.5 land:gap-1.5">
+      <Came view={view} left />
+      <span className="pit-onscene font-display text-2xl uppercase leading-none tabular-nums text-pit-bone/80 land:text-xl">
+        LIFT IN {secs(view.phaseEndsAt, now)}
+      </span>
+    </div>
   );
 }
 
@@ -236,6 +258,10 @@ function DeadFeed({ view, act, ctx, controls, onTyping, layout, now }: FeedHudPr
   const [follow, setFollow] = useState(true);
   const plates = (slab.plates ?? []).filter((p) => p.state === "FULL" && !p.fake && !p.rotten);
   const solo = view.roomId === "LOCAL";
+  // Events come and go; whoever swallowed it stays known until morning
+  const eater = view.events.find((e) => e.kind === "VOMIT" && e.actorId && e.at >= view.phaseStartedAt)?.actorId ?? null;
+  const [sick, setSick] = useState<string | null>(null);
+  if (eater && eater !== sick) setSick(eater);
   const spoil = () => {
     const plate = plates[Math.floor(Math.random() * plates.length)];
     if (!plate) return;
@@ -291,7 +317,9 @@ function DeadFeed({ view, act, ctx, controls, onTyping, layout, now }: FeedHudPr
 
       <div className={`absolute flex gap-3 ${desk ? "inset-x-80 bottom-8 items-end justify-center" : "bottom-5 right-4 flex-col items-end"}`}>
         {spoiled === view.day ? (
-          <span className="pit-stamp pit-onscene font-display text-3xl uppercase leading-none text-pit-alarm">SPOILED</span>
+          <span key={sick} className="pit-stamp bg-pit-blood px-4 py-2.5 text-right font-display text-3xl uppercase leading-none text-[#fff6ea] touch:max-w-[14rem] touch:text-xl">
+            {sick ? `${nameOf(view, sick)} ATE YOUR ROTTEN PLATE` : "SPOILED"}
+          </span>
         ) : (
           me.canRot &&
           plates.length > 0 && (

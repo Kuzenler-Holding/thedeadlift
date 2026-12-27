@@ -18,8 +18,7 @@ export const DEMO_REPORT: NightReport = {
   day: 2,
   twist: "NONE",
   plates: 8,
-  loadKg: 690,
-  limitKg: 640,
+  load: "HEAVY",
   board: [
     { floor: 1, slept: ["d0", "d1", "d2"], oaths: swore(["d0", "d1", "d2"], 8, 5), clash: false, clashAbove: false },
     { floor: 2, slept: ["d3", "d4"], oaths: swore(["d3", "d4"], 4, 2), clash: false, clashAbove: true },
@@ -86,6 +85,7 @@ export function demoView(demo: Demo): PitView {
     platesToday: 8,
     players,
     shadows: [],
+    partnerOaths: [],
     slab: feed
       ? {
           where: "HERE",
@@ -130,7 +130,7 @@ export function demoView(demo: Demo): PitView {
     report: feed
       ? null
       : climb
-        ? { ...DEMO_REPORT, thrownId: "d4", thrownRole: "GLUTTON", thrownJob: "NONE", climbed: 2, outcome: "CAUGHT" }
+        ? { ...DEMO_REPORT, thrownId: "d4", thrownRole: "GLUTTON", thrownJob: "NONE", load: "HOLDS", climbed: 2, outcome: "CAUGHT" }
         : DEMO_REPORT,
     reports: [],
     fingersNeeded: 3,

@@ -148,9 +148,8 @@ const CABLE =
   "repeating-linear-gradient(160deg, #c9c4b4 0 2px, #6d6b60 2px 5px, #2c2d27 5px 7px)";
 
 export function Sign({ view, report, className = "" }: { view: PitView; report: NightReport; className?: string }) {
-  const over = report.loadKg - report.limitKg;
-  // Never quite reaches the end, so 60 kg over always looks worse than 50
-  const pos = over > 0 ? 58 + 40 * (1 - Math.exp(-over / 55)) : 58 - 56 * (1 - Math.exp(over / 70));
+  const over = report.load !== "HOLDS";
+  const pos = { HOLDS: 32, HEAVY: 70, CRUSHING: 94 }[report.load];
   const cut = view.snapped > 0;
   const last = view.day === view.maxDays;
   return (
@@ -164,10 +163,10 @@ export function Sign({ view, report, className = "" }: { view: PitView; report: 
           </div>
           <div
             className={`mt-0.5 text-center font-display text-4xl uppercase leading-[1.05] tracking-wide touch:text-3xl short:text-3xl land:text-2xl ${
-              over > 0 ? "pit-strain text-pit-alarm" : "text-pit-bone"
+              over ? "pit-strain text-pit-alarm" : "text-pit-bone"
             }`}
           >
-            {over > 0 ? `${over} KG TOO HEAVY` : "LIGHT ENOUGH"}
+            {{ HOLDS: "IT HOLDS", HEAVY: "TOO HEAVY", CRUSHING: "WAY TOO HEAVY" }[report.load]}
           </div>
           <div className="relative mt-2 h-2.5 bg-[#33362e] land:mt-1.5 land:h-2" aria-hidden="true">
             <span

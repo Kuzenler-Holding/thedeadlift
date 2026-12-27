@@ -1,9 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { JOBS, NOTES } from "@/game/rules";
-import type { DayTruth, NightReport, PitView } from "@/game/types";
+import type { DayTruth, NightReport, PitView, PlayerView } from "@/game/types";
 import { ChalkNumber } from "./chalk";
 import type { Layout, Insets } from "./layout";
 import { useCover } from "./layout";
@@ -16,11 +16,52 @@ function headline(view: PitView): string {
   const short = view.surface - view.height;
   if (view.winner === "INMATES") {
     if (short > 0) return "NO GLUTTONS LEFT";
-    return view.players.find((p) => p.id === view.me.id)?.alive && view.me.role === "INMATE" ? "YOU GOT OUT" : "THEY GOT OUT";
+    return view.me.alive && view.me.role === "INMATE" ? "YOU GOT OUT" : "THEY GOT OUT";
   }
   if (view.snapped >= view.cables) return "THE LIFT FELL";
   if (view.day >= view.maxDays && short > 0) return short === 1 ? "ONE LEVEL SHORT" : `${short} LEVELS SHORT`;
   return view.winReason;
+}
+
+/** The last body, when it was that body that ended it. */
+function lastStraw(view: PitView): string {
+  const last = (role: PlayerView["role"]) =>
+    view.players
+      .filter((p) => p.death && p.role === role)
+      // Hunger comes after the lift, so it is the later death of the same day
+      .sort((a, b) => b.death!.day - a.death!.day || Number(b.death!.cause === "STARVED") - Number(a.death!.cause === "STARVED"))[0];
+  const how = (p: PlayerView) =>
+    `${nameOf(view, p.id)} ${p.death!.cause === "STARVED" ? "STARVED" : p.death!.cause === "FELL" ? "FELL" : p.id === view.me.id ? "WERE THROWN" : "WAS THROWN"}`;
+  if (view.winner === "INMATES") {
+    const p = view.height < view.surface ? last("GLUTTON") : undefined;
+    return p ? `${how(p)}. THE LAST GLUTTON.` : "";
+  }
+  const p = last("INMATE");
+  if (!p) return "";
+  if (view.snapped >= view.cables) return `${how(p)}. INNOCENT. NO CABLES LEFT.`;
+  const living = view.players.filter((x) => x.alive);
+  const bad = living.filter((x) => x.role === "GLUTTON").length;
+  return bad * 2 >= living.length ? `${how(p)}. TOO FEW LEFT TO STOP THEM.` : "";
+}
+
+/** The three lies furthest from the truth, one to a person. */
+function bigLies(view: PitView) {
+  const all = (view.truths ?? []).flatMap((t) =>
+    t.people.flatMap((p) => {
+      const level = t.levels.find((l) => l.floor === p.oath?.floor);
+      if (!p.lied || !p.oath || !level) return [];
+      const off = (a: number | null, b: number) => (a === null ? 0.5 : Math.abs(a - b));
+      const came = off(p.oath.came, level.came) >= off(p.oath.left, level.left);
+      const said = came ? p.oath.came : p.oath.left;
+      const was = came ? level.came : level.left;
+      return [{ id: p.id, day: t.day, said, was, off: off(said, was) }];
+    })
+  );
+  const seen = new Set<string>();
+  return all
+    .sort((a, b) => b.off - a.off)
+    .filter((l) => !seen.has(l.id) && seen.add(l.id))
+    .slice(0, 3);
 }
 
 export function EndScreen({
@@ -42,6 +83,9 @@ export function EndScreen({
   const gluttons = view.players.filter((p) => p.role === "GLUTTON");
   const side = layout !== "PHONE";
   const host = view.hostId === me.id;
+  const [all, setAll] = useState(false);
+  const straw = lastStraw(view);
+  const lies = bigLies(view);
 
   return (
     <div
@@ -56,6 +100,7 @@ export function EndScreen({
             {won ? "YOU WON" : "YOU LOST"}
           </span>
           <h1 className="pit-stencil mt-2 font-display text-[clamp(2.6rem,5.6vw,6rem)] uppercase leading-[0.95] text-pit-bone">{headline(view)}</h1>
+          {straw && <p className="mt-2.5 font-display text-2xl uppercase leading-tight text-pit-bone/85 touch:text-xl">{straw}</p>}
         </div>
 
         <section className="mt-7 flex flex-wrap gap-x-7 gap-y-3 touch:mt-5" aria-label="The gluttons">
@@ -69,6 +114,20 @@ export function EndScreen({
             </div>
           ))}
         </section>
+
+        {lies.length > 0 && (
+          <ul className="mt-8 space-y-2.5 touch:mt-6" aria-label="The biggest lies">
+            {lies.map((l, i) => (
+              <li
+                key={l.id}
+                className="pit-rise font-display text-3xl uppercase leading-none text-pit-bone touch:text-2xl"
+                style={{ animationDelay: `${1.1 + i * 0.5}s` }}
+              >
+                {nameOf(view, l.id)} SWORE <span className="text-pit-alarm">{l.said ?? "NOTHING"}</span>. IT WAS {l.was}.
+              </li>
+            ))}
+          </ul>
+        )}
 
         {view.awards && view.awards.length > 0 && (
           <ul className="mt-9 space-y-3 touch:mt-6" aria-label="Awards">
@@ -90,11 +149,14 @@ export function EndScreen({
         )}
 
         {view.truths && view.truths.length > 0 && (
-          <section className="mt-11 touch:mt-8">
-            <h2 className="font-display text-3xl uppercase leading-none text-pit-bone">WHAT REALLY HAPPENED</h2>
-            {view.truths.map((t) => (
-              <Night key={t.day} view={view} truth={t} report={view.reports.find((r) => r.day === t.day)} />
-            ))}
+          <section className="mt-9 touch:mt-7" aria-label="What really happened">
+            {all ? (
+              view.truths.map((t) => <Night key={t.day} view={view} truth={t} report={view.reports.find((r) => r.day === t.day)} />)
+            ) : (
+              <Key className="min-h-12 px-5 text-xl" onClick={() => setAll(true)}>
+                EVERY NIGHT
+              </Key>
+            )}
           </section>
         )}
       </div>
