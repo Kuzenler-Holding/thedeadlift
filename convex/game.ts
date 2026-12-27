@@ -25,16 +25,20 @@ import {
   formatFloorCode,
   GAME_CONFIG,
   generateDailyTableDishes,
+  getTablePerimeterSpot,
   LOADOUT_ITEMS,
   QUICK_PINGS,
   RANK_THRESHOLDS,
+  SLAB_DISH_CATALOG,
   type CommsMode,
+  type DishKind,
   type ItemId,
   type LobbyPreset,
   type PlateId,
   type QuickPingText,
   type RankGrade,
   type ScarKind,
+  type TableDishOwner,
   type ThermalMode,
   MAX_DAYS_OPTIONS,
 } from "../src/config/game";
@@ -160,7 +164,62 @@ function getEffectiveMaxDays(room: RoomDoc): number {
   return room.maxDays ?? GAME_CONFIG.MAX_DAYS;
 }
 
-function pickTableDish(
+export type TableDishDoc = NonNullable<RoomDoc["tableDishes"]>[number];
+
+export function defaultDishKindForIndex(idx: number): DishKind {
+  return SLAB_DISH_CATALOG[Math.abs(idx) % SLAB_DISH_CATALOG.length].kind;
+}
+
+export function isValidDishKind(kind: string): kind is DishKind {
+  return SLAB_DISH_CATALOG.some((d) => d.kind === kind);
+}
+
+export function resolvePlayerDishKind(player: PlayerDoc, fallbackIdx: number): DishKind {
+  if (player.preferredDish && isValidDishKind(player.preferredDish)) {
+    return player.preferredDish;
+  }
+  return defaultDishKindForIndex(fallbackIdx);
+}
+
+export function computeMeleeSpot(target: { posX?: number; posY?: number }): {
+  x: number;
+  y: number;
+  facing: "UP" | "DOWN" | "LEFT" | "RIGHT";
+} {
+  const tx = target.posX ?? CELL_WORLD.SPAWN_SLOTS[0].x;
+  const ty = target.posY ?? CELL_WORLD.SPAWN_SLOTS[0].y;
+  const side = tx >= 0 ? -34 : 34;
+  const clamped = clampToCellWalkable(tx + side, ty);
+  return { x: clamped.x, y: clamped.y, facing: side < 0 ? "RIGHT" : "LEFT" };
+}
+
+export function computeShoveKnockback(victim: {
+  posX?: number;
+  posY?: number;
+}): {
+  x: number;
+  y: number;
+  facing: "UP" | "DOWN" | "LEFT" | "RIGHT";
+} {
+  const vx = victim.posX ?? CELL_WORLD.SPAWN_SLOTS[0].x;
+  const vy = victim.posY ?? CELL_WORLD.SPAWN_SLOTS[0].y;
+  const len = Math.hypot(vx, vy);
+  // Push ~58 world units radially away from the central Slab table (0, 0)
+  const dirX = len > 1 ? vx / len : 0;
+  const dirY = len > 1 ? vy / len : 1;
+  const clamped = clampToCellWalkable(vx + dirX * 58, vy + dirY * 58);
+  const facing: "UP" | "DOWN" | "LEFT" | "RIGHT" =
+    Math.abs(dirY) >= Math.abs(dirX)
+      ? dirY >= 0
+        ? "UP"
+        : "DOWN"
+      : dirX >= 0
+      ? "LEFT"
+      : "RIGHT";
+  return { x: clamped.x, y: clamped.y, facing };
+}
+
+export function pickTableDish(
   room: RoomDoc,
   player: PlayerDoc,
   dishId?: string
@@ -186,6 +245,55 @@ function pickTableDish(
   }
   if (bestIdx === -1) return null;
   return { dishes, index: bestIdx };
+}
+
+export function deriveManifestFromDishes(
+  dishes: TableDishDoc[],
+  players: PlayerDoc[]
+): ManifestEntry[] {
+  const byId = new Map<string, PlayerDoc>();
+  for (const p of players) byId.set(String(p._id), p);
+  return dishes.map((d, idx) => {
+    const owner = d.ownerId ? byId.get(String(d.ownerId)) : undefined;
+    const isGhost = !d.eaten && !d.ownerId;
+    return {
+      slot: idx,
+      plateId: owner?.chosenPlate ?? CHOSEN_PLATES[idx % CHOSEN_PLATES.length].id,
+      ownerId: d.ownerId,
+      ownerLabel: d.ownerLabel ?? "PIT RATION",
+      status: d.eaten ? ("TAKEN" as const) : isGhost ? ("GHOST" as const) : ("ON_SLAB" as const),
+      takenOnFloor: d.eatenFloor,
+    };
+  });
+}
+
+export function syncManifestForDish(
+  manifest: ManifestEntry[] | undefined,
+  dishIndex: number,
+  floor: number
+): ManifestEntry[] {
+  if (!manifest || manifest.length === 0) return [];
+  return manifest.map((m, idx) =>
+    idx === dishIndex || m.slot === dishIndex
+      ? { ...m, status: "TAKEN" as const, takenOnFloor: floor }
+      : m
+  );
+}
+
+export function markVictimDishesGhost(
+  dishes: RoomDoc["tableDishes"] | undefined,
+  victim: PlayerDoc
+): TableDishDoc[] {
+  if (!dishes) return [];
+  return dishes.map((d) =>
+    !d.eaten && d.ownerId === victim._id
+      ? {
+          ...d,
+          ownerId: undefined,
+          ownerLabel: `EMPTY SEAT // ${victim.nickname}`,
+        }
+      : d
+  );
 }
 
 const itemValidator = v.union(
@@ -231,6 +339,16 @@ const plateIdValidator = v.union(
   v.literal("SPICED_STEW"),
   v.literal("CHARRED_ROAST"),
   v.literal("COLD_LENTILS")
+);
+const dishKindValidator = v.union(
+  v.literal("ROAST_FOWL"),
+  v.literal("RIB_ROAST"),
+  v.literal("STEW_POT"),
+  v.literal("BREAD_LOAF"),
+  v.literal("FRUIT_BOWL"),
+  v.literal("CAKE_TIER"),
+  v.literal("WINE_DECANT"),
+  v.literal("CANNED_HASH")
 );
 const thermalChoiceValidator = v.union(
   v.literal("DUMP"),
@@ -338,7 +456,8 @@ function gradeFromScore(score: number): RankGrade {
 function createFreshPlayerFields(
   item: ItemId,
   chosenPlate: PlateId,
-  joinedAt: number
+  joinedAt: number,
+  preferredDish: DishKind = SLAB_DISH_CATALOG[0].kind
 ) {
   return {
     role: "INMATE" as RoleId,
@@ -361,6 +480,7 @@ function createFreshPlayerFields(
     deathReason: undefined,
     joinedAt,
     chosenPlate,
+    preferredDish,
     scar: undefined,
     bloodStained: false,
     codeBroken: false,
@@ -477,11 +597,7 @@ export async function spawnHallucinationForPlayer(
   });
 }
 
-export function buildManifestForDay(
-  alive: PlayerDoc[],
-  rationsTotal: number
-): ManifestEntry[] {
-  // Prioritize lower-floor inmates first (randomized within each floor)
+export function buildOrderedDishOwners(alive: PlayerDoc[]): PlayerDoc[] {
   const grouped = new Map<number, PlayerDoc[]>();
   for (const p of alive) {
     const list = grouped.get(p.floor) ?? [];
@@ -493,7 +609,34 @@ export function buildManifestForDay(
   for (const f of floorsDesc) {
     ordered.push(...shuffleInPlace([...(grouped.get(f) ?? [])]));
   }
+  return ordered;
+}
 
+export function buildDailyDishesAndManifest(
+  day: number,
+  alive: PlayerDoc[],
+  rationsTotal: number
+): { tableDishes: TableDishDoc[]; manifest: ManifestEntry[] } {
+  const ordered = buildOrderedDishOwners(alive);
+  const owners: TableDishOwner<PlayerId>[] = ordered.slice(0, rationsTotal).map((p, i) => ({
+    id: p._id,
+    label: p.nickname,
+    dishKind: resolvePlayerDishKind(p, i),
+  }));
+  const generated = generateDailyTableDishes(day, rationsTotal, owners);
+  const tableDishes: TableDishDoc[] = generated.map((d) => ({
+    ...d,
+    poisonedByPlayerId: undefined,
+  }));
+  const manifest = deriveManifestFromDishes(tableDishes, alive);
+  return { tableDishes, manifest };
+}
+
+export function buildManifestForDay(
+  alive: PlayerDoc[],
+  rationsTotal: number
+): ManifestEntry[] {
+  const ordered = buildOrderedDishOwners(alive);
   const manifest: ManifestEntry[] = [];
   for (let i = 0; i < rationsTotal && i < ordered.length; i++) {
     const p = ordered[i];
@@ -1003,6 +1146,7 @@ export async function handleKillAndLoot(
     room.manifest as ManifestEntry[] | undefined,
     victim
   );
+  const updatedDishes = markVictimDishesGhost(room.tableDishes, victim);
   const updatedBloodyFloors = addBloodyFloor(room.bloodyFloors, victim.floor);
 
   const lootedRations = victim.pocketRations;
@@ -1060,6 +1204,7 @@ export async function handleKillAndLoot(
 
   await ctx.db.patch(room._id, {
     manifest: updatedManifest,
+    tableDishes: updatedDishes,
     bloodyFloors: updatedBloodyFloors,
   });
 
@@ -1113,6 +1258,7 @@ export async function executePassRationDownCore(
   const recipient = below[0];
   const st = getStats(player);
 
+  const botSpot = player.isBot ? getTablePerimeterSpot(0, 0.55) : null;
   await ctx.db.patch(player._id, {
     pocketRations: player.pocketRations - 1,
     panic: clamp(
@@ -1122,6 +1268,11 @@ export async function executePassRationDownCore(
     ),
     lastAction: `PASSED RATION TO ${formatFloorCode(recipient.floor)}`,
     stats: { ...st, rationsShared: st.rationsShared + 1 },
+    pose: "EAT",
+    poseUntil: now + 700,
+    ...(botSpot
+      ? { posX: botSpot.x, posY: botSpot.y, facing: botSpot.facing }
+      : {}),
   });
   await ctx.db.patch(recipient._id, {
     pocketRations: recipient.pocketRations + 1,
@@ -1538,7 +1689,7 @@ export const createRoom = mutation({
       nickname,
       isBot: false,
       isHost: true,
-      ...createFreshPlayerFields("CROWBAR", CHOSEN_PLATES[0].id, now),
+      ...createFreshPlayerFields("CROWBAR", CHOSEN_PLATES[0].id, now, defaultDishKindForIndex(0)),
       posX: lobbySlot.x,
       posY: lobbySlot.y,
       facing: lobbySlot.facing,
@@ -1598,7 +1749,8 @@ export const joinRoom = mutation({
       ...createFreshPlayerFields(
         "CROWBAR",
         CHOSEN_PLATES[players.length % CHOSEN_PLATES.length].id,
-        now
+        now,
+        defaultDishKindForIndex(players.length)
       ),
       posX: lobbySlot.x,
       posY: lobbySlot.y,
@@ -1713,6 +1865,28 @@ export const setChosenPlate = mutation({
   },
 });
 
+export const setPreferredDish = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+    kind: dishKindValidator,
+  },
+  handler: async (ctx, args) => {
+    const room = await getRoom(ctx, args.roomId);
+    if (!room || room.phase !== "LOBBY") {
+      throw new Error("PREFERRED DISH CAN ONLY BE CHANGED IN LOBBY");
+    }
+    if (!isValidDishKind(args.kind)) {
+      throw new Error("INVALID DISH SELECTION");
+    }
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player) throw new Error("INMATE RECORD NOT FOUND");
+
+    await ctx.db.patch(player._id, { preferredDish: args.kind });
+    return null;
+  },
+});
+
 export const startMatch = mutation({
   args: {
     roomId: v.id("rooms"),
@@ -1755,13 +1929,14 @@ export const startMatch = mutation({
         const callsign = availableCallsigns[i] ?? `UNIT-${i + 1}`;
         const botItem = itemPool[i % itemPool.length];
         const botPlate = CHOSEN_PLATES[(humans.length + i) % CHOSEN_PLATES.length].id;
+        const botDish = defaultDishKindForIndex(humans.length + i);
         await ctx.db.insert("players", {
           roomId: room._id,
           sessionId: `bot-${room._id}-${i}-${now}`,
           nickname: callsign,
           isBot: true,
           isHost: false,
-          ...createFreshPlayerFields(botItem, botPlate, now + i + 1),
+          ...createFreshPlayerFields(botItem, botPlate, now + i + 1, botDish),
           lastAction: "ASSIGNED TO CELL",
         });
       }
@@ -1811,8 +1986,9 @@ export const startMatch = mutation({
       const p = allPlayers[i];
       const role = assignedRoles.get(p._id) ?? "INMATE";
       const plate = p.chosenPlate ?? CHOSEN_PLATES[i % CHOSEN_PLATES.length].id;
+      const dish = resolvePlayerDishKind(p, i);
       await ctx.db.patch(p._id, {
-        ...createFreshPlayerFields(p.item, plate, p.joinedAt),
+        ...createFreshPlayerFields(p.item, plate, p.joinedAt, dish),
         role,
         lastAction: "ASSIGNED TO CELL",
       });
@@ -1823,8 +1999,13 @@ export const startMatch = mutation({
       isDay1: true,
       prevTotalFloors: 0,
     });
-    const rationsTotal = calcRationsForDay(refreshed.length);
-    const tableDishes = generateDailyTableDishes(1, rationsTotal);
+    const seated = await getRoomPlayers(ctx, room._id);
+    const rationsTotal = calcRationsForDay(seated.length);
+    const { tableDishes, manifest } = buildDailyDishesAndManifest(
+      1,
+      seated.filter((p) => p.alive),
+      rationsTotal
+    );
     const nextToken = room.phaseToken + 1;
 
     await ctx.db.patch(room._id, {
@@ -1853,7 +2034,7 @@ export const startMatch = mutation({
       scrapedFloor: undefined,
       hoistLockedFloor: undefined,
       bloodyFloors: [],
-      manifest: [],
+      manifest,
       readyPlayerIds: [],
     });
 
@@ -1954,12 +2135,15 @@ export const advancePhase = internalMutation({
       }
 
       const rationsTotal = calcRationsForDay(alive.length);
-      const manifest = buildManifestForDay(alive, rationsTotal);
-
-      const tableDishes =
-        room.tableDishes && room.tableDishes.length > 0
-          ? room.tableDishes
-          : generateDailyTableDishes(room.day, rationsTotal);
+      let tableDishes = room.tableDishes ?? [];
+      let manifest = room.manifest as ManifestEntry[] | undefined;
+      if (tableDishes.length === 0) {
+        const built = buildDailyDishesAndManifest(room.day, alive, rationsTotal);
+        tableDishes = built.tableDishes;
+        manifest = built.manifest;
+      } else {
+        manifest = deriveManifestFromDishes(tableDishes, players);
+      }
       for (const p of alive) {
         await ctx.db.patch(p._id, {
           cctvUsedThisDrop: false,
@@ -2176,6 +2360,7 @@ export const advancePhase = internalMutation({
 
       // Resolve delayed TAINTED CAN poisoning (+ lingering DOT flag)
       let manifest = (room.manifest as ManifestEntry[] | undefined) ?? [];
+      let tableDishes = room.tableDishes ?? [];
       for (const p of players) {
         if (!p.alive || !p.poisonedPending) continue;
         const newHp = clamp(
@@ -2190,6 +2375,7 @@ export const advancePhase = internalMutation({
         );
         if (newHp <= 0) {
           manifest = markVictimManifestGhost(manifest, p);
+          tableDishes = markVictimDishesGhost(tableDishes, p);
           await ctx.db.patch(p._id, {
             hp: 0,
             panic: newPanic,
@@ -2239,7 +2425,7 @@ export const advancePhase = internalMutation({
       if (
         await maybeFinalizeOnAliveCount(
           ctx,
-          { ...room, smugglerDeliveries, manifest },
+          { ...room, smugglerDeliveries, manifest, tableDishes },
           now + 3,
           nextToken
         )
@@ -2269,6 +2455,7 @@ export const advancePhase = internalMutation({
         phaseToken: nextToken,
         smugglerDeliveries,
         manifest,
+        tableDishes,
         poisonedNextRation: false,
         poisonedByPlayerId: undefined,
         phaseEndsAt: lockdownEndsAt,
@@ -2512,12 +2699,15 @@ export const advancePhase = internalMutation({
           bloodyFloorsToday.add(ev.floor);
         }
       }
-      const nextDishes = generateDailyTableDishes(nextDay, calcRationsForDay(alive.length));
-
       const nextTotalFloors = await assignFloorsForAlive(ctx, players, {
         isDay1: false,
         prevTotalFloors,
       });
+
+      const seated = (await getRoomPlayers(ctx, room._id)).filter((p) => p.alive);
+      const nextRations = calcRationsForDay(seated.length);
+      const { tableDishes: nextDishes, manifest: nextManifest } =
+        buildDailyDishesAndManifest(nextDay, seated, nextRations);
 
       for (const p of alive) {
         const nextCharges =
@@ -2539,7 +2729,6 @@ export const advancePhase = internalMutation({
         });
       }
 
-      const nextRations = calcRationsForDay(alive.length);
       await ctx.db.patch(room._id, {
         phase: "CHAPTER_CARD",
         phaseToken: nextToken,
@@ -2548,7 +2737,7 @@ export const advancePhase = internalMutation({
         slabFloor: 1,
         rationsTotal: nextRations,
         rationsRemaining: nextRations,
-        manifest: [],
+        manifest: nextManifest,
         tableDishes: nextDishes,
         poisonedNextRation: false,
         poisonedByPlayerId: undefined,
@@ -2608,65 +2797,122 @@ export const takeRation = mutation({
       throw new Error("STOMACH FULL — USE HOARD EXTRA TO POCKET A RATION");
     }
 
-    const nextDishes = markDishEaten(room, player, args.dishId);
-    const poisoned = room.poisonedNextRation;
-    const manifest = (room.manifest as ManifestEntry[] | undefined) ?? [];
-    const consumed = consumeManifestPlate(manifest, player, true);
+    const picked = pickTableDish(room, player, args.dishId);
+    const dish = picked ? picked.dishes[picked.index] : null;
+    const nextDishes = picked
+      ? picked.dishes.map((d, idx) =>
+          idx === picked.index
+            ? {
+                ...d,
+                eaten: true,
+                eatenBy: player.nickname,
+                eatenFloor: player.floor,
+                poisoned: false,
+                poisonedByPlayerId: undefined,
+              }
+            : d
+        )
+      : room.tableDishes;
 
-    const hungerGain = consumed.isOwnPlate
-      ? GAME_CONFIG.OWN_PLATE_HUNGER_GAIN
-      : GAME_CONFIG.RATION_HUNGER_GAIN;
-    let newPanic = player.panic;
+    const dishPoisoned = Boolean(dish?.poisoned);
+    const globalPoisoned = Boolean(room.poisonedNextRation);
+    const gotPoisoned = dishPoisoned || globalPoisoned;
+
+    const manifest = (room.manifest as ManifestEntry[] | undefined) ?? [];
+    let nextManifest: ManifestEntry[];
+    let isOwnDish = false;
+    let isRivalDish = false;
+    let rivalOwnerId: PlayerId | undefined;
+    let dishLabel = "RATION PLATE";
+    let baseHungerGain: number = GAME_CONFIG.RATION_HUNGER_GAIN;
+    let hpGain = 0;
+    let panicDelta = 0;
+
+    if (picked && dish) {
+      nextManifest = syncManifestForDish(manifest, picked.index, player.floor);
+      dishLabel = dish.label;
+      baseHungerGain = dish.hungerGain;
+      hpGain = dish.hpGain;
+      panicDelta = dish.panicDelta;
+      if (dish.ownerId === player._id) {
+        isOwnDish = true;
+      } else if (dish.ownerId) {
+        isRivalDish = true;
+        rivalOwnerId = dish.ownerId;
+      }
+    } else {
+      const consumed = consumeManifestPlate(manifest, player, true);
+      nextManifest = consumed.updated;
+      isOwnDish = consumed.isOwnPlate;
+      isRivalDish = consumed.isRivalPlate;
+      rivalOwnerId = consumed.plate?.ownerId;
+      if (consumed.plate) dishLabel = getPlateLabel(consumed.plate.plateId);
+    }
+
+    const ownPlateBonus =
+      GAME_CONFIG.OWN_PLATE_HUNGER_GAIN - GAME_CONFIG.RATION_HUNGER_GAIN;
+    const totalHungerGain = baseHungerGain + (isOwnDish ? ownPlateBonus : 0);
+    const nextHp =
+      hpGain > 0 && player.hp < GAME_CONFIG.MAX_HP
+        ? Math.min(GAME_CONFIG.MAX_HP, player.hp + hpGain)
+        : player.hp;
+    let newPanic = clamp(player.panic + panicDelta, 0, GAME_CONFIG.MAX_PANIC);
     let nextCodeBroken = Boolean(player.codeBroken);
     let nextQuota = player.gluttonQuota ?? 0;
-    let actionText = "ATE RATION";
+    let actionText = `ATE ${dishLabel}`;
 
-    if (consumed.isOwnPlate) {
+    if (isOwnDish) {
       newPanic = clamp(
         newPanic - GAME_CONFIG.OWN_PLATE_PANIC_RELIEF,
         0,
         GAME_CONFIG.MAX_PANIC
       );
-      actionText = "ATE OWN PLATE";
-    } else if (consumed.isRivalPlate && consumed.plate?.ownerId) {
+      actionText = "ATE OWN DISH";
+    } else if (isRivalDish && rivalOwnerId) {
       nextCodeBroken = true;
       if (player.role === "GLUTTON") nextQuota += 1;
-      actionText = "ATE RIVAL PLATE";
+      actionText = "ATE RIVAL DISH";
       await logEvent(ctx, {
         roomId: room._id,
         day: room.day,
         type: "ALARM",
-        text: `THEFT RECEIPT // YOUR ${getPlateLabel(consumed.plate.plateId)} WAS TAKEN ON ${formatFloorCode(player.floor)}.`,
+        text: `THEFT RECEIPT // YOUR ${dishLabel} WAS EATEN ON ${formatFloorCode(player.floor)}.`,
         floor: player.floor,
-        visibleOnlyTo: consumed.plate.ownerId,
+        visibleOnlyTo: rivalOwnerId,
         createdAt: now + 1,
       });
-    } else if (consumed.isGhostPlate) {
+    } else {
       newPanic = clamp(newPanic + 10, 0, GAME_CONFIG.MAX_PANIC);
-      actionText = "ATE EMPTY SEAT PLATE";
+      actionText = "ATE EMPTY SEAT DISH";
       await logEvent(ctx, {
         roomId: room._id,
         day: room.day,
         type: "SYSTEM",
-        text: `EMPTY SEAT PLATE CONSUMED (+${GAME_CONFIG.RATION_HUNGER_GAIN} HGR, +10 PANIC GUILT).`,
+        text: `EMPTY SEAT DISH CONSUMED (+${totalHungerGain} HGR, +10 PANIC GUILT).`,
         floor: player.floor,
         visibleOnlyTo: player._id,
         createdAt: now + 1,
       });
     }
 
+    const nextRationsRemaining =
+      nextDishes && nextDishes.length > 0
+        ? nextDishes.filter((d) => !d.eaten).length
+        : Math.max(0, room.rationsRemaining - 1);
+
     await ctx.db.patch(room._id, {
-      rationsRemaining: room.rationsRemaining - 1,
-      manifest: consumed.updated,
-      poisonedNextRation: poisoned ? false : room.poisonedNextRation,
-      poisonedByPlayerId: poisoned ? undefined : room.poisonedByPlayerId,
+      rationsRemaining: nextRationsRemaining,
+      manifest: nextManifest,
+      poisonedNextRation: globalPoisoned ? false : room.poisonedNextRation,
+      poisonedByPlayerId: globalPoisoned ? undefined : room.poisonedByPlayerId,
       tableDishes: nextDishes,
     });
 
     await ctx.db.patch(player._id, {
-      hunger: clamp(player.hunger + hungerGain, 0, GAME_CONFIG.MAX_HUNGER),
+      hp: nextHp,
+      hunger: clamp(player.hunger + totalHungerGain, 0, GAME_CONFIG.MAX_HUNGER),
       panic: newPanic,
-      poisonedPending: player.poisonedPending || poisoned,
+      poisonedPending: player.poisonedPending || gotPoisoned,
       codeBroken: nextCodeBroken,
       gluttonQuota: nextQuota,
       lastAction: actionText,
@@ -2700,32 +2946,74 @@ export const hoardRation = mutation({
       throw new Error("ALREADY HOLDING AN UNSEALED PLATE — WAIT FOR LOCKDOWN");
     }
 
-    const nextDishes = markDishEaten(room, player, args.dishId);
-    const poisoned = room.poisonedNextRation;
+    const picked = pickTableDish(room, player, args.dishId);
+    const dish = picked ? picked.dishes[picked.index] : null;
+    const nextDishes = picked
+      ? picked.dishes.map((d, idx) =>
+          idx === picked.index
+            ? {
+                ...d,
+                eaten: true,
+                eatenBy: player.nickname,
+                eatenFloor: player.floor,
+                poisoned: false,
+                poisonedByPlayerId: undefined,
+              }
+            : d
+        )
+      : room.tableDishes;
+
+    const dishPoisoned = Boolean(dish?.poisoned);
+    const globalPoisoned = Boolean(room.poisonedNextRation);
+    const gotPoisoned = dishPoisoned || globalPoisoned;
+
     const manifest = (room.manifest as ManifestEntry[] | undefined) ?? [];
-    const consumed = consumeManifestPlate(manifest, player, false);
+    let nextManifest: ManifestEntry[];
+    let isRivalDish = false;
+    let rivalOwnerId: PlayerId | undefined;
+    let dishLabel = "RATION PLATE";
+
+    if (picked && dish) {
+      nextManifest = syncManifestForDish(manifest, picked.index, player.floor);
+      dishLabel = dish.label;
+      if (dish.ownerId && dish.ownerId !== player._id) {
+        isRivalDish = true;
+        rivalOwnerId = dish.ownerId;
+      }
+    } else {
+      const consumed = consumeManifestPlate(manifest, player, false);
+      nextManifest = consumed.updated;
+      isRivalDish = consumed.isRivalPlate;
+      rivalOwnerId = consumed.plate?.ownerId;
+      if (consumed.plate) dishLabel = getPlateLabel(consumed.plate.plateId);
+    }
+
     const st = getStats(player);
+    const nextRationsRemaining =
+      nextDishes && nextDishes.length > 0
+        ? nextDishes.filter((d) => !d.eaten).length
+        : Math.max(0, room.rationsRemaining - 1);
 
     await ctx.db.patch(room._id, {
-      rationsRemaining: room.rationsRemaining - 1,
-      manifest: consumed.updated,
-      poisonedNextRation: poisoned ? false : room.poisonedNextRation,
-      poisonedByPlayerId: poisoned ? undefined : room.poisonedByPlayerId,
+      rationsRemaining: nextRationsRemaining,
+      manifest: nextManifest,
+      poisonedNextRation: globalPoisoned ? false : room.poisonedNextRation,
+      poisonedByPlayerId: globalPoisoned ? undefined : room.poisonedByPlayerId,
       tableDishes: nextDishes,
       weightAlarmFloor: player.floor,
       weightAlarmAt: now,
     });
 
     let nextCodeBroken = Boolean(player.codeBroken);
-    if (consumed.isRivalPlate && consumed.plate?.ownerId) {
+    if (isRivalDish && rivalOwnerId) {
       nextCodeBroken = true;
       await logEvent(ctx, {
         roomId: room._id,
         day: room.day,
         type: "ALARM",
-        text: `THEFT RECEIPT // YOUR ${getPlateLabel(consumed.plate.plateId)} WAS PULLED FROM ${formatFloorCode(player.floor)}.`,
+        text: `THEFT RECEIPT // YOUR ${dishLabel} WAS PULLED FROM ${formatFloorCode(player.floor)}.`,
         floor: player.floor,
-        visibleOnlyTo: consumed.plate.ownerId,
+        visibleOnlyTo: rivalOwnerId,
         createdAt: now + 1,
       });
     }
@@ -2734,8 +3022,10 @@ export const hoardRation = mutation({
       pendingThermal: true,
       weightPenalty: true,
       codeBroken: nextCodeBroken,
-      poisonedPending: player.poisonedPending || poisoned,
+      poisonedPending: player.poisonedPending || gotPoisoned,
       lastAction: "STASHED UNSEALED PLATE",
+      pose: "EAT",
+      poseUntil: now + 900,
       stats: { ...st, hoardsTriggered: st.hoardsTriggered + 1 },
     });
 
@@ -2830,6 +3120,8 @@ export const scrapeTray = mutation({
         GAME_CONFIG.MAX_PANIC
       ),
       lastAction: `SCRAPED TRAY (+${hungerGain} HGR)`,
+      pose: "EAT",
+      poseUntil: now + 700,
       stats: { ...st, scrapsTaken: st.scrapsTaken + 1 },
     });
 
@@ -2911,6 +3203,7 @@ export const shoveCellmate = mutation({
       GAME_CONFIG.MAX_PANIC
     );
     const st = getStats(player);
+    const melee = computeMeleeSpot(cellmate);
 
     await ctx.db.patch(player._id, {
       shoveUsedThisDrop: true,
@@ -2918,6 +3211,11 @@ export const shoveCellmate = mutation({
       panic: attkNewPanic,
       codeBroken: player.codeBroken || !selfDef,
       lastAction: `SHOVED ${cellmate.nickname}`,
+      posX: melee.x,
+      posY: melee.y,
+      facing: melee.facing,
+      pose: "STRIKE",
+      poseUntil: now + 700,
       stats: { ...st, damageDealt: st.damageDealt + GAME_CONFIG.SHOVE_DROP_DMG },
     });
 
@@ -2940,10 +3238,17 @@ export const shoveCellmate = mutation({
         now + 1
       );
     } else {
+      const kb = computeShoveKnockback(cellmate);
+      const shovedUntil = now + GAME_CONFIG.SHOVE_KNOCKBACK_MS;
       await ctx.db.patch(cellmate._id, {
         hp: vicNewHp,
         panic: vicNewPanic,
-        shovedUntil: now + GAME_CONFIG.SHOVE_KNOCKBACK_MS,
+        shovedUntil,
+        posX: kb.x,
+        posY: kb.y,
+        facing: kb.facing,
+        pose: "RESTRAINED",
+        poseUntil: shovedUntil,
         attackedByIdsToday: appendUniqueId(
           cellmate.attackedByIdsToday,
           player._id
@@ -2959,6 +3264,10 @@ export const shoveCellmate = mutation({
           freshRoom.manifest as ManifestEntry[] | undefined,
           player
         );
+        const updatedDishes = markVictimDishesGhost(
+          freshRoom.tableDishes,
+          player
+        );
         await ctx.db.patch(player._id, {
           hp: 0,
           alive: false,
@@ -2967,7 +3276,10 @@ export const shoveCellmate = mutation({
           lastAction: "COLLAPSED",
           deathReason: "SHOVE RECOIL COLLAPSE",
         });
-        await ctx.db.patch(room._id, { manifest: updatedManifest });
+        await ctx.db.patch(room._id, {
+          manifest: updatedManifest,
+          tableDishes: updatedDishes,
+        });
         await logEvent(ctx, {
           roomId: room._id,
           day: room.day,
@@ -3034,6 +3346,7 @@ export const brawlCellmate = mutation({
       GAME_CONFIG.MAX_PANIC
     );
     const st = getStats(player);
+    const melee = computeMeleeSpot(cellmate);
 
     await ctx.db.patch(room._id, {
       bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
@@ -3046,6 +3359,11 @@ export const brawlCellmate = mutation({
       bloodStained: true,
       codeBroken: player.codeBroken || !selfDef,
       lastAction: `BRAWLED ${cellmate.nickname}`,
+      posX: melee.x,
+      posY: melee.y,
+      facing: melee.facing,
+      pose: "STRIKE",
+      poseUntil: now + 900,
       stats: {
         ...st,
         damageDealt: st.damageDealt + GAME_CONFIG.BRAWL_LOCKDOWN_DMG,
@@ -3111,6 +3429,7 @@ export const brawlCellmate = mutation({
             freshRoom.manifest as ManifestEntry[] | undefined,
             player
           ),
+          tableDishes: markVictimDishesGhost(freshRoom.tableDishes, player),
         });
         await logEvent(ctx, {
           roomId: room._id,
@@ -3373,6 +3692,37 @@ export const useItem = mutation({
         throw new Error("NO RATIONS ON THE SLAB TO LACE");
       }
 
+      const picked = pickTableDish(room, player, args.dishId);
+      if (picked) {
+        const targetDish = picked.dishes[picked.index];
+        if (targetDish.poisoned && targetDish.poisonedByPlayerId === player._id) {
+          throw new Error(`YOU ALREADY LACED ${targetDish.label}`);
+        }
+        const nextDishes = picked.dishes.map((d, idx) =>
+          idx === picked.index
+            ? { ...d, poisoned: true, poisonedByPlayerId: player._id }
+            : d
+        );
+        await ctx.db.patch(room._id, { tableDishes: nextDishes });
+        await ctx.db.patch(player._id, {
+          itemChargesLeft: player.itemChargesLeft - 1,
+          lastAction: `LACED ${targetDish.label}`,
+          pose: "EAT",
+          poseUntil: now + 800,
+        });
+        await logEvent(ctx, {
+          roomId: room._id,
+          day: room.day,
+          type: "SYSTEM",
+          text: `TAINTED CAN APPLIED // LACED ${targetDish.label} (-${GAME_CONFIG.TAINTED_CAN_DAMAGE} HP AT LOCKDOWN + -${GAME_CONFIG.TAINTED_CAN_DOT_DAMAGE} HP/PURGE).`,
+          floor: player.floor,
+          visibleOnlyTo: player._id,
+          createdAt: now,
+        });
+        return null;
+      }
+
+      // Fallback only when tableDishes is empty
       await ctx.db.patch(room._id, { poisonedNextRation: true, poisonedByPlayerId: player._id });
       await ctx.db.patch(player._id, {
         itemChargesLeft: player.itemChargesLeft - 1,
@@ -3501,6 +3851,7 @@ export const useItem = mutation({
         GAME_CONFIG.MAX_PANIC
       );
       const st = getStats(player);
+      const melee = computeMeleeSpot(cellmate);
 
       await ctx.db.patch(room._id, {
         bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
@@ -3511,6 +3862,11 @@ export const useItem = mutation({
         bloodStained: true,
         codeBroken: player.codeBroken || !selfDef,
         lastAction: "CROWBAR STRIKE",
+        posX: melee.x,
+        posY: melee.y,
+        facing: melee.facing,
+        pose: "STRIKE",
+        poseUntil: now + 900,
         stats: {
           ...st,
           damageDealt: st.damageDealt + GAME_CONFIG.CROWBAR_DAMAGE,
@@ -3867,7 +4223,12 @@ export const resetMatch = mutation({
       } else {
         const slot = CELL_WORLD.LOBBY_SLOTS[i % CELL_WORLD.LOBBY_SLOTS.length];
         await ctx.db.patch(p._id, {
-          ...createFreshPlayerFields(p.item, p.chosenPlate ?? CHOSEN_PLATES[i % CHOSEN_PLATES.length].id, p.joinedAt),
+          ...createFreshPlayerFields(
+            p.item,
+            p.chosenPlate ?? CHOSEN_PLATES[i % CHOSEN_PLATES.length].id,
+            p.joinedAt,
+            resolvePlayerDishKind(p, i)
+          ),
           posX: slot.x,
           posY: slot.y,
           facing: slot.facing,
@@ -3987,6 +4348,10 @@ export const getRoomState = query({
         lastAction: p.lastAction,
         // Additive V2.0 fields (strictly leak-guarded)
         chosenPlate: p.chosenPlate,
+        preferredDish:
+          p.preferredDish && isValidDishKind(p.preferredDish)
+            ? p.preferredDish
+            : defaultDishKindForIndex(0),
         scar: p.scar ?? null,
         bloodStained: Boolean(p.bloodStained),
         lockdownReady: Boolean(p.lockdownReady),
@@ -4335,19 +4700,15 @@ export const getRoomState = query({
         manifest: manifestClient,
         scrapedThisDrop: room.scrapedFloor === room.slabFloor,
         poisonedBySelf: Boolean(
-          room.poisonedNextRation && room.poisonedByPlayerId === selfDoc._id
+          (room.poisonedNextRation && room.poisonedByPlayerId === selfDoc._id) ||
+            (room.tableDishes ?? []).some(
+              (d) =>
+                !d.eaten && d.poisoned && d.poisonedByPlayerId === selfDoc._id
+            )
         ),
         tableDishes: (room.tableDishes ?? []).map((d) => ({
           id: d.id,
-          kind: d.kind as
-            | "ROAST_FOWL"
-            | "RIB_ROAST"
-            | "STEW_POT"
-            | "BREAD_LOAF"
-            | "FRUIT_BOWL"
-            | "CAKE_TIER"
-            | "WINE_DECANT"
-            | "CANNED_HASH",
+          kind: d.kind as DishKind,
           label: d.label,
           normX: d.normX,
           normY: d.normY,
@@ -4357,6 +4718,11 @@ export const getRoomState = query({
           eaten: d.eaten,
           eatenBy: d.eatenBy,
           eatenFloor: d.eatenFloor,
+          ownerLabel: d.ownerLabel,
+          isOwnDish: Boolean(d.ownerId && d.ownerId === selfDoc._id),
+          poisonedBySelf: Boolean(
+            d.poisoned && d.poisonedByPlayerId === selfDoc._id
+          ),
         })),
       },
       events: trimmedEvents,
@@ -4372,16 +4738,6 @@ export const getRoomState = query({
     };
   },
 });
-
-function markDishEaten(room: RoomDoc, player: PlayerDoc, dishId?: string) {
-  const chosen = pickTableDish(room, player, dishId);
-  if (!chosen) return room.tableDishes;
-  return chosen.dishes.map((d, idx) =>
-    idx === chosen.index
-      ? { ...d, eaten: true, eatenBy: player.nickname, eatenFloor: player.floor }
-      : d
-  );
-}
 
 export const setMaxDays = mutation({
   args: { roomId: v.id("rooms"), sessionId: v.string(), maxDays: v.number() },

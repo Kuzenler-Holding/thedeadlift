@@ -41,6 +41,7 @@ export interface ConcreteCellCanvasProps {
   actions?: GameActions;
   now: number;
   projectedLobbyBots?: readonly { id: string; nickname: string; slotIndex: number }[];
+  onNearestDishChange?: (dishId: string | null) => void;
   className?: string;
 }
 
@@ -78,7 +79,7 @@ interface DustMote {
 }
 
 interface PendingTableAction {
-  kind: "EAT" | "HOARD" | "CLOCHE";
+  kind: "EAT" | "HOARD" | "CLOCHE" | "SHOVE" | "BRAWL" | "SCRAPE" | "PASS_DOWN";
   dishId?: string;
   targetX: number;
   targetY: number;
@@ -174,6 +175,7 @@ export function ConcreteCellCanvas({
   actions,
   now,
   projectedLobbyBots = [],
+  onNearestDishChange,
   className = "",
 }: ConcreteCellCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -182,16 +184,21 @@ export function ConcreteCellCanvas({
   const nowRef = useRef<number>(now);
   const modeRef = useRef<ConcreteCellMode>(mode);
   const projectedBotsRef = useRef(projectedLobbyBots);
+  const onNearestDishChangeRef = useRef(onNearestDishChange);
 
   roomRef.current = room;
   actionsRef.current = actions;
   nowRef.current = now;
   modeRef.current = mode;
   projectedBotsRef.current = projectedLobbyBots;
+  onNearestDishChangeRef.current = onNearestDishChange;
 
   const keysRef = useRef<Set<string>>(new Set());
   const hoverDishIdRef = useRef<string | null>(null);
   const hoverClocheRef = useRef<boolean>(false);
+  const hoverCellmateIdRef = useRef<string | null>(null);
+  const hoverHoleRef = useRef<boolean>(false);
+  const lastNearestDishIdRef = useRef<string | null>(null);
   const pointerWorldRef = useRef<{ x: number; y: number } | null>(null);
   const camRef = useRef<SmartCameraState>({
     x: 0,
@@ -224,6 +231,7 @@ export function ConcreteCellCanvas({
   });
   const prevAlarmRef = useRef<number | null>(null);
   const prevStrikeStampRef = useRef<number>(0);
+  const prevCellmateSnapRef = useRef<{ id: string; hp: number; shovedUntil: number } | null>(null);
 
   const spawnFloatingText = (
     x: number,
@@ -272,6 +280,51 @@ export function ConcreteCellCanvas({
     }
   };
 
+  const triggerScrapeFeedback = (av: LocalAvatarState, r: ClientRoomState) => {
+    const crowbarBonus =
+      r.self.item === "CROWBAR" && r.self.itemChargesLeft > 0
+        ? GAME_CONFIG.SCRAPE_CROWBAR_BONUS
+        : 0;
+    const gain = GAME_CONFIG.SCRAPE_HUNGER_GAIN + crowbarBonus;
+    pitAudio.playScrapeGrate();
+    camRef.current.shake = Math.max(camRef.current.shake, 0.32);
+    spawnBurst(0, 0, 24, "#858479", 10, 50);
+    spawnFloatingText(av.x, av.y, 76, `+${gain} HGR SCRAP`, "#D4A72C");
+  };
+
+  const triggerPassDownFeedback = (av: LocalAvatarState) => {
+    pitAudio.playClick();
+    spawnBurst(0, 0, 4, "#D4A72C", 10, 42);
+    spawnFloatingText(av.x, av.y, 76, "PASSED DOWN", "#B8C94A");
+  };
+
+  const triggerShoveFeedback = (targetX: number, targetY: number) => {
+    pitAudio.playShoveThud();
+    camRef.current.shake = Math.max(camRef.current.shake, 0.65);
+    spawnBurst(targetX, targetY, 30, "#858479", 12, 65);
+    spawnFloatingText(
+      targetX,
+      targetY,
+      82,
+      `SHOVE -${GAME_CONFIG.SHOVE_DROP_DMG} HP`,
+      "#D4A72C"
+    );
+  };
+
+  const triggerBrawlFeedback = (targetX: number, targetY: number) => {
+    pitAudio.playBrawlImpact();
+    camRef.current.shake = Math.max(camRef.current.shake, 0.85);
+    spawnBurst(targetX, targetY, 32, "#C62828", 16, 78);
+    spawnBurst(targetX, targetY, 26, "#7A1919", 10, 52);
+    spawnFloatingText(
+      targetX,
+      targetY,
+      84,
+      `BRAWL -${GAME_CONFIG.BRAWL_LOCKDOWN_DMG} HP`,
+      "#C62828"
+    );
+  };
+
   // Trigger camera shake & crumbs when slab locks onto player's floor or alarm trips
   useEffect(() => {
     if (!room) return;
@@ -283,6 +336,28 @@ export function ConcreteCellCanvas({
       prevAlarmRef.current = room.slab.weightAlarmAt;
     }
   }, [room?.slab.weightAlarmAt]);
+
+  // Trigger blood particles & shake when cellmate takes melee hit from hotkey [X] or strike
+  useEffect(() => {
+    if (!room || mode !== "MATCH" || !room.cellmate) {
+      prevCellmateSnapRef.current = null;
+      return;
+    }
+    const cm = room.cellmate;
+    const prev = prevCellmateSnapRef.current;
+    if (prev && prev.id === cm.id && cm.hp < prev.hp) {
+      const other = otherAvatarsRef.current.get(cm.id);
+      const tx = other?.x ?? cm.posX;
+      const ty = other?.y ?? cm.posY;
+      camRef.current.shake = Math.max(camRef.current.shake, 0.65);
+      spawnBurst(tx, ty, 30, "#C62828", 12, 68);
+    }
+    prevCellmateSnapRef.current = {
+      id: cm.id,
+      hp: cm.hp,
+      shovedUntil: cm.shovedUntil ?? 0,
+    };
+  }, [room?.cellmate?.id, room?.cellmate?.hp, room?.cellmate?.shovedUntil, mode]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -316,31 +391,53 @@ export function ConcreteCellCanvas({
 
       const r = roomRef.current;
       const acts = actionsRef.current;
-      if (!r || !acts || modeRef.current !== "MATCH") return;
-      if (!r.self.alive || r.phase !== "DROP" || r.slab.currentFloor !== r.self.floor) {
+      if (!r || !acts || modeRef.current !== "MATCH" || !r.self.alive) return;
+
+      const av = localAvatarRef.current;
+
+      // LOCKDOWN central hole free PASS RATION DOWN
+      if (r.phase === "LOCKDOWN") {
+        if (
+          key === "g" &&
+          r.self.pocketRations > 0 &&
+          r.self.floor < r.totalFloors
+        ) {
+          e.preventDefault();
+          triggerPassDownFeedback(av);
+          void acts.passRationDown?.();
+        }
         return;
       }
 
-      const av = localAvatarRef.current;
+      if (r.phase !== "DROP" || r.slab.currentFloor !== r.self.floor) {
+        return;
+      }
+
       if (key === "e") {
-        const hovered = r.slab.tableDishes.find(
-          (d) => d.id === hoverDishIdRef.current && isDishReachable(av.x, av.y, d)
-        );
-        const dish =
-          hovered ?? getNearestReachableDish(av.x, av.y, r.slab.tableDishes);
-        if (dish) {
-          e.preventDefault();
-          pitAudio.playEat();
-          spawnBurst(
-            dishNormToWorld(dish.normX, dish.normY).x,
-            dishNormToWorld(dish.normX, dish.normY).y,
-            26,
-            "#D4A72C",
-            10,
-            45
+        if (r.slab.rationsRemaining > 0) {
+          const hovered = r.slab.tableDishes.find(
+            (d) => d.id === hoverDishIdRef.current && isDishReachable(av.x, av.y, d)
           );
-          spawnFloatingText(av.x, av.y, 76, `+${dish.hungerGain} HGR`, "#B8C94A");
-          void acts.takeRation(dish.id);
+          const dish =
+            hovered ?? getNearestReachableDish(av.x, av.y, r.slab.tableDishes);
+          if (dish) {
+            e.preventDefault();
+            pitAudio.playEat();
+            spawnBurst(
+              dishNormToWorld(dish.normX, dish.normY).x,
+              dishNormToWorld(dish.normX, dish.normY).y,
+              26,
+              "#D4A72C",
+              10,
+              45
+            );
+            spawnFloatingText(av.x, av.y, 76, `+${dish.hungerGain} HGR`, "#B8C94A");
+            void acts.takeRation(dish.id);
+          }
+        } else if (!r.slab.scrapedThisDrop) {
+          e.preventDefault();
+          triggerScrapeFeedback(av, r);
+          void acts.scrapeTray?.();
         }
       } else if (key === "r") {
         const hovered = r.slab.tableDishes.find(
@@ -434,7 +531,9 @@ export function ConcreteCellCanvas({
         const floorKey = `${r.phase}:${r.self.floor}:${r.day}`;
         const prevKey = `${av.lastPhase}:${av.lastFloor}`;
         if (
-          (r.phase === "CHAPTER_CARD" || r.phase === "DROP") &&
+          (r.phase === "CHAPTER_CARD" ||
+            r.phase === "PRE_DROP" ||
+            r.phase === "DROP") &&
           av.lastFloor !== r.self.floor &&
           r.self.floor > 0
         ) {
@@ -480,12 +579,38 @@ export function ConcreteCellCanvas({
             moveY = dy / dist;
           } else {
             av.target = null;
-            // Execute queued direct-in-room dish click on arrival
+            // Execute queued direct-in-room action on arrival
             if (av.pendingAction && r && actionsRef.current) {
               const pa = av.pendingAction;
               av.pendingAction = null;
               av.facing = facingToward(av.x, av.y, 0, 0);
-              if (r.phase === "DROP" && r.slab.currentFloor === r.self.floor) {
+              if (pa.kind === "SHOVE" && r.phase === "DROP" && !r.self.shoveUsedThisDrop) {
+                const cm = r.cellmate;
+                const tx = cm ? otherAvatarsRef.current.get(cm.id)?.x ?? cm.posX : av.x;
+                const ty = cm ? otherAvatarsRef.current.get(cm.id)?.y ?? cm.posY : av.y;
+                av.facing = facingToward(av.x, av.y, tx, ty);
+                triggerShoveFeedback(tx, ty);
+                void actionsRef.current.shoveCellmate?.();
+              } else if (
+                pa.kind === "BRAWL" &&
+                r.phase === "LOCKDOWN" &&
+                !r.self.brawlUsedThisLockdown
+              ) {
+                const cm = r.cellmate;
+                const tx = cm ? otherAvatarsRef.current.get(cm.id)?.x ?? cm.posX : av.x;
+                const ty = cm ? otherAvatarsRef.current.get(cm.id)?.y ?? cm.posY : av.y;
+                av.facing = facingToward(av.x, av.y, tx, ty);
+                triggerBrawlFeedback(tx, ty);
+                void actionsRef.current.brawlCellmate?.();
+              } else if (
+                pa.kind === "PASS_DOWN" &&
+                r.phase === "LOCKDOWN" &&
+                r.self.pocketRations > 0 &&
+                r.self.floor < r.totalFloors
+              ) {
+                triggerPassDownFeedback(av);
+                void actionsRef.current.passRationDown?.();
+              } else if (r.phase === "DROP" && r.slab.currentFloor === r.self.floor) {
                 if (pa.kind === "EAT" && pa.dishId) {
                   pitAudio.playEat();
                   const d = r.slab.tableDishes.find((it) => it.id === pa.dishId);
@@ -505,6 +630,13 @@ export function ConcreteCellCanvas({
                   spawnBurst(0, 0, 32, "#D4A72C", 16, 70);
                   spawnFloatingText(0, 0, 82, "CLOCHE BREACHED!", "#D4A72C");
                   void actionsRef.current.crackContrabandTray();
+                } else if (
+                  pa.kind === "SCRAPE" &&
+                  r.slab.rationsRemaining === 0 &&
+                  !r.slab.scrapedThisDrop
+                ) {
+                  triggerScrapeFeedback(av, r);
+                  void actionsRef.current.scrapeTray?.();
                 }
               }
             }
@@ -544,6 +676,30 @@ export function ConcreteCellCanvas({
         ) {
           av.facing = facingToward(av.x, av.y, 0, 0);
         }
+      }
+
+      // Emit nearest reachable / hovered dishId so TacticalCockpit can target TAINTED_CAN (LACE_SLAB)
+      let nextNearestDishId: string | null = null;
+      if (
+        curMode === "MATCH" &&
+        r &&
+        r.self.alive &&
+        r.phase === "DROP" &&
+        r.slab.currentFloor === r.self.floor
+      ) {
+        const hoveredReachable = r.slab.tableDishes.find(
+          (d) =>
+            !d.eaten &&
+            d.id === hoverDishIdRef.current &&
+            isDishReachable(av.x, av.y, d)
+        );
+        const nearest =
+          hoveredReachable ?? getNearestReachableDish(av.x, av.y, r.slab.tableDishes);
+        nextNearestDishId = nearest?.id ?? null;
+      }
+      if (nextNearestDishId !== lastNearestDishIdRef.current) {
+        lastNearestDishIdRef.current = nextNearestDishId;
+        onNearestDishChangeRef.current?.(nextNearestDishId);
       }
 
       // 2. Smart Dead-Zone Room Camera
@@ -615,7 +771,7 @@ export function ConcreteCellCanvas({
             slabOffsetZ = -480 + up * 1160;
           }
         } else {
-          // Spectator / slab above/below glimpse? Keep abyss open!
+          // PRE_DROP / LOCKDOWN / slab elsewhere: keep abyss open
           slabVisible = false;
         }
       }
@@ -638,6 +794,21 @@ export function ConcreteCellCanvas({
       ctx.fillStyle = "#080a09";
       ctx.fillRect(0, 0, width, height);
 
+      const floorToRender =
+        curMode === "MATCH" && r
+          ? r.self.alive
+            ? r.self.floor
+            : r.activeCctv?.targetFloor ??
+              (r.slab.currentFloor > 0 ? r.slab.currentFloor : 1)
+          : curMode === "TITLE"
+            ? 3
+            : 0;
+
+      const renderedFloorView =
+        curMode === "MATCH" && r
+          ? r.floors.find((f) => f.floor === floorToRender) ?? null
+          : null;
+
       const isAlarmFlashing =
         curMode === "MATCH" &&
         r !== null &&
@@ -645,32 +816,52 @@ export function ConcreteCellCanvas({
         wallNow - r.slab.weightAlarmAt < 4500 &&
         Math.sin(perfNow * 0.016) > 0;
 
-      const isCctvWatched =
+      const isCctvWatched = Boolean(renderedFloorView?.isCctvWatched);
+      const hasBloodDecal = Boolean(renderedFloorView?.hasBloodDecal);
+      const isHoistLocked = Boolean(renderedFloorView?.isHoistLocked);
+      const isPreDrop = curMode === "MATCH" && r?.phase === "PRE_DROP";
+      const activeThermalMode: "SCORCH" | "CRYO_FREEZE" | null =
         curMode === "MATCH" &&
         r !== null &&
-        (r.floors.find((f) => f.floor === r.self.floor)?.isCctvWatched ?? false);
+        r.self.alive &&
+        r.self.pendingThermal &&
+        r.phase === "LOCKDOWN"
+          ? r.thermalMode === "CRYO_FREEZE"
+            ? "CRYO_FREEZE"
+            : "SCORCH"
+          : null;
 
       // Draw concrete room architecture (matching Screenshot 2)
-      const displayFloor =
-        curMode === "MATCH" && r && r.self.floor > 0
-          ? r.self.floor
-          : curMode === "TITLE"
-            ? 3
-            : 0;
-
       drawConcreteRoomShell(
         ctx,
         proj,
         concretePattern,
-        displayFloor,
+        floorToRender,
         isAlarmFlashing,
         isCctvWatched,
         perfNow,
-        curMode
+        curMode,
+        hasBloodDecal,
+        activeThermalMode,
+        isPreDrop
       );
 
       // Draw central rectangular shaft cutout (abyss + steel guide cables)
-      drawCentralShaftAbyss(ctx, proj, r, curMode, perfNow);
+      const showPassDownPrompt = Boolean(
+        curMode === "MATCH" &&
+          r &&
+          r.phase === "LOCKDOWN" &&
+          r.self.alive &&
+          r.self.pocketRations > 0 &&
+          r.self.floor < r.totalFloors &&
+          (hoverHoleRef.current || isNearTable(av.x, av.y))
+      );
+      drawCentralShaftAbyss(ctx, proj, r, curMode, perfNow, {
+        isPreDrop,
+        isHoistLocked,
+        showPassDownPrompt,
+        passDownHovered: hoverHoleRef.current,
+      });
 
       // Back wall concrete bunk bed with rumpled sheet
       drawBackConcreteBunk(ctx, proj);
@@ -688,6 +879,10 @@ export function ConcreteCellCanvas({
           : r?.slab.tableDishes ?? [];
       const clocheIntact =
         curMode === "TITLE" ? true : r?.slab.contrabandIntact ?? false;
+      const rationsRemaining =
+        curMode === "TITLE"
+          ? TITLE_SHOWCASE_DISHES.filter((d) => !d.eaten).length
+          : r?.slab.rationsRemaining ?? 0;
 
       // Draw Slab clipped properly inside the hole when dropping below floor level
       const slabDrawEntry = () => {
@@ -705,7 +900,9 @@ export function ConcreteCellCanvas({
           hoverDishIdRef.current,
           hoverClocheRef.current,
           perfNow,
-          r?.self.role === "SMUGGLER"
+          r?.self.role === "SMUGGLER",
+          Boolean(r?.slab.scrapedThisDrop),
+          rationsRemaining
         );
       };
 
@@ -838,12 +1035,7 @@ export function ConcreteCellCanvas({
           });
         }
       } else if (curMode === "MATCH" && r) {
-        // Show self + cellmate on player's floor (or active slab inmates if spectating)
-        const floorToRender = r.self.alive
-          ? r.self.floor
-          : r.slab.currentFloor > 0
-            ? r.slab.currentFloor
-            : 1;
+        // Show self + cellmate on player's floor (or spectated CCTV floor if dead)
         const roomInmates: ClientPlayerView[] = r.players.filter(
           (p) => p.floor === floorToRender
         );
@@ -898,6 +1090,22 @@ export function ConcreteCellCanvas({
                   ? "WALK"
                   : "IDLE";
 
+          // Click-to-engage tactical hover prompt for living cellmate
+          let engagePrompt: string | null = null;
+          if (
+            !p.isSelf &&
+            p.alive &&
+            r.self.alive &&
+            p.floor === r.self.floor &&
+            hoverCellmateIdRef.current === p.id
+          ) {
+            if (r.phase === "DROP" && !r.self.shoveUsedThisDrop) {
+              engagePrompt = "[CLICK/X] SHOVE";
+            } else if (r.phase === "LOCKDOWN" && !r.self.brawlUsedThisLockdown) {
+              engagePrompt = "[CLICK/X] BRAWL";
+            }
+          }
+
           drawEntities.push({
             sortY: drawY,
             draw: () =>
@@ -914,6 +1122,10 @@ export function ConcreteCellCanvas({
                 showLabel: true,
                 restrained: wallNow < p.restrainedUntil,
                 intimidated: wallNow < p.intimidatedUntil,
+                bloodStained: Boolean(p.bloodStained),
+                scar: p.scar ?? null,
+                engagePrompt,
+                perfNow,
               }),
           });
         }
@@ -926,7 +1138,16 @@ export function ConcreteCellCanvas({
       }
 
       // Overhead warm/cold volumetric light shafts & drifting dust motes
-      drawAtmosphericLighting(ctx, width, height, proj, dustMotes, perfNow, isAlarmFlashing);
+      drawAtmosphericLighting(
+        ctx,
+        width,
+        height,
+        proj,
+        dustMotes,
+        perfNow,
+        isAlarmFlashing,
+        isPreDrop
+      );
 
       // Update & render crumbs / impact particles
       const aliveParticles: Particle[] = [];
@@ -1014,7 +1235,14 @@ export function ConcreteCellCanvas({
   const hitTestTableTargets = (
     clientX: number,
     clientY: number
-  ): { dishId: string | null; hitCloche: boolean; world: { x: number; y: number } } | null => {
+  ): {
+    dishId: string | null;
+    hitCloche: boolean;
+    cellmateId: string | null;
+    hitHole: boolean;
+    hitEmptySlab: boolean;
+    world: { x: number; y: number };
+  } | null => {
     const canvas = canvasRef.current;
     const proj = lastProjRef.current;
     if (!canvas || !proj) return null;
@@ -1024,30 +1252,116 @@ export function ConcreteCellCanvas({
     const world = screenToWorld(sx, sy, proj);
     const r = roomRef.current;
 
-    if (
-      r &&
-      modeRef.current === "MATCH" &&
-      r.phase === "DROP" &&
-      r.slab.currentFloor === r.self.floor
-    ) {
-      // Check central silver cloche first
-      if (r.slab.contrabandIntact) {
-        const cScr = worldToScreen(0, 0, proj, 26);
-        if (Math.hypot(sx - cScr.x, sy - cScr.y) < 34 * cScr.scale) {
-          return { dishId: null, hitCloche: true, world };
+    if (r && modeRef.current === "MATCH" && r.self.alive) {
+      // Check live cellmate avatar for SHOVE (DROP) / BRAWL (LOCKDOWN)
+      const cm = r.cellmate;
+      const canEngage =
+        cm !== null &&
+        cm.alive &&
+        cm.floor === r.self.floor &&
+        ((r.phase === "DROP" && !r.self.shoveUsedThisDrop) ||
+          (r.phase === "LOCKDOWN" && !r.self.brawlUsedThisLockdown));
+      if (canEngage && cm) {
+        const other = otherAvatarsRef.current.get(cm.id);
+        const cx = other?.x ?? cm.posX;
+        const cy = other?.y ?? cm.posY;
+        const cmScr = worldToScreen(cx, cy, proj, 34);
+        if (Math.hypot(sx - cmScr.x, sy - cmScr.y) < 36 * cmScr.scale) {
+          return {
+            dishId: null,
+            hitCloche: false,
+            cellmateId: cm.id,
+            hitHole: false,
+            hitEmptySlab: false,
+            world,
+          };
         }
       }
-      // Check each uneaten dish on the banquet slab
-      for (const dish of r.slab.tableDishes) {
-        if (dish.eaten) continue;
-        const dw = dishNormToWorld(dish.normX, dish.normY);
-        const dScr = worldToScreen(dw.x, dw.y, proj, 24);
-        if (Math.hypot(sx - dScr.x, sy - dScr.y) < 30 * dScr.scale) {
-          return { dishId: dish.id, hitCloche: false, world };
+
+      if (r.phase === "DROP" && r.slab.currentFloor === r.self.floor) {
+        // Check central silver cloche first
+        if (r.slab.contrabandIntact) {
+          const cScr = worldToScreen(0, 0, proj, 26);
+          if (Math.hypot(sx - cScr.x, sy - cScr.y) < 34 * cScr.scale) {
+            return {
+              dishId: null,
+              hitCloche: true,
+              cellmateId: null,
+              hitHole: false,
+              hitEmptySlab: false,
+              world,
+            };
+          }
+        }
+        // Check each uneaten dish on the banquet slab
+        for (const dish of r.slab.tableDishes) {
+          if (dish.eaten) continue;
+          const dw = dishNormToWorld(dish.normX, dish.normY);
+          const dScr = worldToScreen(dw.x, dw.y, proj, 24);
+          if (Math.hypot(sx - dScr.x, sy - dScr.y) < 30 * dScr.scale) {
+            return {
+              dishId: dish.id,
+              hitCloche: false,
+              cellmateId: null,
+              hitHole: false,
+              hitEmptySlab: false,
+              world,
+            };
+          }
+        }
+        // Empty slab SCRAPE TRAY click target
+        const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
+        if (
+          r.slab.rationsRemaining === 0 &&
+          !r.slab.scrapedThisDrop &&
+          world.x >= minX - 10 &&
+          world.x <= maxX + 10 &&
+          world.y >= minY - 10 &&
+          world.y <= maxY + 10
+        ) {
+          return {
+            dishId: null,
+            hitCloche: false,
+            cellmateId: null,
+            hitHole: false,
+            hitEmptySlab: true,
+            world,
+          };
+        }
+      }
+
+      // LOCKDOWN central hole PASS DOWN hover/click target
+      if (
+        r.phase === "LOCKDOWN" &&
+        r.self.pocketRations > 0 &&
+        r.self.floor < r.totalFloors
+      ) {
+        const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
+        if (
+          world.x >= minX - 8 &&
+          world.x <= maxX + 8 &&
+          world.y >= minY - 8 &&
+          world.y <= maxY + 8
+        ) {
+          return {
+            dishId: null,
+            hitCloche: false,
+            cellmateId: null,
+            hitHole: true,
+            hitEmptySlab: false,
+            world,
+          };
         }
       }
     }
-    return { dishId: null, hitCloche: false, world };
+    return {
+      dishId: null,
+      hitCloche: false,
+      cellmateId: null,
+      hitHole: false,
+      hitEmptySlab: false,
+      world,
+    };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1055,6 +1369,8 @@ export function ConcreteCellCanvas({
     if (!hit) return;
     hoverDishIdRef.current = hit.dishId;
     hoverClocheRef.current = hit.hitCloche;
+    hoverCellmateIdRef.current = hit.cellmateId;
+    hoverHoleRef.current = hit.hitHole;
     pointerWorldRef.current = hit.world;
   };
 
@@ -1068,6 +1384,73 @@ export function ConcreteCellCanvas({
 
     const av = localAvatarRef.current;
     const isRightClick = e.button === 2;
+
+    // Click-to-engage live cellmate (SHOVE in DROP, BRAWL in LOCKDOWN)
+    if (
+      hit.cellmateId &&
+      r.cellmate &&
+      r.cellmate.id === hit.cellmateId &&
+      modeRef.current === "MATCH" &&
+      !isRightClick
+    ) {
+      const other = otherAvatarsRef.current.get(r.cellmate.id);
+      const tx = other?.x ?? r.cellmate.posX;
+      const ty = other?.y ?? r.cellmate.posY;
+      const dist = Math.hypot(tx - av.x, ty - av.y);
+      const kind = r.phase === "DROP" ? "SHOVE" : "BRAWL";
+      if (dist <= 58) {
+        av.facing = facingToward(av.x, av.y, tx, ty);
+        if (kind === "SHOVE") {
+          triggerShoveFeedback(tx, ty);
+          void acts.shoveCellmate?.();
+        } else {
+          triggerBrawlFeedback(tx, ty);
+          void acts.brawlCellmate?.();
+        }
+      } else {
+        const ang = Math.atan2(av.y - ty, av.x - tx);
+        const spot = clampToCellWalkable(tx + Math.cos(ang) * 44, ty + Math.sin(ang) * 44);
+        av.target = spot;
+        av.pendingAction = { kind, targetX: spot.x, targetY: spot.y };
+      }
+      return;
+    }
+
+    // Click central hole during LOCKDOWN to pass ration down
+    if (
+      hit.hitHole &&
+      modeRef.current === "MATCH" &&
+      r.phase === "LOCKDOWN" &&
+      !isRightClick
+    ) {
+      if (isNearTable(av.x, av.y)) {
+        triggerPassDownFeedback(av);
+        void acts.passRationDown?.();
+      } else {
+        const spot = getTablePerimeterSpot(0, 0.7);
+        av.target = { x: spot.x, y: spot.y };
+        av.pendingAction = { kind: "PASS_DOWN", targetX: spot.x, targetY: spot.y };
+      }
+      return;
+    }
+
+    // Click empty table during DROP to scrape tray
+    if (
+      hit.hitEmptySlab &&
+      modeRef.current === "MATCH" &&
+      r.phase === "DROP" &&
+      !isRightClick
+    ) {
+      if (isNearTable(av.x, av.y)) {
+        triggerScrapeFeedback(av, r);
+        void acts.scrapeTray?.();
+      } else {
+        const spot = getTablePerimeterSpot(0, 0.65);
+        av.target = { x: spot.x, y: spot.y };
+        av.pendingAction = { kind: "SCRAPE", targetX: spot.x, targetY: spot.y };
+      }
+      return;
+    }
 
     if (hit.hitCloche && r.slab.contrabandIntact && modeRef.current === "MATCH") {
       if (isNearTable(av.x, av.y)) {
@@ -1148,7 +1531,10 @@ function drawConcreteRoomShell(
   alarmFlashing: boolean,
   isCctvWatched: boolean,
   perfNow: number,
-  mode: ConcreteCellMode
+  mode: ConcreteCellMode,
+  hasBloodDecal: boolean,
+  thermalMode: "SCORCH" | "CRYO_FREEZE" | null,
+  isPreDrop: boolean
 ): void {
   const hw = CELL_WORLD.HALF_W;
   const hh = CELL_WORLD.HALF_H;
@@ -1198,6 +1584,37 @@ function drawConcreteRoomShell(
     ctx.moveTo(p0.x, p0.y);
     ctx.lineTo(p1.x, p1.y);
     ctx.stroke();
+  }
+
+  // Persistent dried-blood concrete smears on violent floors (fl.hasBloodDecal)
+  if (hasBloodDecal && mode === "MATCH") {
+    const smears = [
+      { x: -136, y: 124, rx: 32, ry: 12, rot: -0.25, a: 0.56 },
+      { x: -102, y: 146, rx: 16, ry: 7, rot: 0.4, a: 0.44 },
+      { x: 118, y: -128, rx: 28, ry: 11, rot: 0.2, a: 0.48 },
+      { x: -24, y: -132, rx: 20, ry: 8, rot: -0.1, a: 0.38 },
+      { x: 86, y: 138, rx: 14, ry: 6, rot: -0.5, a: 0.36 },
+    ];
+    for (const sm of smears) {
+      const sp = worldToScreen(sm.x, sm.y, proj, 0);
+      ctx.fillStyle = `rgba(110, 22, 22, ${sm.a})`;
+      ctx.beginPath();
+      ctx.ellipse(sp.x, sp.y, sm.rx * sp.scale, sm.ry * sp.scale, sm.rot, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "rgba(156, 30, 30, 0.55)";
+    for (const [dx, dy, r] of [
+      [-156, 112, 3.2],
+      [-94, 128, 2.4],
+      [134, -116, 2.8],
+      [-8, -118, 2.1],
+      [-120, 158, 2.2],
+    ]) {
+      const dp = worldToScreen(dx, dy, proj, 0);
+      ctx.beginPath();
+      ctx.arc(dp.x, dp.y, r * dp.scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // 2. Back Concrete Wall (cool pale hazy glow right above bunk bed like Screenshot 2)
@@ -1265,6 +1682,38 @@ function drawConcreteRoomShell(
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   drawPolygon(ctx, [lampTL, lampTR, lampBR, lampBL], "#fff0cf", "#3b2f1c", 2);
 
+  // Wall thermal vent slats (tinted amber-red on SCORCH, bone-steel on CRYO_FREEZE — ZERO cyan)
+  const ventRects = [
+    [
+      worldToScreen(-hw, -90, proj, 198),
+      worldToScreen(-hw, -18, proj, 198),
+      worldToScreen(-hw, -18, proj, 174),
+      worldToScreen(-hw, -90, proj, 174),
+    ],
+    [
+      worldToScreen(hw, -92, proj, 198),
+      worldToScreen(hw, -20, proj, 198),
+      worldToScreen(hw, -20, proj, 174),
+      worldToScreen(hw, -92, proj, 174),
+    ],
+  ];
+  const thermalPulse = 0.55 + Math.sin(perfNow * 0.009) * 0.3;
+  for (const vr of ventRects) {
+    const ventFill =
+      thermalMode === "SCORCH"
+        ? `rgba(198, 40, 40, ${0.38 + thermalPulse * 0.35})`
+        : thermalMode === "CRYO_FREEZE"
+          ? `rgba(228, 224, 211, ${0.28 + thermalPulse * 0.28})`
+          : "#161814";
+    const ventStroke =
+      thermalMode === "SCORCH"
+        ? "#d4a72c"
+        : thermalMode === "CRYO_FREEZE"
+          ? "#e4e0d3"
+          : "#2c3028";
+    drawPolygon(ctx, vr, ventFill, ventStroke, thermalMode ? 1.8 : 1);
+  }
+
   // Concrete noise texture overlay across whole shell
   if (noise) {
     ctx.save();
@@ -1283,6 +1732,47 @@ function drawConcreteRoomShell(
   ctx.lineTo(bR.x, bR.y);
   ctx.lineTo(fR.x, fR.y);
   ctx.stroke();
+
+  // In-canvas thermal cell edge/wall tint during 10s Thermal Containment Override
+  if (thermalMode === "SCORCH") {
+    const vgL = ctx.createLinearGradient(fL.x, 0, bL.x + 80, 0);
+    vgL.addColorStop(0, `rgba(198, 40, 40, ${0.22 * thermalPulse})`);
+    vgL.addColorStop(0.5, `rgba(212, 167, 44, ${0.1 * thermalPulse})`);
+    vgL.addColorStop(1, "rgba(0,0,0,0)");
+    drawPolygon(ctx, [tfL, tbL, bL, fL], vgL);
+    const vgR = ctx.createLinearGradient(fR.x, 0, bR.x - 80, 0);
+    vgR.addColorStop(0, `rgba(198, 40, 40, ${0.22 * thermalPulse})`);
+    vgR.addColorStop(0.5, `rgba(212, 167, 44, ${0.1 * thermalPulse})`);
+    vgR.addColorStop(1, "rgba(0,0,0,0)");
+    drawPolygon(ctx, [tbR, tfR, fR, bR], vgR);
+  } else if (thermalMode === "CRYO_FREEZE") {
+    // Stark bone-steel frost rime ONLY (zero cyan/blue)
+    const frL = ctx.createLinearGradient(fL.x, 0, bL.x + 90, 0);
+    frL.addColorStop(0, `rgba(228, 224, 211, ${0.22 * thermalPulse})`);
+    frL.addColorStop(0.55, `rgba(133, 132, 121, ${0.12 * thermalPulse})`);
+    frL.addColorStop(1, "rgba(0,0,0,0)");
+    drawPolygon(ctx, [tfL, tbL, bL, fL], frL);
+    const frR = ctx.createLinearGradient(fR.x, 0, bR.x - 90, 0);
+    frR.addColorStop(0, `rgba(228, 224, 211, ${0.22 * thermalPulse})`);
+    frR.addColorStop(0.55, `rgba(133, 132, 121, ${0.12 * thermalPulse})`);
+    frR.addColorStop(1, "rgba(0,0,0,0)");
+    drawPolygon(ctx, [tbR, tfR, fR, bR], frR);
+    // Faint bone-steel rime ticks near lower wall corners
+    ctx.strokeStyle = `rgba(228, 224, 211, ${0.32 * thermalPulse})`;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(bL.x, bL.y);
+    ctx.lineTo(bL.x + 48 * proj.baseScale, bL.y + 8 * proj.baseScale);
+    ctx.moveTo(bR.x, bR.y);
+    ctx.lineTo(bR.x - 48 * proj.baseScale, bR.y + 8 * proj.baseScale);
+    ctx.stroke();
+  }
+
+  // Subtle amber warning strobe across ceiling/walls during PRE_DROP
+  if (isPreDrop && Math.sin(perfNow * 0.008) > 0.25) {
+    ctx.fillStyle = "rgba(212, 167, 44, 0.06)";
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  }
 
   // Upper-left wall CCTV housing & blinking red REC LED when watched
   if (mode !== "TITLE") {
@@ -1423,7 +1913,13 @@ function drawCentralShaftAbyss(
   proj: RoomProjection,
   r: ClientRoomState | null,
   mode: ConcreteCellMode,
-  perfNow: number
+  perfNow: number,
+  opts: {
+    isPreDrop: boolean;
+    isHoistLocked: boolean;
+    showPassDownPrompt: boolean;
+    passDownHovered: boolean;
+  }
 ): void {
   const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
   const pad = 4;
@@ -1471,8 +1967,8 @@ function drawCentralShaftAbyss(
   }
 
   // 4 vertical corner steel guide rails
-  ctx.strokeStyle = "#343b32";
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = opts.isHoistLocked ? "#d4a72c" : "#343b32";
+  ctx.lineWidth = opts.isHoistLocked ? 2.5 : 2;
   for (const [cx, cy] of [
     [minX - 1, minY - 1],
     [maxX + 1, minY - 1],
@@ -1486,19 +1982,83 @@ function drawCentralShaftAbyss(
     ctx.lineTo(bot.x, bot.y);
     ctx.stroke();
   }
+
+  // Hoist lock crossbar hint on LVL 01 when WINCH_LOCK is active
+  if (opts.isHoistLocked) {
+    const lb0 = worldToScreen(minX, minY + 18, proj, -18);
+    const lb1 = worldToScreen(maxX, minY + 18, proj, -18);
+    ctx.strokeStyle = "#d4a72c";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(lb0.x, lb0.y);
+    ctx.lineTo(lb1.x, lb1.y);
+    ctx.stroke();
+  }
+
   ctx.restore();
 
   // Subtle floor rim highlight around concrete hole
   const slabActive =
     mode === "MATCH" && r !== null && r.phase === "DROP" && r.slab.currentFloor === r.self.floor;
-  const rimPulse = slabActive && Math.sin(perfNow * 0.008) > 0;
+  const rimPulse = Math.sin(perfNow * 0.008) > 0;
+  const rimStroke = slabActive
+    ? rimPulse
+      ? "#b8c94a"
+      : "#6f7a32"
+    : opts.isPreDrop
+      ? rimPulse
+        ? "#d4a72c"
+        : "#6e581a"
+      : opts.passDownHovered
+        ? "#b8c94a"
+        : "#2a3029";
   drawPolygon(
     ctx,
     [tl, tr, br, bl],
     undefined,
-    slabActive ? (rimPulse ? "#b8c94a" : "#6f7a32") : "#2a3029",
-    slabActive ? 2 : 1.5
+    rimStroke,
+    slabActive || opts.isPreDrop || opts.passDownHovered ? 2 : 1.5
   );
+
+  // Subtle stencil cue above open shaft during PRE_DROP
+  if (opts.isPreDrop) {
+    const mid = worldToScreen(0, 0, proj, 10);
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = "700 10px var(--font-mono), monospace";
+    ctx.fillStyle = rimPulse ? "#d4a72c" : "#858479";
+    ctx.fillText("SLAB LOCKED ABOVE", mid.x, mid.y);
+    ctx.restore();
+  }
+
+  // Diegetic central shaft [G] PASS DOWN prompt during LOCKDOWN
+  if (opts.showPassDownPrompt) {
+    const mid = worldToScreen(0, 12, proj, 16);
+    const label = "[G] PASS DOWN";
+    const sub = "CLICK HOLE · -15 P";
+    ctx.save();
+    ctx.font = "700 11px var(--font-mono), monospace";
+    const w1 = ctx.measureText(label).width;
+    ctx.font = "500 9px var(--font-mono), monospace";
+    const w2 = ctx.measureText(sub).width;
+    const bw = Math.max(w1, w2) + 16;
+    const bh = 30;
+    const bx = mid.x - bw * 0.5;
+    const by = mid.y - bh * 0.5;
+    ctx.fillStyle = "rgba(12, 13, 11, 0.92)";
+    ctx.strokeStyle = opts.passDownHovered ? "#b8c94a" : "#d4a72c";
+    ctx.lineWidth = 1;
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeRect(bx, by, bw, bh);
+    ctx.textAlign = "center";
+    ctx.fillStyle = opts.passDownHovered ? "#b8c94a" : "#e4e0d3";
+    ctx.font = "700 11px var(--font-mono), monospace";
+    ctx.fillText(label, mid.x, by + 13);
+    ctx.fillStyle = "#858479";
+    ctx.font = "500 9px var(--font-mono), monospace";
+    ctx.fillText(sub, mid.x, by + 24);
+    ctx.restore();
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1517,7 +2077,9 @@ function drawBanquetSlab(
   hoverDishId: string | null,
   hoverCloche: boolean,
   perfNow: number,
-  isSmuggler: boolean
+  isSmuggler: boolean,
+  scrapedThisDrop: boolean,
+  rationsRemaining: number
 ): void {
   const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
   const slabThick = 24;
@@ -1552,7 +2114,7 @@ function drawBanquetSlab(
   topGrad.addColorStop(1, "#2a2620");
   drawPolygon(ctx, [tTL, tTR, tBR, tBL], topGrad, "#1a1814", 2);
 
-      // Subtle grime smears, spilled wine stains & scattered crumbs/cutlery across banquet surface
+  // Subtle grime smears, spilled wine stains & scattered crumbs/cutlery across banquet surface
   for (let i = 0; i < 8; i++) {
     const sx = ((i * 53) % 146) - 73;
     const sy = ((i * 71) % 146) - 73;
@@ -1605,7 +2167,17 @@ function drawBanquetSlab(
 
   // Render daily generated dishes (Y-sorted on slab surface)
   const sortedDishes = [...dishes].sort((a, b) => a.normY - b.normY);
-  let promptToDraw: { x: number; y: number; text: string; color: string; sub?: string } | null = null;
+  let promptToDraw: {
+    x: number;
+    y: number;
+    badge?: string;
+    badgeColor?: string;
+    text: string;
+    perks?: string;
+    sub?: string;
+    color: string;
+    poisonedBySelf?: boolean;
+  } | null = null;
 
   for (const dish of sortedDishes) {
     const dw = dishNormToWorld(dish.normX, dish.normY);
@@ -1616,12 +2188,27 @@ function drawBanquetSlab(
     drawTableDish(ctx, pt.x, pt.y, pt.scale, dish, reachable || hovered);
 
     if ((hovered || (reachable && !promptToDraw && !hoverDishId)) && !dish.eaten) {
+      const perkParts = [`+${dish.hungerGain} HGR`];
+      if (dish.hpGain > 0) perkParts.push(`+${dish.hpGain} HP`);
+      if (dish.panicDelta < 0) perkParts.push(`${dish.panicDelta} P`);
+
+      const badge = dish.isOwnDish
+        ? "★ YOURS"
+        : dish.ownerLabel
+          ? `[${dish.ownerLabel}]`
+          : undefined;
+      const badgeColor = dish.isOwnDish ? "#b8c94a" : "#858479";
+
       promptToDraw = {
         x: pt.x,
         y: pt.y - 24 * pt.scale,
-        text: `${dish.label} +${dish.hungerGain}`,
-        sub: reachable ? "[E] EAT  ·  [R] POCKET" : "CLICK TO WALK & EAT",
-        color: hovered ? "#b8c94a" : "#e4e0d3",
+        badge,
+        badgeColor,
+        text: dish.label,
+        perks: perkParts.join(" · "),
+        sub: reachable ? "[E] EAT · [R] POCKET" : "CLICK TO WALK & EAT",
+        color: hovered ? "#b8c94a" : dish.isOwnDish ? "#b8c94a" : "#e4e0d3",
+        poisonedBySelf: Boolean(dish.poisonedBySelf),
       };
     }
   }
@@ -1646,35 +2233,87 @@ function drawBanquetSlab(
       sub: isSmuggler ? "LEAVE SEALED!" : "[G] CRACK OPEN",
       color: "#d4a72c",
     };
+  } else if (
+    isInteractive &&
+    !promptToDraw &&
+    rationsRemaining === 0 &&
+    !scrapedThisDrop
+  ) {
+    promptToDraw = {
+      x: clochePt.x,
+      y: clochePt.y - 28 * clochePt.scale,
+      text: "[E] SCRAPE TRAY",
+      perks: `+${GAME_CONFIG.SCRAPE_HUNGER_GAIN} HGR · +${GAME_CONFIG.SCRAPE_PANIC_GAIN} P`,
+      sub: "CLICK EMPTY SLAB",
+      color: "#d4a72c",
+    };
   }
 
-  // Draw crisp diegetic hover/proximity prompt above active dish
+  // Draw crisp diegetic hover/proximity prompt above active dish or empty slab
   if (promptToDraw && Math.abs(offsetZ) < 12) {
     ctx.save();
-    ctx.font = "700 11px var(--font-mono), monospace";
-    const w1 = ctx.measureText(promptToDraw.text).width;
-    ctx.font = "500 9px var(--font-mono), monospace";
-    const w2 = promptToDraw.sub ? ctx.measureText(promptToDraw.sub).width : 0;
-    const bw = Math.max(w1, w2) + 16;
-    const bh = promptToDraw.sub ? 30 : 18;
+    const lines: { text: string; font: string; color: string; dot?: boolean }[] = [];
+    if (promptToDraw.badge) {
+      lines.push({
+        text: promptToDraw.badge,
+        font: "700 9px var(--font-mono), monospace",
+        color: promptToDraw.badgeColor ?? "#b8c94a",
+      });
+    }
+    lines.push({
+      text: promptToDraw.text,
+      font: "700 11px var(--font-mono), monospace",
+      color: promptToDraw.color,
+      dot: promptToDraw.poisonedBySelf,
+    });
+    if (promptToDraw.perks) {
+      lines.push({
+        text: promptToDraw.perks,
+        font: "600 9px var(--font-mono), monospace",
+        color: "#d4a72c",
+      });
+    }
+    if (promptToDraw.sub) {
+      lines.push({
+        text: promptToDraw.sub,
+        font: "500 9px var(--font-mono), monospace",
+        color: "#858479",
+      });
+    }
+
+    let maxW = 0;
+    for (const ln of lines) {
+      ctx.font = ln.font;
+      const w = ctx.measureText(ln.text).width + (ln.dot ? 12 : 0);
+      if (w > maxW) maxW = w;
+    }
+    const lineH = 12;
+    const bw = maxW + 16;
+    const bh = lines.length * lineH + 8;
     const bx = promptToDraw.x - bw * 0.5;
     const by = promptToDraw.y - bh;
 
-    ctx.fillStyle = "rgba(12, 13, 11, 0.92)";
+    ctx.fillStyle = "rgba(12, 13, 11, 0.94)";
     ctx.strokeStyle = promptToDraw.color;
     ctx.lineWidth = 1;
     ctx.fillRect(bx, by, bw, bh);
     ctx.strokeRect(bx, by, bw, bh);
 
     ctx.textAlign = "center";
-    ctx.fillStyle = promptToDraw.color;
-    ctx.font = "700 11px var(--font-mono), monospace";
-    ctx.fillText(promptToDraw.text, promptToDraw.x, by + 13);
-    if (promptToDraw.sub) {
-      ctx.fillStyle = "#858479";
-      ctx.font = "500 9px var(--font-mono), monospace";
-      ctx.fillText(promptToDraw.sub, promptToDraw.x, by + 24);
-    }
+    lines.forEach((ln, idx) => {
+      const ly = by + 13 + idx * lineH;
+      ctx.font = ln.font;
+      ctx.fillStyle = ln.color;
+      const tx = ln.dot ? promptToDraw!.x - 4 : promptToDraw!.x;
+      ctx.fillText(ln.text, tx, ly);
+      if (ln.dot) {
+        const tw = ctx.measureText(ln.text).width;
+        ctx.fillStyle = "#c62828";
+        ctx.beginPath();
+        ctx.arc(tx + tw * 0.5 + 6, ly - 3.5, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
     ctx.restore();
   }
 }
@@ -1690,12 +2329,29 @@ function drawTableDish(
   ctx.save();
   ctx.translate(x, y);
 
-  // Subtle rim highlight ring if reachable / hovered
+  // Subtle rim highlight ring if reachable / hovered / own favorite dish
   if (highlighted && !dish.eaten) {
     ctx.strokeStyle = "#b8c94a";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(0, 0, 21 * s, 12 * s, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (dish.isOwnDish && !dish.eaten) {
+    ctx.strokeStyle = "rgba(184, 201, 74, 0.52)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 20 * s, 11.2 * s, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Secret poisoner-only crimson indicator dot on plate rim
+  if (dish.poisonedBySelf && !dish.eaten) {
+    ctx.fillStyle = "#c62828";
+    ctx.strokeStyle = "#0c0d0b";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(15 * s, -9 * s, 3.2 * s, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
   }
 
@@ -1940,12 +2596,17 @@ function drawInmateCharacter(
     showLabel: boolean;
     restrained: boolean;
     intimidated: boolean;
+    bloodStained?: boolean;
+    scar?: "SCORCHED" | "FROSTBIT" | null;
+    engagePrompt?: string | null;
+    perfNow?: number;
   }
 ): void {
   const base = worldToScreen(opts.x, opts.y, proj, 0);
   const s = base.scale;
   const bob = opts.pose === "WALK" ? Math.abs(Math.sin(opts.walkCycle)) * 4.5 * s : Math.sin(opts.walkCycle) * 1.1 * s;
   const swing = opts.pose === "WALK" ? Math.sin(opts.walkCycle) * 7 * s : 0;
+  const perfNow = opts.perfNow ?? 0;
 
   ctx.save();
   ctx.translate(base.x, base.y);
@@ -1975,8 +2636,21 @@ function drawInmateCharacter(
     return;
   }
 
-  // Self highlight ring under feet (ultra-subtle bone-green ring, no bubbly glow)
-  if (opts.isSelf && opts.showLabel) {
+  // Tactical click-to-engage ring on hovered cellmate (SHOVE / BRAWL)
+  if (opts.engagePrompt) {
+    const isBrawl = opts.engagePrompt.includes("BRAWL");
+    ctx.strokeStyle = isBrawl ? "#c62828" : "#d4a72c";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 2 * s, 24 * s, 11 * s, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([4 * s, 3 * s]);
+    ctx.beginPath();
+    ctx.ellipse(0, 2 * s, 29 * s, 13.5 * s, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (opts.isSelf && opts.showLabel) {
+    // Self highlight ring under feet (ultra-subtle bone-green ring, no bubbly glow)
     ctx.strokeStyle = "rgba(184, 201, 74, 0.55)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -1993,12 +2667,51 @@ function drawInmateCharacter(
 
   // Torso (weathered prison drab jacket/shoulders)
   ctx.fillStyle = opts.jacketColor;
-  ctx.strokeStyle = "#181713";
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle =
+    opts.scar === "FROSTBIT"
+      ? "#e4e0d3"
+      : opts.scar === "SCORCHED"
+        ? "#d4a72c"
+        : "#181713";
+  ctx.lineWidth = opts.scar ? 1.8 : 1.4;
   ctx.beginPath();
   ctx.roundRect(-16 * s, -52 * s - bob + hunch, 32 * s, 36 * s - hunch * 0.35, 8 * s);
   ctx.fill();
   ctx.stroke();
+
+  // Bone-steel frost rime outline on FROSTBIT scar (zero cyan!)
+  if (opts.scar === "FROSTBIT") {
+    ctx.strokeStyle = "rgba(228, 224, 211, 0.55)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(-18 * s, -54 * s - bob + hunch, 36 * s, 39 * s - hunch * 0.35, 9 * s);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(228, 224, 211, 0.25)";
+    ctx.fillRect(-13 * s, -51 * s - bob + hunch, 6 * s, 3 * s);
+    ctx.fillRect(6 * s, -48 * s - bob + hunch, 5 * s, 3 * s);
+  }
+
+  // Crimson hand/torso smudge receipt when bloodStained
+  if (opts.bloodStained) {
+    ctx.fillStyle = "rgba(198, 40, 40, 0.72)";
+    ctx.beginPath();
+    ctx.ellipse(-6 * s, -32 * s - bob + hunch, 6.5 * s, 4.2 * s, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#c62828";
+    ctx.fillRect(7 * s, -28 * s - bob + hunch, 4.5 * s, 4.5 * s);
+    ctx.fillRect(-13 * s, -25 * s - bob + hunch, 3.8 * s, 4.5 * s);
+  }
+
+  // Flickering amber scorch embers on SCORCHED scar
+  if (opts.scar === "SCORCHED") {
+    const ePulse = 0.5 + Math.sin(perfNow * 0.012 + opts.x) * 0.45;
+    ctx.fillStyle = `rgba(212, 167, 44, ${0.45 + ePulse * 0.4})`;
+    ctx.fillRect(-12 * s, -46 * s - bob + hunch - ((perfNow * 0.01) % 6) * s, 2.5 * s, 2.5 * s);
+    ctx.fillStyle = `rgba(198, 40, 40, ${0.5 + ePulse * 0.35})`;
+    ctx.fillRect(9 * s, -42 * s - bob + hunch - ((perfNow * 0.014 + 3) % 7) * s, 2.5 * s, 2.5 * s);
+    ctx.fillStyle = "rgba(38, 22, 14, 0.55)";
+    ctx.fillRect(-14 * s, -50 * s - bob + hunch, 8 * s, 10 * s);
+  }
 
   // Subtle fabric shoulder highlight
   ctx.fillStyle = "rgba(228, 224, 211, 0.08)";
@@ -2040,8 +2753,8 @@ function drawInmateCharacter(
   ctx.beginPath();
   ctx.arc(0, headY, 10.5 * s, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = "#1d1b16";
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = opts.scar === "FROSTBIT" ? "#e4e0d3" : "#1d1b16";
+  ctx.lineWidth = opts.scar === "FROSTBIT" ? 1.5 : 1.2;
   ctx.stroke();
 
   // Hair / hood crown oriented by facing
@@ -2085,6 +2798,24 @@ function drawInmateCharacter(
     ctx.fillText(opts.nickname, 0, tagY);
   }
 
+  // Tactical engage micro-tag above hovered cellmate
+  if (opts.engagePrompt) {
+    const isBrawl = opts.engagePrompt.includes("BRAWL");
+    const accent = isBrawl ? "#c62828" : "#d4a72c";
+    const py = headY - 34 * s;
+    ctx.font = "700 10px var(--font-mono), monospace";
+    const bw = ctx.measureText(opts.engagePrompt).width + 12;
+    const bh = 16;
+    ctx.fillStyle = "rgba(12, 13, 11, 0.94)";
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1;
+    ctx.fillRect(-bw * 0.5, py - bh, bw, bh);
+    ctx.strokeRect(-bw * 0.5, py - bh, bw, bh);
+    ctx.textAlign = "center";
+    ctx.fillStyle = accent;
+    ctx.fillText(opts.engagePrompt, 0, py - 4);
+  }
+
   ctx.restore();
 }
 
@@ -2099,13 +2830,21 @@ function drawAtmosphericLighting(
   proj: RoomProjection,
   dustMotes: DustMote[],
   perfNow: number,
-  alarmFlashing: boolean
+  alarmFlashing: boolean,
+  isPreDrop = false
 ): void {
-  // Cold pale overhead shaft light cone (matching Screenshot 2 center-back mist)
+  // Cold pale overhead shaft light cone (amber-warm pulse during PRE_DROP)
   const coneGrad = ctx.createLinearGradient(proj.cx, 0, proj.cx, height * 0.76);
-  coneGrad.addColorStop(0, "rgba(205, 224, 214, 0.22)");
-  coneGrad.addColorStop(0.55, "rgba(180, 200, 190, 0.08)");
-  coneGrad.addColorStop(1, "rgba(180, 200, 190, 0)");
+  if (isPreDrop) {
+    const p = 0.14 + Math.sin(perfNow * 0.008) * 0.06;
+    coneGrad.addColorStop(0, `rgba(212, 167, 44, ${p})`);
+    coneGrad.addColorStop(0.55, "rgba(212, 167, 44, 0.05)");
+    coneGrad.addColorStop(1, "rgba(212, 167, 44, 0)");
+  } else {
+    coneGrad.addColorStop(0, "rgba(205, 224, 214, 0.22)");
+    coneGrad.addColorStop(0.55, "rgba(180, 200, 190, 0.08)");
+    coneGrad.addColorStop(1, "rgba(180, 200, 190, 0)");
+  }
   drawPolygon(
     ctx,
     [
@@ -2123,7 +2862,9 @@ function drawAtmosphericLighting(
     const my = ((mote.y + (perfNow * 0.000018 * (mote.speed * 100))) % 1) * height;
     ctx.fillStyle = alarmFlashing
       ? `rgba(255, 110, 110, ${mote.alpha * 0.9})`
-      : `rgba(228, 224, 211, ${mote.alpha})`;
+      : isPreDrop
+        ? `rgba(212, 167, 44, ${mote.alpha * 0.95})`
+        : `rgba(228, 224, 211, ${mote.alpha})`;
     ctx.beginPath();
     ctx.arc(mx, my, mote.radius, 0, Math.PI * 2);
     ctx.fill();

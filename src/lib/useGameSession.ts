@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isConvexConfigured } from "@/components/ConvexClientProvider";
 import type {
   CommsMode,
+  DishKind,
   ItemId,
   LobbyPreset,
   PlateId,
@@ -77,6 +78,13 @@ const setChosenPlateRef = makeFunctionReference<
   { roomId: string; sessionId: string; plate: PlateId },
   null
 >("game:setChosenPlate");
+
+const setPreferredDishRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; kind: DishKind },
+  null
+>("game:setPreferredDish");
+
 const setMaxDaysRef = makeFunctionReference<
   "mutation",
   { roomId: string; sessionId: string; maxDays: number },
@@ -270,6 +278,7 @@ function useConvexGameSession(): UseGameSessionResult {
   const setLobbyPresetMut = useMutation(setLobbyPresetRef);
   const setCommsModeMut = useMutation(setCommsModeRef);
   const setChosenPlateMut = useMutation(setChosenPlateRef);
+  const setPreferredDishMut = useMutation(setPreferredDishRef);
   const setMaxDaysMut = useMutation(setMaxDaysRef);
   const updatePlayerPositionMut = useMutation(updatePlayerPositionRef);
   const startMatchMut = useMutation(startMatchRef);
@@ -381,6 +390,12 @@ function useConvexGameSession(): UseGameSessionResult {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
           await setChosenPlateMut({ roomId, sessionId, plate });
+        });
+      },
+      setPreferredDish: async (kind: DishKind) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await setPreferredDishMut({ roomId, sessionId, kind });
         });
       },
       setMaxDays: async (maxDays: number) => {
@@ -532,14 +547,13 @@ function useConvexGameSession(): UseGameSessionResult {
       setFillWithBotsMut,
       setLoadoutMut,
       setLobbyPresetMut,
+      setMaxDaysMut,
+      setPreferredDishMut,
       shoveCellmateMut,
       spectateFloorMut,
       startMatchMut,
       takeRationMut,
       toggleReadyMut,
-      setMaxDaysMut,
-      startMatchMut,
-      takeRationMut,
       updatePlayerPositionMut,
       useItemMut,
     ]

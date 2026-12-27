@@ -7,6 +7,9 @@ import {
   GAME_TITLE,
   LOADOUT_ITEMS,
   MAX_DAYS_OPTIONS,
+  SLAB_DISH_CATALOG,
+  type DishDef,
+  type DishKind,
   type ItemId,
 } from "@/config/game";
 import type { ClientRoomState, GameActions } from "@/types/game";
@@ -43,6 +46,9 @@ export function LobbyView({
   const [copied, setCopied] = useState(false);
   const [muted, setMuted] = useState(false);
   const [now, setNow] = useState<number>(() => Date.now());
+  const [localPreferredDish, setLocalPreferredDish] = useState<DishKind>(
+    SLAB_DISH_CATALOG[0].kind
+  );
 
   useEffect(() => {
     setMuted(pitAudio.isMuted());
@@ -109,6 +115,29 @@ export function LobbyView({
   const handleSelectItem = async (item: ItemId) => {
     pitAudio.playClick();
     await actions.setLoadout(item);
+  };
+
+  const activeDishKind: DishKind = room?.self.preferredDish ?? localPreferredDish;
+  const selectedDishDef: DishDef =
+    SLAB_DISH_CATALOG.find((d) => d.kind === activeDishKind) ?? SLAB_DISH_CATALOG[0];
+
+  const handleSelectDish = async (kind: DishKind) => {
+    pitAudio.playClick();
+    setLocalPreferredDish(kind);
+    await actions.setPreferredDish?.(kind);
+  };
+
+  const handleCycleDish = async (dir: -1 | 1) => {
+    const idx = SLAB_DISH_CATALOG.findIndex((d) => d.kind === activeDishKind);
+    const nextIdx = (idx + dir + SLAB_DISH_CATALOG.length) % SLAB_DISH_CATALOG.length;
+    await handleSelectDish(SLAB_DISH_CATALOG[nextIdx].kind);
+  };
+
+  const formatDishPerk = (dish: DishDef): string => {
+    const parts = [`+${dish.hungerGain} HGR`];
+    if (dish.hpGain > 0) parts.push(`+${dish.hpGain} HP`);
+    if (dish.panicDelta < 0) parts.push(`${dish.panicDelta} P`);
+    return parts.join(" · ");
   };
 
   const selectedItemDef =
@@ -348,6 +377,50 @@ export function LobbyView({
               BOTS {room.fillWithBots ? "ON" : "OFF"} · {totalProjected}
             </button>
 
+            {/* Lobby Preset Toggle (HYBRID / PURIST) */}
+            <button
+              type="button"
+              disabled={!room.self.isHost || busy}
+              onClick={() => {
+                pitAudio.playClick();
+                const next =
+                  (room.lobbyPreset ?? "HYBRID") === "HYBRID" ? "PURIST" : "HYBRID";
+                void actions.setLobbyPreset?.(next);
+              }}
+              title="Toggle HYBRID (Glutton/Keeper at 8-9p+) vs PURIST (Inmate+Smuggler only)"
+              className={`border px-2 py-0.5 text-[11px] font-mono uppercase transition-colors ${
+                (room.lobbyPreset ?? "HYBRID") === "HYBRID"
+                  ? "border-pit-amber bg-pit-void/80 text-pit-amber"
+                  : "border-pit-border bg-pit-void/75 text-pit-bone/80"
+              } disabled:opacity-70`}
+            >
+              {room.lobbyPreset ?? "HYBRID"}
+            </button>
+
+            {/* Comms Mode Toggle (DISCORD / STRICT) */}
+            <button
+              type="button"
+              disabled={!room.self.isHost || busy}
+              onClick={() => {
+                pitAudio.playClick();
+                const next =
+                  (room.commsMode ?? "OPEN_DISCORD") === "OPEN_DISCORD"
+                    ? "STRICT_SHAFT"
+                    : "OPEN_DISCORD";
+                void actions.setCommsMode?.(next);
+              }}
+              title="Toggle OPEN DISCORD vs STRICT SHAFT advisory comms mode"
+              className={`border px-2 py-0.5 text-[11px] font-mono uppercase transition-colors ${
+                (room.commsMode ?? "OPEN_DISCORD") === "STRICT_SHAFT"
+                  ? "border-pit-blood bg-pit-void/80 text-pit-blood"
+                  : "border-pit-border bg-pit-void/75 text-pit-stencil"
+              } disabled:opacity-70`}
+            >
+              {(room.commsMode ?? "OPEN_DISCORD") === "STRICT_SHAFT"
+                ? "STRICT"
+                : "DISCORD"}
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -369,36 +442,81 @@ export function LobbyView({
             </div>
           )}
 
-          {/* Minimal Bottom Weapon Belt & Start Trigger */}
-          <div className="pointer-events-auto w-full flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                {LOADOUT_ITEMS.map((item) => {
-                  const active = room.self.item === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleSelectItem(item.id)}
-                      title={`${item.label} (${item.chargeText})`}
-                      aria-label={item.label}
-                      className={`w-12 h-12 sm:w-14 sm:h-14 border flex flex-col items-center justify-center transition-colors ${
-                        active
-                          ? "border-pit-signal bg-pit-void/90 text-pit-signal"
-                          : "border-pit-border bg-pit-void/70 text-pit-bone/75 hover:border-pit-bone hover:text-pit-bone"
-                      }`}
-                    >
-                      <ItemIcon item={item.id} className="w-6 h-6" />
-                    </button>
-                  );
-                })}
+          {/* Minimal Bottom Weapon Belt, Favorite Dish & Start Trigger */}
+          <div className="pointer-events-auto w-full flex flex-col md:flex-row md:items-end justify-between gap-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  {LOADOUT_ITEMS.map((item) => {
+                    const active = room.self.item === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleSelectItem(item.id)}
+                        title={`${item.label} (${item.chargeText})`}
+                        aria-label={item.label}
+                        className={`w-12 h-12 sm:w-14 sm:h-14 border flex flex-col items-center justify-center transition-colors ${
+                          active
+                            ? "border-pit-signal bg-pit-void/90 text-pit-signal"
+                            : "border-pit-border bg-pit-void/70 text-pit-bone/75 hover:border-pit-bone hover:text-pit-bone"
+                        }`}
+                      >
+                        <ItemIcon item={item.id} className="w-6 h-6" />
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="text-[11px] font-mono text-pit-bone/90 bg-pit-void/65 px-2 py-0.5 inline-block">
+                  <strong className="text-pit-signal uppercase mr-2">
+                    {selectedItemDef.label}
+                  </strong>
+                  <span className="text-pit-stencil">{selectedItemDef.chargeText}</span>
+                </div>
               </div>
-              <div className="text-[11px] font-mono text-pit-bone/90 bg-pit-void/65 px-2 py-0.5 inline-block">
-                <strong className="text-pit-signal uppercase mr-2">
-                  {selectedItemDef.label}
-                </strong>
-                <span className="text-pit-stencil">{selectedItemDef.chargeText}</span>
+
+              {/* Compact Favorite Dish Selector */}
+              <div className="space-y-1.5">
+                <div className="flex items-center border border-pit-border bg-pit-void/82 h-12 sm:h-14">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleCycleDish(-1)}
+                    aria-label="Previous favorite dish"
+                    className="h-full px-2 border-r border-pit-border text-pit-stencil hover:text-pit-bone hover:bg-pit-slab transition-colors font-mono text-sm"
+                  >
+                    ◂
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleCycleDish(1)}
+                    title="Cycle preferred dish placed on The Slab"
+                    className="h-full px-3 flex flex-col items-start justify-center min-w-[144px] sm:min-w-[158px] text-left hover:bg-pit-slab/60 transition-colors"
+                  >
+                    <span className="text-[9px] font-mono uppercase tracking-[0.18em] text-pit-stencil leading-none">
+                      ★ FAVORITE DISH
+                    </span>
+                    <span className="font-display text-sm sm:text-base uppercase tracking-wide text-pit-bone leading-tight mt-0.5">
+                      {selectedDishDef.label}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleCycleDish(1)}
+                    aria-label="Next favorite dish"
+                    className="h-full px-2 border-l border-pit-border text-pit-stencil hover:text-pit-bone hover:bg-pit-slab transition-colors font-mono text-sm"
+                  >
+                    ▸
+                  </button>
+                </div>
+                <div className="text-[11px] font-mono text-pit-bone/90 bg-pit-void/65 px-2 py-0.5 inline-block tabular-nums">
+                  <span className="text-pit-amber font-bold">
+                    {formatDishPerk(selectedDishDef)}
+                  </span>
+                </div>
               </div>
             </div>
 

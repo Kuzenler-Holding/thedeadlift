@@ -97,6 +97,56 @@ body {
   animation: hungerAmberPulse 2.4s ease-in-out infinite;
 }
 
+/* Thermal Containment Override — SCORCH (amber-red pulse) */
+@keyframes thermalScorchPulse {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 0 0 2px rgba(212, 167, 44, 0.52),
+      inset 0 0 68px rgba(198, 40, 40, 0.42),
+      inset 0 0 110px rgba(212, 167, 44, 0.24);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 0 3px rgba(198, 40, 40, 0.8),
+      inset 0 0 96px rgba(198, 40, 40, 0.68),
+      inset 0 0 140px rgba(212, 167, 44, 0.36);
+  }
+}
+
+.pit-thermal-scorch {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 53;
+  animation: thermalScorchPulse 1.15s ease-in-out infinite;
+}
+
+/* Thermal Containment Override — CRYO_FREEZE (bone-steel frost only, ZERO cyan) */
+@keyframes thermalFreezePulse {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 0 0 2px rgba(228, 224, 211, 0.46),
+      inset 0 0 64px rgba(133, 132, 121, 0.45),
+      inset 0 0 105px rgba(228, 224, 211, 0.18);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 0 3px rgba(228, 224, 211, 0.78),
+      inset 0 0 96px rgba(133, 132, 121, 0.62),
+      inset 0 0 135px rgba(228, 224, 211, 0.32);
+  }
+}
+
+.pit-thermal-freeze {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 53;
+  animation: thermalFreezePulse 1.35s ease-in-out infinite;
+}
+
 /* Elevated-Panic subtle CRT scanlines (35 - 64 PANIC) */
 @keyframes crtFlickerMild {
   0%,
