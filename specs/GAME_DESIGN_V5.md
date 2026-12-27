@@ -14,7 +14,7 @@ It must not become a copy of Among Us or Town of Salem: no kill button, no night
 
 ## One day (about 3 minutes, a match is 12 to 15)
 
-1. **Wake (8 s).** A random level, up to 3 per cell. You learn your level and how many plates went down: as many as there are mouths.
+1. **Wake (8 s).** A random level, up to 3 per cell. The small cells are at the top and the last level is full (8 players: 2 / 3 / 3): up there is food to steal and nobody can look in, so there are few to hide between. You learn your level and how many plates went down: as many as there are mouths.
 2. **Feed (about 50 s).** You know only your own cell. The slab is ABOVE you, COMING, HERE or BELOW, by sound.
    - **Eat** one plate or more. If somebody eats two, somebody below eats none.
    - **Look down.** Shadows, no faces, and nobody counts their plates for you: to say "one of them ate two" you have to watch. You can never look up.
@@ -44,7 +44,7 @@ The surface is 9 levels up. The fifth and last night climbs double. **The lift h
 
 ## Jobs
 
-Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told which are in play, and every glutton is told one that is not, as a cover. With a single glutton (4-5 players) there is no Weigher and no Cook. While everybody swears, gluttons see what their partners have sworn, so they can line their story up.
+Every match draws from a pool of fourteen. Inmates get 1 job at 4-5 players, 2 at 6-7, 3 at 8-9, 4 at 10-12; gluttons get one trick each, two at most; there may be a Bait. Every glutton is told an inmate job that was not dealt, as a cover. With a single glutton (4-5 players) there is no Weigher and no Cook, and there is only a Cook when there is a Forger. While everybody swears, gluttons see what their partners have sworn, so they can line their story up.
 
 | Job | Does |
 | --- | --- |
@@ -55,10 +55,22 @@ Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told whi
 | Medic | Sees who is starving and who is full on the lift, and what the dead really were |
 | Clerk | Once a night, learns how many real plates one person ate. A note or a fake plate makes honest people look bad here too |
 | Forger (glutton) | Once a day, makes an empty plate look full. Whoever grabs it goes hungry and is told so privately |
-| Smuggler (glutton) | Once a day, puts a stone in a cellmate's pocket: they weigh one plate more tonight, on the scale and in the Weigher's hands. The victim finds it on the lift, so "somebody put a stone in my pocket" can be true. A lone glutton is the Smuggler |
+| Smuggler (glutton) | Once a day, puts a stone in a cellmate's pocket: they weigh one plate more tonight, on the scale and in the Weigher's hands. The victim finds it the next morning. On the night itself they can only say "I ate one, I swear", and the next day they know it was somebody from yesterday's cell |
+| Catcher | Once a day, nobody goes over the edge in their cell: not from a shove, not from a greased edge. It happens by itself and everybody there sees whose arm it was |
+| Climber | Once a day, before or after the food, climbs one level up and may eat there. Both cells see who it is |
+| Keyholder | On the lift, picks one person who wakes up in the same cell tomorrow. Not on the last night |
+| Greaser (glutton) | Once a day, greases the edge of the hole in their cell. The first inmate who looks down slips and falls one level. Nobody pushed and nobody is named. Gluttons know their own and do not slip. Not on the last level |
+| Fixer (glutton) | On the lift, picks one person who wakes up on the last level tomorrow. Has the last word over the Keyholder. Not on the last night |
 | Bait (own side, 7+ players, half of the matches) | From day 2: eat two plates and get thrown that same night. Then the match ends and the Bait beats everybody. Counts as an inmate for everything else, so throwing a Bait who ate less is an innocent thrown |
 
-**The roster.** The first morning opens with a card for everybody: how many inmates and gluttons, that one may be the Bait, and every job that could be around with its one line. It never says which ones are dealt. It stays one tap away for the whole match.
+**The deck.** The first morning opens with the same card for everybody, and it stays one tap away:
+
+- How many inmates and how many gluttons.
+- **Here for sure:** one glutton trick and (from 6 players) one inmate job that really were dealt.
+- **Maybe:** 4 to 7 more, always the same number for a table of that size. The other real jobs, every glutton's cover, and lies.
+- **One more** (from 7 players): one real job that is on neither list. Its holder is told so. Claiming it is hard to believe and may be true.
+
+The lobby shows the whole pool a table of that size draws from.
 
 **Hanging on.** Shoved over the edge of the last level, you hang by your fingertips for 5 seconds. A cellmate can pull you up at once; whoever pushed you needs 3 seconds before pushing again, and that second push is the fall. Nobody helps, nobody pushes: you climb out alone. The slab arriving saves you too.
 

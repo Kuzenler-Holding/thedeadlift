@@ -326,13 +326,14 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
 
   const onPull = (view: PitView, e: PitEvent) => {
     const b = bodyOf(view, e.targetId);
-    const g = b?.hold?.grip;
-    const saver = bodyOf(view, e.actorId);
-    if (b && !b.hold && saver) {
-      // The CATCHER had them before they were over
-      saver.play = { act: "PLANT", at: clock, ms: 700, aim: { x: b.x, y: b.y, z: 40 } };
-      particles.puff(clock, b.x, b.y, 10, 60);
+    const p = view.players.find((q) => q.id === e.targetId);
+    if (b && p && !b.hold && e.actorId) {
+      // The CATCHER had an arm out before they were gone
+      b.hold = newHold(b, p, clock);
+      b.hold.outAt = clock;
+      b.play = null;
     }
+    const g = b?.hold?.grip;
     if (!b?.hold || !g) return;
     b.hold.helped = !!e.actorId;
     particles.puff(clock, g.x + g.nx * 16, g.y + g.ny * 16, 10, 60);
