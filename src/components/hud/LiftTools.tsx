@@ -313,7 +313,7 @@ export function Verdict({ view, className = "" }: { view: PitView; className?: s
   const goes = view.goingOver;
   const text = goes
     ? goes === view.me.id
-      ? "YOU GO"
+      ? "YOU GO OVER"
       : `${nameOf(view, goes)} GOES`
     : most === 0 && nobody === 0
       ? "POINT"
@@ -421,7 +421,7 @@ export function AtYou({ view }: { view: PitView }) {
             <FingerIcon key={i} className="h-7 w-7 -scale-x-100 land:h-6 land:w-6" />
           ))}
         </span>
-        {going ? "YOU GO OVER" : "POINTING AT YOU"}
+        POINTING AT YOU
       </div>
     </>
   );

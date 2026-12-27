@@ -139,7 +139,7 @@ export function LiftHud(props: LiftHudProps) {
         </aside>
 
         {stage !== "SWEAR" && (
-          <div className="absolute left-[23rem] right-28 top-0 flex justify-center">
+          <div ref={cover("top")} className="absolute left-[23rem] right-28 top-0 flex justify-center">
             <Sign view={view} report={report} className="w-[21rem] short:w-[18rem]" />
           </div>
         )}
@@ -242,7 +242,7 @@ function TouchLift({
   return (
     <>
       {stage !== "SWEAR" && (
-        <div className={`absolute top-0 flex justify-center ${land ? "left-[46%] right-16" : "inset-x-16"}`}>
+        <div ref={cover("top")} className={`absolute top-0 flex justify-center ${land ? "left-[46%] right-16" : "inset-x-16"}`}>
           <Sign view={view} report={report} className="w-56" />
         </div>
       )}
@@ -309,6 +309,11 @@ function TouchLift({
             board
           )}
         </div>
+        {land && stage === "POINT" && (
+          <div className="shrink-0 px-4 pb-3 pt-1.5">
+            <Verdict view={view} className="text-3xl" />
+          </div>
+        )}
         {hush && stage === "TALK" && (
           <div className="px-4 py-3">
             <Hush />
@@ -318,8 +323,7 @@ function TouchLift({
       {land && (
         <div className="absolute bottom-3 left-[46%] right-3 flex items-end justify-between gap-3">
           {stage === "POINT" ? (
-            <div className="flex flex-1 flex-col items-center gap-2">
-              <Verdict view={view} className="pit-onscene text-3xl" />
+            <div className="flex-1">
               <AtYou view={view} />
             </div>
           ) : (

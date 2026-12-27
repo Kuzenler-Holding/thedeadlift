@@ -157,7 +157,7 @@ export function EndScreen({
                   {p && <Portrait look={p.look} width={40} height={44} head className="pit-mugshot shrink-0" />}
                   <div className="min-w-0">
                     <div className="font-display text-2xl uppercase leading-none text-pit-amber touch:text-xl">{a.title}</div>
-                    <div className="mt-1 truncate font-mono text-sm text-pit-bone">
+                    <div className="mt-1 font-mono text-sm leading-tight text-pit-bone">
                       <b>{nameOf(view, a.playerId)}</b> · {a.line}
                     </div>
                   </div>
@@ -168,7 +168,7 @@ export function EndScreen({
         )}
 
         {view.truths && view.truths.length > 0 && (
-          <section className="mt-9 touch:mt-7" aria-label="What really happened">
+          <section ref={(el) => { if (el && all) el.scrollIntoView({ block: "start" }); }} className="mt-9 touch:mt-7" aria-label="What really happened">
             {all ? (
               view.truths.map((t) => <Night key={t.day} view={view} truth={t} report={view.reports.find((r) => r.day === t.day)} />)
             ) : (
