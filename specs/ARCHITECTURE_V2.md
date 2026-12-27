@@ -1,4 +1,4 @@
-> **History only.** Replaced by [`GAME_DESIGN_V4.md`](./GAME_DESIGN_V4.md) (`DEC-024`).
+> **History only.** Replaced by [`GAME_DESIGN_V5.md`](./GAME_DESIGN_V5.md) (`DEC-025`).
 
 # ARCHITECTURE V2 — Conflict Rulings, Scope Cut & Integration Contract
 

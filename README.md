@@ -2,7 +2,7 @@
 
 Real-time multiplayer vertical concrete prison social deduction game — built on **Next.js (App Router)**, **Convex**, **Tailwind CSS**, and zero-asset procedural **Web Audio API**.
 
-- **The game (`DEC-024`):** Food goes down, people go up. By day a slab of food drops past every cell. By night it comes back up as the lift, with everyone standing on it, and it can only carry so much. Somebody ate too much. See [`specs/GAME_DESIGN_V4.md`](./specs/GAME_DESIGN_V4.md).
+- **The game (`DEC-025`):** Food goes down, people go up. By day a slab of food drops past every cell. By night it comes back up as the lift, with everyone standing on it, and it can only carry so much. Nobody saw what happened on the other levels. Everybody swears they did nothing. See [`specs/GAME_DESIGN_V5.md`](./specs/GAME_DESIGN_V5.md).
 - **Visual Style (`DEC-001`):** *Left 4 Dead 2* grindhouse survival HUD aesthetic (`#0C0D0B` / `#161814` wet concrete & steel, `1px solid #2C3028` hairlines, `#E4E0D3` bone ink, `#B8C94A` / `#D4A72C` fluorescent active lock, `#C62828` emergency red, `Anton` + `IBM Plex Mono` `tabular-nums`, film grain, `< 30 HP` bleed-out vignette, bone-white inline SVG silhouettes).
 
 ---

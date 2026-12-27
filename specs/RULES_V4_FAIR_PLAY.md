@@ -1,4 +1,4 @@
-> **History only.** Superseded by `DEC-024`. The current rules are in [`GAME_DESIGN_V4.md`](./GAME_DESIGN_V4.md).
+> **History only.** Superseded by `DEC-024`. The current rules are in [`GAME_DESIGN_V5.md`](./GAME_DESIGN_V5.md).
 
 # Rules V4: Fair Play & Pit Economy (`DEC-023`)
 
