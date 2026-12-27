@@ -653,7 +653,7 @@ export const TAKES = {
 
   /** The long way down. It takes as long as it takes, and then something lands. */
   longFall: recipe({
-    group: "PEOPLE", takes: 3, db: -20.5, room: 0.05, shaft: 0.95,
+    group: "PEOPLE", takes: 3, db: -23, room: 0.05, shaft: 0.95,
     make: (dice) => one(2.7, dice, (t) => {
       yell(t, 0.01, 1.62, 1, dice.in(350, 540), [[0, 0], [0.04, 1], [0.25, 0.95], [0.5, 0.5], [0.75, 0.2], [1, 0]]);
       t.noise(0, 1.5, 0.8, { f: [[0, 700], [0.15, 1150], [1, 260]], q: 0.8, amp: [[0, 0], [0.1, 1], [0.5, 0.4], [1, 0]], flap: [[[0, 16], [1, 30]], 0.8] });
