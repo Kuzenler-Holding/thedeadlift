@@ -31,7 +31,7 @@ export function awardsFor(s: GameState): Award[] {
   give("ALWAYS WRONG", misses, (_, n) => `Wrong ${n} times`, 2);
   give("SABOTEUR", (p) => p.stats.jams, (_, n) => plural(n, "jam"));
   give("DIRTY HANDS", (p) => days(p).filter((d) => d.noteDone).length, () => "Obeyed the note");
-  give("BACKBONE", (p) => Math.floor(p.stats.cranked / 1000), (_, n) => `${n} s on the winch`, 20);
+  give("BACKBONE", (p) => Math.floor(p.stats.cranked / 1000), (_, n) => `${n} s on the chain`, 20);
   give("SURVIVOR", (p) => (p.job !== "NONE" && p.alive ? 1 : 0), (p) => JOBS[p.job].title);
   return out.slice(0, 5);
 }
