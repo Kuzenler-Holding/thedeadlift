@@ -219,18 +219,6 @@ class ProceduralPitAudio {
     this.noise({ dur: 0.8, vol: 0.14, type: "lowpass", from: 320, to: 110, attack: 0.1 });
   }
 
-  public playWinchRatchet(): void {
-    if (this.throttled("winch", 170)) return;
-    this.tone({ from: 520, to: 240, dur: 0.045, vol: 0.13, type: "square", lowpass: 1500 });
-    this.noise({ dur: 0.05, vol: 0.09, type: "bandpass", from: 1700, q: 3 });
-  }
-
-  /** Winch reached the end of its travel. */
-  public playWinchLatch(): void {
-    this.tone({ from: 180, to: 90, dur: 0.16, vol: 0.34, type: "triangle" });
-    this.tone({ from: 720, to: 660, dur: 0.22, vol: 0.1, type: "triangle", delay: 0.05 });
-  }
-
   public playEat(): void {
     for (let i = 0; i < 3; i++) {
       this.noise({ dur: 0.07, vol: 0.2, type: "bandpass", from: 900 + i * 160, to: 500, q: 1.4, delay: i * 0.11 });

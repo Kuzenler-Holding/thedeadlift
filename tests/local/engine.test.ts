@@ -2,10 +2,10 @@ import { describe, expect, test } from "vitest";
 import {
   advance, alive, applyAction, byId, comeBack, createGame, joinGame, leaveGame, nextWake, slabFloor, weigh, whereIs,
 } from "@/game/engine";
-import { INMATE_JOBS, ROOM, RULES, gluttonCount, inHole, jobCount } from "@/game/rules";
+import { INMATE_JOBS, RULES, gluttonCount, inHole, jobCount } from "@/game/rules";
 import { viewFor } from "@/game/view";
 import { startBots } from "../playOut";
-import { crankAll, feeding, lobby, nextDay, now, onFloor, setRoles, stand, toLift, toStage, vote } from "../pit";
+import { feeding, lobby, nextDay, now, onFloor, setRoles, stand, toStage, vote } from "../pit";
 
 describe("lobby", () => {
   test("bots fill to the default and make room for people", () => {
@@ -180,7 +180,6 @@ describe("the lift", () => {
     s.gluttonsDealt = 1;
     const voters = alive(s).map((p) => p.id);
     const [i1, i2] = voters.filter((id) => id !== "p1");
-    crankAll(s);
     toStage(s, "POINT");
     vote(s, i1, voters.filter((id) => id !== i1).slice(0, 4));
     toStage(s, "LAST_WORDS");
@@ -226,19 +225,16 @@ describe("the lift", () => {
       expect(alive(s)[0].life).toBe(life - RULES.LIFE_STRAINED);
     }
   });
-  test("polite inmates climb clean; a glutton's plate weighs double; jams weigh the lift", () => {
+  test("one plate each and it holds; a glutton's plate weighs double; an empty stomach makes up for one", () => {
     const s = feeding();
-    setRoles(s, ["p1"]);
-    s.winches.forEach((w) => { w.work = RULES.WINCH_WORK_MS; });
-    toLift(s);
-    expect(s.phase).toBe("LIFT");
-    s.players.forEach((p) => (p.ateToday = 1));
-    const fair = weigh(s, alive(s));
-    expect(fair.loadKg).toBe(6 * (RULES.KG_BODY + RULES.KG_PLATE) + RULES.KG_PLATE);
-    expect(fair.limitKg).toBe(6 * (RULES.KG_BODY + RULES.KG_PLATE) + s.gluttonsDealt * RULES.KG_GRACE_PER_GLUTTON);
-    expect(fair.loadKg).toBeLessThanOrEqual(fair.limitKg);
-    s.winches[0].state = "JAMMED";
-    expect(weigh(s, alive(s)).limitKg).toBe(fair.limitKg - RULES.KG_WINCH_JAM);
+    setRoles(s, []);
+    const all = alive(s);
+    all.forEach((p) => (p.ateToday = 1));
+    expect(weigh(all).loadKg).toBe(weigh(all).limitKg);
+    all[0].role = "GLUTTON";
+    expect(weigh(all).loadKg - weigh(all).limitKg).toBe(RULES.KG_PLATE);
+    all[1].ateToday = 0;
+    expect(weigh(all).loadKg).toBe(weigh(all).limitKg);
   });
   test("most fingers goes over; a tie saves everyone", () => {
     for (const tie of [false, true]) {
@@ -253,22 +249,6 @@ describe("the lift", () => {
       while (s.phase === "LIFT") advance(s, nextWake(s));
       expect(s.players.filter((p) => p.death?.cause === "THROWN").map((p) => p.id)).toEqual(tie ? [] : [b]);
     }
-  });
-  test("only gluttons can jam, and the cellmates cannot tell", () => {
-    const s = feeding();
-    const [a, b] = onFloor(s, 1);
-    setRoles(s, [a.id]);
-    for (const p of [a, b]) stand(p, ROOM.WINCH.x, ROOM.WINCH.y);
-    expect(() => applyAction(s, b.id, { type: "CRANK", jam: true }, now(s))).toThrow();
-    applyAction(s, a.id, { type: "CRANK", jam: true }, now(s));
-    const seen = viewFor(s, b.id, now(s), "r")!;
-    expect(seen.players.find((p) => p.id === a.id)?.doing).toBe("CRANK");
-    expect(JSON.stringify(seen)).not.toMatch(/JAM"/);
-    advance(s, now(s) + RULES.WINCH_WORK_MS);
-    expect(viewFor(s, b.id, now(s), "r")!.winch.done).toBe(true);
-    toLift(s);
-    expect(s.winches[0].state).toBe("JAMMED");
-    expect(s.reports[0].weakKg).toBe(RULES.KG_WINCH_JAM + (s.floors - 1) * RULES.KG_WINCH_IDLE);
   });
 });
 
@@ -310,21 +290,16 @@ describe("jobs", () => {
     applyAction(s, "p1", { type: "CHECK", targetId: "p2" }, now(s));
     expect(byId(s, "p1")!.intel.at(-1)).toMatchObject({ kind: "OATH_FALSE", targetId: "p2" });
   });
-  test("the mechanic feels a jam and can undo it", () => {
-    const s = feeding(9);
-    const [g, m] = onFloor(s, 1);
-    setRoles(s, [g.id]);
-    m.job = "MECHANIC";
-    for (const p of [g, m]) stand(p, ROOM.WINCH.x, ROOM.WINCH.y);
-    applyAction(s, g.id, { type: "CRANK", jam: true }, now(s));
-    advance(s, now(s) + RULES.JAM_WORK_MS + 20);
-    applyAction(s, g.id, { type: "STOP" }, now(s));
-    expect(viewFor(s, m.id, now(s), "r")!.winch.jammed).toBe(true);
-    applyAction(s, m.id, { type: "CRANK", jam: false }, now(s));
-    advance(s, now(s) + RULES.REPAIR_WORK_MS + 50);
-    expect(viewFor(s, m.id, now(s), "r")!.winch).toEqual({ progress: 1, done: true, jammed: false });
-    toLift(s);
-    expect(s.winches[0].state).toBe("RAISED");
+  test("the cook sees which plates are bad; the others at the table do not", () => {
+    const s = feeding(8);
+    advance(s, s.slabNextAt);
+    const [cook, other] = onFloor(s, 1);
+    setRoles(s, []);
+    cook.job = "COOK";
+    s.plates[0].fake = true;
+    s.plates[1].rotten = true;
+    const seen = (id: string) => viewFor(s, id, now(s), "r")!.slab.plates!.filter((p) => p.fake || p.rotten).length;
+    expect([seen(cook.id), seen(other.id)]).toEqual([2, 0]);
   });
 });
 

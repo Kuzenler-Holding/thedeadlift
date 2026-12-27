@@ -169,8 +169,6 @@ export const act = mutation({
       v.object({ type: v.literal("FILL_BOTS"), on: v.boolean() }),
       v.object({ type: v.literal("START") }),
       v.object({ type: v.literal("EAT"), plateId: v.optional(v.number()) }),
-      v.object({ type: v.literal("STOP") }),
-      v.object({ type: v.literal("CRANK"), jam: v.boolean() }),
       v.object({ type: v.literal("PEEK"), on: v.boolean() }),
       v.object({ type: v.literal("RIDE"), on: v.boolean() }),
       v.object({

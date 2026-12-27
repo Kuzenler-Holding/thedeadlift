@@ -41,9 +41,6 @@ export function usePitAudio(view: PitView): void {
         case "VOMIT":
           pitAudio.playVomit();
           break;
-        case "WINCH":
-          pitAudio.playWinchLatch();
-          break;
         case "MERCY":
           pitAudio.playMercy();
           break;
@@ -119,13 +116,6 @@ export function usePitAudio(view: PitView): void {
   useEffect(() => {
     if (coming) pitAudio.playSlabComing();
   }, [coming]);
-
-  const cranking = me.doing === "CRANK";
-  useEffect(() => {
-    if (!cranking) return;
-    const id = window.setInterval(() => pitAudio.playWinchRatchet(), 240);
-    return () => window.clearInterval(id);
-  }, [cranking]);
 
   const sworn = view.players.filter((p) => p.sworn).length;
   const prevSworn = useRef(sworn);
