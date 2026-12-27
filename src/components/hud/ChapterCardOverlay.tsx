@@ -288,8 +288,8 @@ export function ChapterCardOverlay({
   const totalHostileActs = room.totalHostileActs ?? 0;
 
   return (
-    <div className="fixed inset-0 z-40 bg-pit-void/94 flex items-center justify-center p-4 sm:p-8">
-      <div className="w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-40 bg-[#0C0D0B]/95 flex items-center justify-center p-4 sm:p-8">
+      <div className="w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden bg-pit-void border border-pit-border p-4 sm:p-6">
         <div className="text-center pb-4 border-b border-pit-border space-y-2">
           <div className="text-[11px] font-mono uppercase tracking-[0.3em] text-pit-stencil tabular-nums">
             {GAME_TITLE} · {room.aliveCount}/{room.totalCount} SURVIVED
