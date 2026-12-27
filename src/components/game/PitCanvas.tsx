@@ -2,7 +2,7 @@
 
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { INMATE_ARCHETYPES } from "@/components/game/inmateAppearance";
-import { RULES, ROOM, atEdge, atWinch, clampWalk, inHole } from "@/game/rules";
+import { RECKON, RULES, ROOM, atEdge, atWinch, clampWalk, inHole } from "@/game/rules";
 import type { Action, PitEvent, PitSession, PitView, Plate, PlayerView } from "@/game/types";
 import { pitAudio } from "@/lib/audio";
 import { extrapolationSec, isLiveMoving } from "@/lib/livePositions";
@@ -44,12 +44,19 @@ import {
 /** What the player could do this instant. */
 export interface PitContext {
   eat: boolean;
+  /** At a winch that still wants work. For the MECHANIC also a jammed one: see `view.winch.jammed`. */
   crank: boolean;
   jam: boolean;
   ride: boolean;
   riding: boolean;
   peeking: boolean;
+  /** FORGER next to the slab with an empty plate on it. */
+  forge: boolean;
   shoveTarget: string | null;
+  /** WEIGHER on the lift: whoever is close enough to weigh. */
+  weighTarget: string | null;
+  /** The dead: the level on screen right now. */
+  watching: number | null;
 }
 
 export interface PitCanvasHandle {
@@ -59,6 +66,10 @@ export interface PitCanvasHandle {
   jamUp(): void;
   ride(): void;
   shove(): void;
+  forge(): void;
+  weigh(): void;
+  /** The dead pick a level to watch; null follows the slab. Tapping a plate there spoils it. */
+  watch(floor: number | null): void;
   setStick(x: number, y: number): void;
 }
 
@@ -109,7 +120,10 @@ const IDLE_CONTEXT: PitContext = {
   ride: false,
   riding: false,
   peeking: false,
+  forge: false,
   shoveTarget: null,
+  weighTarget: null,
+  watching: null,
 };
 
 const BONE = "#e4e0d3";
@@ -118,11 +132,6 @@ const AMBER = "#d4a72c";
 const BLOOD = "#c62828";
 const BUBBLE_MS = 5000;
 const SLAB_DROP = 330;
-/** Reckoning timeline: a held breath, the push, the fall, then the climb. */
-const PUSH_AT = 1100;
-const FALL_AT = 1650;
-const CLIMB_AT = 3600;
-const CLIMB_MS = 2400;
 const LEVEL_PX = 400;
 
 const TITLE_PLATES: Plate[] = Array.from({ length: 10 }, (_, i) => ({
@@ -179,10 +188,11 @@ function isLiftPhase(view: PitView | null): boolean {
 }
 
 /** The dead drift along with the slab. */
-function shownFloor(view: PitView): number {
+function shownFloor(view: PitView, watched: number | null): number {
   if (view.phase === "LOBBY") return ROOM.LOBBY_FLOOR;
   if (isLiftPhase(view)) return ROOM.LIFT_FLOOR;
   if (view.me.alive) return view.me.floor;
+  if (watched && watched <= view.floors) return watched;
   return Math.max(1, Math.min(view.floors, view.slab.floor ?? view.me.floor));
 }
 
@@ -206,6 +216,9 @@ export const PitCanvas = forwardRef<PitCanvasHandle, PitCanvasProps>(function Pi
       jamUp: () => screenRef.current?.hold("JAM", false),
       ride: () => screenRef.current?.ride(),
       shove: () => screenRef.current?.shove(),
+      forge: () => screenRef.current?.forge(),
+      weigh: () => screenRef.current?.weigh(),
+      watch: (floor) => screenRef.current?.watch(floor),
       setStick: (x, y) => screenRef.current?.setStick(x, y),
     }),
     []
@@ -291,6 +304,8 @@ function createPitScreen(
   let sentCrank = false;
   let lastContext = "";
   let context = IDLE_CONTEXT;
+  /** The level a dead player chose to watch; null follows the slab. */
+  let watched: number | null = null;
   let proj: RoomProjection = cellProjection(width, height, cam);
   let actors: Actor[] = [];
   let thrownFrom: { id: string; x: number; y: number } | null = null;
@@ -466,6 +481,14 @@ function createPitScreen(
     getProps().act({ type: "SHOVE", targetId, x: self.x, y: self.y, tx: at.x, ty: at.y });
   };
 
+  const forge = () => {
+    if (context.forge) getProps().act({ type: "FORGE" });
+  };
+
+  const weigh = () => {
+    if (context.weighTarget) getProps().act({ type: "WEIGH", targetId: context.weighTarget });
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (typingIn(e.target) || e.ctrlKey || e.metaKey || e.altKey || !getProps().inputEnabled) return;
     const k = e.key.toLowerCase();
@@ -474,6 +497,7 @@ function createPitScreen(
       if (k.startsWith("arrow")) e.preventDefault();
       return;
     }
+    if (k === "e" && !e.repeat && getProps().view?.phase === "LIFT") weigh();
     if (getProps().view?.phase !== "FEED") return;
     if (k === " ") e.preventDefault();
     if (e.repeat) return;
@@ -481,6 +505,7 @@ function createPitScreen(
     else if (k === "e") hold("USE", true);
     else if (k === "q") hold("JAM", true);
     else if (k === "f") ride();
+    else if (k === "g") forge();
   };
   const onKeyUp = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
@@ -509,6 +534,15 @@ function createPitScreen(
     }
     if (hit && onSelectPlayer) {
       onSelectPlayer(hit.id);
+      return;
+    }
+    if (view.me.canRot && view.slab.where === "HERE" && view.slab.floor === shownFloor(view, watched)) {
+      const w = screenToWorld(sx, sy, proj);
+      // Whatever full plate lies nearest to the tap; the slab is small enough for that to be the one meant
+      const full = (view.slab.plates ?? []).filter((x) => x.state === "FULL" && !x.fake && !x.rotten);
+      if (inHole(w.x, w.y, 12) && full.length) {
+        getProps().act({ type: "ROT", plateId: full[Math.floor(Math.random() * full.length)].id });
+      }
       return;
     }
     if (!canControl(view, getServerNow())) return;
@@ -615,7 +649,18 @@ function createPitScreen(
 
     if (view.phase !== "FEED") {
       held.USE = held.JAM = false;
-      if (context !== IDLE_CONTEXT) setContext(IDLE_CONTEXT);
+      let weighTarget: string | null = null;
+      if (view.phase === "LIFT" && view.me.job === "WEIGHER" && view.me.canUseJob) {
+        let best = 110;
+        for (const a of actors) {
+          const d = a.isSelf ? Infinity : Math.hypot(a.x - self.x, a.y - self.y);
+          if (d < best) {
+            best = d;
+            weighTarget = a.id;
+          }
+        }
+      }
+      if (weighTarget || context !== IDLE_CONTEXT) setContext(weighTarget ? { ...IDLE_CONTEXT, weighTarget } : IDLE_CONTEXT);
       return;
     }
 
@@ -645,7 +690,11 @@ function createPitScreen(
       ride: free && nearSlab && !riding && !view.me.rode && view.me.floor < view.floors,
       riding,
       peeking,
+      forge:
+        free && nearSlab && !riding && view.me.canForge && (view.slab.plates ?? []).some((p) => p.state === "GONE"),
       shoveTarget,
+      weighTarget: null,
+      watching: null,
     });
 
     if (peeking !== peekSent) {
@@ -816,7 +865,7 @@ function createPitScreen(
     const latest = new Map<string, (typeof view.chat)[number]>();
     for (const line of view.chat)
       if (now - line.at < BUBBLE_MS && line.floor >= 0) latest.set(line.fromId, line);
-    const myFloor = shownFloor(view);
+    const myFloor = shownFloor(view, watched);
     for (const line of latest.values()) {
       const alpha = (BUBBLE_MS - (now - line.at)) / 700;
       const a = list.find((p) => p.id === line.fromId);
@@ -862,7 +911,7 @@ function createPitScreen(
   };
 
   const renderCell = (view: PitView, now: number, perf: number, dt: number) => {
-    const floor = shownFloor(view);
+    const floor = shownFloor(view, watched);
     actors = gather(view, floor, now, dt);
     if (view.phase === "FEED" && actors.some((a) => a.cranking)) winchAngle += dt * 4.2;
 
@@ -920,8 +969,8 @@ function createPitScreen(
     const from = thrownFrom;
     const side = from.x >= 0 ? 1 : -1;
     const edge = { x: side * 60 + from.x * 0.35, y: 188 };
-    const push = ease(clamp01((since - PUSH_AT) / (FALL_AT - PUSH_AT)));
-    const f = Math.max(0, (since - FALL_AT) / 1000);
+    const push = ease(clamp01((since - RECKON.THROW.PUSH_AT) / (RECKON.THROW.FALL_AT - RECKON.THROW.PUSH_AT)));
+    const f = Math.max(0, (since - RECKON.THROW.FALL_AT) / 1000);
     return {
       airborne: f > 0,
       body: {
@@ -952,6 +1001,7 @@ function createPitScreen(
     const reckoning = view.phase === "RECKONING";
     const since = now - view.phaseStartedAt;
     let strained = !!report && report.loadKg > report.limitKg && view.phase !== "ENDED";
+    const { PUSH_AT, FALL_AT, CLIMB_AT, CLIMB_MS } = report?.thrownId ? RECKON.THROW : RECKON.CALM;
     actors = gather(view, ROOM.LIFT_FLOOR, now, dt);
 
     let speed = strained ? 7 : 26;
@@ -1103,8 +1153,10 @@ function createPitScreen(
     if (view !== seenView) absorb(view);
     const now = getServerNow();
     if (!getProps().inputEnabled && (keys.size || held.USE || held.JAM)) release();
-    if (view.me.alive) stepSelf(view, now, dt);
-    else if (context !== IDLE_CONTEXT) setContext(IDLE_CONTEXT);
+    if (view.me.alive) {
+      watched = null;
+      stepSelf(view, now, dt);
+    } else setContext({ ...IDLE_CONTEXT, watching: view.phase === "FEED" ? shownFloor(view, watched) : null });
 
     if (isLiftPhase(view)) renderLift(view, now, perf, dt);
     else renderCell(view, now, perf, dt);
@@ -1124,6 +1176,11 @@ function createPitScreen(
     hold,
     ride,
     shove,
+    forge,
+    weigh,
+    watch(floor: number | null) {
+      watched = floor;
+    },
     setStick(x: number, y: number) {
       stick.x = x;
       stick.y = y;
