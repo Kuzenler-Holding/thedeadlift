@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ChainIcon, SkullIcon } from "@/components/icons/PrisonIcons";
+import { SkullIcon } from "@/components/icons/PrisonIcons";
 import { JOBS, RECKON, RULES } from "@/game/rules";
 import type { PitView } from "@/game/types";
 import { Ladder, useBeats } from "./parts";
@@ -70,7 +70,7 @@ export function Reckoning({ view }: { view: PitView }) {
             </div>
             {!gone && (
               <div className={`pit-rise pit-onscene mt-4 flex items-center gap-3 ${big} text-[min(7vw,6vh)] text-pit-alarm`} style={{ animationDelay: "0.7s" }}>
-                <ChainIcon className="h-[1em] w-[1em]" />1 LEFT
+                1 LEFT
                 <SkullIcon className="h-[1em] w-[1em]" />
               </div>
             )}

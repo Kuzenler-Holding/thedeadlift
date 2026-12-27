@@ -18,20 +18,12 @@ export function intelText(view: PitView, i: Intel): string {
       return `${who} LIED`;
     case "OATH_TRUE":
       return `${who} TOLD THE TRUTH`;
-    case "WINCH_JAMMED":
-      return "SOMEBODY JAMMED IT";
-    case "WINCH_FIXED":
-      return "CHAIN FIXED";
-    case "JAMS_HEARD":
-      return i.n ? `YOU HEARD ${i.n} ${i.n === 1 ? "JAM" : "JAMS"}` : "YOU HEARD NO JAMS";
     case "FAKE_PLATE":
       return "THAT PLATE WAS EMPTY";
     case "ROTTEN_PLATE":
       return "THAT FOOD WAS ROTTEN";
     case "NOTE_PAID":
       return `NOTE DONE. +${RULES.LIFE_NOTE} LIFE`;
-    case "JAM_DONE":
-      return "JAMMED";
     case "FORGED":
       return "FAKE PLATE SET";
   }
@@ -39,8 +31,8 @@ export function intelText(view: PitView, i: Intel): string {
 
 /** Good for the reader, bad for the reader, or just a fact. */
 export function intelTone(i: Intel): "GOOD" | "BAD" | "FACT" {
-  if (i.kind === "NOTE_PAID" || i.kind === "WINCH_FIXED" || i.kind === "JAM_DONE" || i.kind === "FORGED") return "GOOD";
-  if (i.kind === "FAKE_PLATE" || i.kind === "ROTTEN_PLATE" || i.kind === "WINCH_JAMMED") return "BAD";
+  if (i.kind === "NOTE_PAID" || i.kind === "FORGED") return "GOOD";
+  if (i.kind === "FAKE_PLATE" || i.kind === "ROTTEN_PLATE") return "BAD";
   return "FACT";
 }
 

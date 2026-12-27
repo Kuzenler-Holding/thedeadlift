@@ -120,7 +120,6 @@ function deeds(view: PitView, t: DayTruth): { id: string; text: string; bad: boo
   return t.people.flatMap((p) => {
     const out: { id: string; text: string; bad: boolean; done?: boolean }[] = [];
     if (p.ate > 1) out.push({ id: p.id, text: `ATE ${p.ate}`, bad: true });
-    if (p.jammed) out.push({ id: p.id, text: "JAMMED THE CHAIN", bad: true });
     if (p.forged) out.push({ id: p.id, text: "FAKED A PLATE", bad: true });
     if (p.shoved > 0) out.push({ id: p.id, text: p.shoved > 1 ? `SHOVED ${p.shoved} TIMES` : "SHOVED SOMEBODY", bad: false });
     if (p.note) out.push({ id: p.id, text: `NOTE: ${NOTES[p.note].order.replace(/\.$/, "")}`, bad: false, done: p.noteDone });

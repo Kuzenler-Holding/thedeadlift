@@ -118,7 +118,6 @@ function linesAbout(view: PitView): Line[] {
   const lines: Line[] = [
     { kind: "LIED", label: "LIED" },
     { kind: "ATE_EXTRA", label: "ATE TWO" },
-    { kind: "JAMMED", label: "JAMMED" },
     { kind: "SHOVED_ME", label: "SHOVED ME" },
     { kind: "TRUST", label: "CLEAN" },
   ];
@@ -137,8 +136,7 @@ function linesAboutMe(view: PitView): Line[] {
   if (doomed) return lines;
   lines.push(
     { kind: "I_ATE_ONE", label: "ATE ONE" },
-    { kind: "I_ATE_NOTHING", label: "ATE NOTHING" },
-    { kind: "I_CRANKED", label: "PULLED" }
+    { kind: "I_ATE_NOTHING", label: "ATE NOTHING" }
   );
   const floor = view.report?.board.find((r) => r.slept.includes(view.me.id))?.floor ?? view.floors;
   if (floor < view.floors) lines.push({ kind: "SAW_TWO_BELOW", label: "SAW TWO BELOW" });

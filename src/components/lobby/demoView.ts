@@ -1,0 +1,146 @@
+import { RULES } from "@/game/rules";
+import type { NightReport, PitView, PlayerView } from "@/game/types";
+import { getServerNow, observeServerNow } from "@/lib/serverClock";
+
+/**
+ * Situations for the how-to-play pages, drawn by the real canvas. Nobody is playing: `me` is a
+ * ghost, so the camera watches and nothing can be pressed.
+ */
+export type Demo = "FEED" | "SWEAR" | "POINT" | "CLIMB";
+
+const DAY = 86_400_000;
+const CAST = ["OKAFOR", "SATO", "RUIZ", "KOWALSKI", "VARGAS", "MORROW", "NILES", "HARKER"];
+const SPOTS: [number, number][] = [[-150, 95], [150, 80], [40, 170], [-175, 20], [170, 0], [-90, -95], [95, -100], [0, -120]];
+
+const swore = (ids: string[], came: number, left: number) => ids.map((id) => ({ id, came, left }));
+
+export const DEMO_REPORT: NightReport = {
+  day: 2,
+  twist: "NONE",
+  plates: 8,
+  loadKg: 690,
+  limitKg: 640,
+  board: [
+    { floor: 1, slept: ["d0", "d1", "d2"], oaths: swore(["d0", "d1", "d2"], 8, 5), clash: false, clashAbove: false },
+    { floor: 2, slept: ["d3", "d4"], oaths: swore(["d3", "d4"], 4, 2), clash: false, clashAbove: true },
+    { floor: 3, slept: ["d5", "d6", "d7"], oaths: swore(["d5", "d6", "d7"], 2, 0), clash: false, clashAbove: false },
+  ],
+  climbed: 0,
+  outcome: "PENDING",
+};
+
+export function demoView(demo: Demo): PitView {
+  // Far in the past, so it can never win over a real reading of the server's clock
+  const stale = getServerNow() - DAY;
+  observeServerNow(stale);
+  const now = getServerNow();
+  const feed = demo === "FEED";
+  const climb = demo === "CLIMB";
+  const cast = feed ? CAST.slice(0, 3) : CAST;
+
+  const players: PlayerView[] = cast.map((name, i) => ({
+    id: `d${i}`,
+    name,
+    bot: true,
+    away: false,
+    look: i,
+    alive: !(climb && i === 4),
+    life: null,
+    condition: null,
+    floor: feed ? 1 : 0,
+    doing: feed && i === 0 ? "EAT" : "IDLE",
+    riding: false,
+    x: SPOTS[i][0],
+    y: SPOTS[i][1],
+    path: [],
+    stunUntil: 0,
+    sworn: true,
+    ready: false,
+    point: demo === "POINT" && [0, 1, 3, 6].includes(i) ? "d4" : null,
+    role: null,
+    job: null,
+    death: null,
+    stats: null,
+  }));
+
+  return {
+    roomId: `DEMO:${demo}`,
+    code: "",
+    hostId: "",
+    comms: "TEXT",
+    serverNow: stale,
+    phase: feed ? "FEED" : climb ? "RECKONING" : "LIFT",
+    phaseStartedAt: now,
+    phaseEndsAt: now + DAY,
+    stage: feed || climb ? null : demo === "SWEAR" ? "SWEAR" : "POINT",
+    stageStartedAt: now,
+    day: 2,
+    maxDays: RULES.MAX_DAYS,
+    height: climb ? 6 : 4,
+    surface: RULES.SURFACE,
+    floors: 3,
+    twist: "NONE",
+    fillBots: false,
+    snapped: 0,
+    cables: RULES.CABLES,
+    platesToday: 8,
+    players,
+    shadows: [],
+    slab: feed
+      ? {
+          where: "HERE",
+          floor: 1,
+          nextAt: now + DAY,
+          plates: Array.from({ length: 8 }, (_, i) => ({
+            id: i,
+            dish: i,
+            state: i === 1 ? ("BEING_EATEN" as const) : i === 4 ? ("GONE" as const) : ("FULL" as const),
+          })),
+        }
+      : { where: "NONE", floor: null, nextAt: null, plates: null },
+    me: {
+      id: "nobody",
+      role: "INMATE",
+      job: "NONE",
+      cover: null,
+      alive: false,
+      life: RULES.LIFE_START,
+      floor: 1,
+      ateToday: 0,
+      doing: "IDLE",
+      riding: false,
+      rode: false,
+      eatEndsAt: 0,
+      stunUntil: 0,
+      shoveReadyAt: 0,
+      canForge: false,
+      canRot: false,
+      canUseJob: false,
+      canSkip: false,
+      note: null,
+      noteDone: false,
+      saw: null,
+      oath: null,
+      ready: false,
+      point: null,
+      intel: [],
+    },
+    waitingFor: 0,
+    doomed: climb ? "d4" : null,
+    report: feed
+      ? null
+      : climb
+        ? { ...DEMO_REPORT, thrownId: "d4", thrownRole: "GLUTTON", thrownJob: "NONE", climbed: 2, outcome: "CAUGHT" }
+        : DEMO_REPORT,
+    reports: [],
+    fingersNeeded: 3,
+    chat: [],
+    events: [],
+    starvedLastNight: [],
+    missing: [],
+    winner: null,
+    winReason: "",
+    truths: null,
+    awards: null,
+  };
+}

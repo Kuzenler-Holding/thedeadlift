@@ -76,7 +76,6 @@ function coach(view: PitView, ctx: PitContext): string {
     if (me.ateToday === 0) return ctx.eat ? "" : "Walk to the food.";
     return glutton ? "Eat another. Nobody is looking." : "One is enough. Leave some.";
   }
-  if (!view.winch.done) return ctx.crank ? "" : `${glutton ? "Jam" : "Pull"} the chain on the left.`;
   return view.floors > me.floor ? "Look down the hole." : "";
 }
 
@@ -143,12 +142,9 @@ export function NoteScrap({ view, className = "" }: { view: PitView; className?:
 }
 
 function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
-  const { me, winch } = view;
+  const { me } = view;
   const c = controls.current;
   const eating = me.eatEndsAt > now ? 1 - (me.eatEndsAt - now) / RULES.EAT_MS : 0;
-  // The server only reports now and then; in between the chain keeps coming down
-  const hands = view.players.filter((p) => p.floor === me.floor && p.doing === "CRANK").length;
-  const pulled = Math.min(1, winch.progress + (hands * Math.max(0, now - view.serverNow)) / RULES.WINCH_WORK_MS);
   const wait = Math.max(0, me.shoveReadyAt - now);
   if (me.stunUntil > now) {
     return <span className="pit-stamp bg-pit-blood px-5 py-3 font-display text-3xl uppercase leading-none text-[#fff6ea]">KNOCKED DOWN</span>;
@@ -158,23 +154,6 @@ function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
       {ctx.eat && (
         <HoldKey cap="E" tone={me.ateToday > 0 ? "dark" : "go"} fill={eating} onDown={() => c?.interactDown()} onUp={() => c?.interactUp()}>
           EAT
-        </HoldKey>
-      )}
-      {ctx.crank && !ctx.eat && (winch.jammed || !winch.done) && (
-        <HoldKey
-          hold
-          cap="E"
-          tone="go"
-          fill={me.cranking === "JAM" ? 0 : pulled}
-          onDown={() => c?.interactDown()}
-          onUp={() => c?.interactUp()}
-        >
-          {winch.jammed && me.job === "MECHANIC" ? "FIX" : "PULL"}
-        </HoldKey>
-      )}
-      {ctx.jam && !winch.done && (
-        <HoldKey hold cap="Q" tone="blood" fill={me.cranking === "JAM" ? pulled : 0} disabled={me.jamsLeft <= 0} onDown={() => c?.jamDown()} onUp={() => c?.jamUp()}>
-          JAM
         </HoldKey>
       )}
       {ctx.forge && (

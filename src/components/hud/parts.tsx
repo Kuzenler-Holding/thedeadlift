@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ChainIcon, DownIcon, SkullIcon, UpIcon } from "@/components/icons/PrisonIcons";
+import { DownIcon, SkullIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { RULES } from "@/game/rules";
 import type { Action, NightReport, PitView } from "@/game/types";
 import { getServerNow } from "@/lib/serverClock";
@@ -48,15 +48,16 @@ type Tone = "dark" | "go" | "bone" | "blood";
 
 /** The one kind of button there is: a steel key. */
 export function Key({
+  ref,
   tone = "dark",
   className = "min-h-12 px-5 text-xl",
   cap,
   down,
   children,
   ...rest
-}: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type"> & { tone?: Tone; cap?: string; down?: boolean }) {
+}: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type"> & { ref?: React.Ref<HTMLButtonElement>; tone?: Tone; cap?: string; down?: boolean }) {
   return (
-    <button type="button" data-tone={tone} data-down={down || undefined} className={`pit-key pointer-events-auto ${className}`} {...rest}>
+    <button ref={ref} type="button" data-tone={tone} data-down={down || undefined} className={`pit-key pointer-events-auto ${className}`} {...rest}>
       {cap && <Keycap>{cap}</Keycap>}
       {children}
     </button>
@@ -158,14 +159,8 @@ export function Sign({ view, report, className = "" }: { view: PitView; report: 
         <span aria-hidden="true" className="absolute left-[7%] top-0 h-6 w-1.5 land:h-3" style={{ background: CABLE }} />
         {!cut && <span aria-hidden="true" className="absolute right-[7%] top-0 h-6 w-1.5 land:h-3" style={{ background: CABLE }} />}
         <div className="pit-slate mt-6 px-4 pb-3 pt-2 land:mt-3 land:px-3 land:pb-2 land:pt-1.5" style={{ boxShadow: "inset 0 2px 0 #4a4e43, inset 0 -3px 0 #000, 0 3px 0 #000" }}>
-          <div className="flex items-center justify-between font-mono text-[13px] font-bold tabular-nums text-pit-bone/80 land:text-xs">
-            <span>{last ? "LAST NIGHT" : `NIGHT ${view.day}/${view.maxDays}`}</span>
-            {report.weakKg > 0 && (
-              <span className="flex items-center gap-1" aria-label={`Bad chains cost ${report.weakKg} kilos`}>
-                <ChainIcon className="h-4 w-4" />
-                −{report.weakKg}
-              </span>
-            )}
+          <div className="font-mono text-[13px] font-bold tabular-nums text-pit-bone/80 land:text-xs">
+            {last ? "LAST NIGHT" : `NIGHT ${view.day}/${view.maxDays}`}
           </div>
           <div
             className={`mt-0.5 text-center font-display text-4xl uppercase leading-[1.05] tracking-wide touch:text-3xl short:text-3xl land:text-2xl ${
