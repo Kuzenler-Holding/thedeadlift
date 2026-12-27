@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { isConvexConfigured } from "@/components/ConvexClientProvider";
 import type {
   CommsMode,
@@ -372,7 +372,7 @@ function useConvexGameSession(): UseGameSessionResult {
   const spectateFloorMut = useMutation(spectateFloorRef);
   const eatPocketRationMut = useMutation(eatPocketRationRef);
   const crackContrabandTrayMut = useMutation(crackContrabandTrayRef);
-  const useItemMut = useMutation(useItemRef);
+  const applyItemMut = useMutation(useItemRef);
   const peekCctvMut = useMutation(peekCctvRef);
   const sendIntercomMut = useMutation(sendIntercomRef);
   const resetMatchMut = useMutation(resetMatchRef);
@@ -641,7 +641,7 @@ function useConvexGameSession(): UseGameSessionResult {
       useItem: async (mode: ItemUseMode, dishId?: string) => {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
-          await useItemMut({ roomId, sessionId, mode, dishId });
+          await applyItemMut({ roomId, sessionId, mode, dishId });
         });
       },
       peekCctv: async () => {
@@ -706,8 +706,7 @@ function useConvexGameSession(): UseGameSessionResult {
       startMatchMut,
       takeRationMut,
       toggleReadyMut,
-      updatePlayerPositionMut,
-      useItemMut,
+      applyItemMut,
     ]
   );
 

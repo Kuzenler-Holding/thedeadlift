@@ -2,32 +2,79 @@ import type { Metadata, Viewport } from "next";
 import { Anton, IBM_Plex_Mono } from "next/font/google";
 import { GAME_SUBTITLE, GAME_TITLE } from "@/config/game";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
+import { SITE_DESCRIPTION, SITE_KEYWORDS, getSiteUrl } from "@/lib/site";
 import "./globals.css";
 
 const anton = Anton({
   subsets: ["latin"],
   weight: "400",
-  variable: "--font-display",
+  variable: "--font-anton",
   display: "swap",
 });
 
 const ibmPlexMono = IBM_Plex_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-mono",
+  variable: "--font-ibm-plex-mono",
   display: "swap",
 });
 
+const DEFAULT_TITLE = `${GAME_TITLE} — ${GAME_SUBTITLE}`;
+
 export const metadata: Metadata = {
-  title: `${GAME_TITLE} — ${GAME_SUBTITLE}`,
-  description:
-    "Real-time multiplayer vertical concrete prison social deduction game. 2 inmates per floor, descending ration slab, top-to-bottom starvation scarcity.",
+  metadataBase: getSiteUrl(),
+  title: {
+    default: DEFAULT_TITLE,
+    template: `%s — ${GAME_TITLE}`,
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: GAME_TITLE,
+  category: "game",
+  keywords: SITE_KEYWORDS,
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    url: "/",
+    siteName: GAME_TITLE,
+    title: DEFAULT_TITLE,
+    description: SITE_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: DEFAULT_TITLE,
+    description: SITE_DESCRIPTION,
+  },
+  appleWebApp: {
+    capable: true,
+    title: GAME_TITLE,
+    statusBarStyle: "black-translucent",
+  },
+  formatDetection: {
+    telephone: false,
+    address: false,
+    email: false,
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   themeColor: "#0C0D0B",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({

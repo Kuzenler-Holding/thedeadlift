@@ -138,7 +138,7 @@ export function ChapterCardOverlay({
             {room.aliveCount}/{room.totalCount} ALIVE
             {room.self.alive && (
               <>
-                <span className="mx-3 text-pit-border">//</span>
+                <span className="mx-3 text-pit-border">{"//"}</span>
                 <span className="text-pit-bone">
                   {room.cellmate ? room.cellmate.nickname : "SOLO CELL"}
                 </span>
@@ -191,7 +191,7 @@ export function ChapterCardOverlay({
           )}
 
           {room.self.alive && !alignment && isGlutton && (
-            <div className="inline-flex items-center gap-2 border border-pit-blood bg-pit-void px-4 py-1.5 font-mono text-xs uppercase text-pit-blood tabular-nums">
+            <div className="inline-flex items-center gap-2 border border-pit-blood bg-pit-void px-4 py-1.5 font-mono text-xs uppercase text-[#E5534B] tabular-nums">
               <GluttonIcon className="w-4 h-4 shrink-0" />
               <span>
                 GLUTTON · QUOTA {GAME_CONFIG.GLUTTON_QUOTA}+ ({room.self.gluttonQuota ?? 0}/
@@ -326,7 +326,7 @@ export function ChapterCardOverlay({
             <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 font-mono text-[11px] uppercase tracking-[0.18em] text-pit-amber">
               {formattedTags.map((tag) => (
                 <span key={tag} className="border border-pit-amber/70 px-2 py-0.5">
-                  // {tag}
+                  {"//"} {tag}
                 </span>
               ))}
             </div>

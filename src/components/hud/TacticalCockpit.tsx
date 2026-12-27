@@ -176,7 +176,8 @@ export function TacticalCockpit({
 
   useEffect(() => {
     if (pendingThermalActive && !prevThermalRef.current) {
-      thermalDeadlineRef.current = now + GAME_CONFIG.THERMAL_OVERRIDE_MS;
+      thermalDeadlineRef.current =
+        getServerNow() + GAME_CONFIG.THERMAL_OVERRIDE_MS;
       if (thermalIsFreeze) pitAudio.playCryoFreeze();
       else pitAudio.playThermalScorch();
     }
@@ -184,7 +185,7 @@ export function TacticalCockpit({
       thermalDeadlineRef.current = 0;
     }
     prevThermalRef.current = pendingThermalActive;
-  }, [pendingThermalActive, thermalIsFreeze, now]);
+  }, [pendingThermalActive, thermalIsFreeze]);
 
   const selfEnergy = room.self.energy ?? 60;
   const selfTrust = room.self.trust ?? 50;
@@ -508,83 +509,86 @@ export function TacticalCockpit({
   // Hotkeys: 1/2/3 (Thermal when active), Q (item), 2 (secondary), F (pocket), C (CCTV),
   // X (SHOVE/BRAWL), B (REST), P (PACTS), V (FRAME), Shift+W (WARRANT — unadorned W stays WASD north), Space (READY), Enter (shout)
   // NOTE: E (EAT / empty-slab SCRAPE) and G (CLOCHE / LOCKDOWN PASS DOWN) live solely in ConcreteCellCanvas to prevent double-fire!
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) {
-        if (e.key === "Escape") {
-          t.blur();
-          closePopups();
-        }
-        return;
-      }
-
-      // Leave browser shortcuts alone, and let Enter/Space press the focused button.
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if ((e.key === "Enter" || e.code === "Space") && t?.closest("button, a")) {
-        return;
-      }
-
-      if (pendingThermalActive) {
-        if (e.key === "1") {
-          e.preventDefault();
-          triggerThermal("DUMP");
-          return;
-        }
-        if (e.key === "2") {
-          e.preventDefault();
-          triggerThermal("FORCE_EAT");
-          return;
-        }
-        if (e.key === "3") {
-          e.preventDefault();
-          triggerThermal("SEAL");
-          return;
-        }
-      }
-
-      if (e.code === "Space" && showReady) {
-        e.preventDefault();
-        triggerReady();
-        return;
-      }
-
-      const k = e.key.toLowerCase();
-      if (k === "q" && primaryItemAction.enabled && primaryItemAction.mode) {
-        triggerItem(primaryItemAction.mode);
-      } else if (k === "2" && secondaryItemAction?.enabled) {
-        triggerItem(secondaryItemAction.mode);
-      } else if (k === "x" && (canShove || canBrawl)) {
-        triggerShoveOrBrawl();
-      } else if (k === "b" && canRest) {
-        triggerRest();
-      } else if (k === "v" && canFrame) {
-        triggerFrame();
-      } else if (k === "w" && e.shiftKey && canWarrant) {
-        e.preventDefault();
-        triggerWarrant();
-      } else if (k === "p") {
-        pitAudio.playClick();
-        setShoutOpen(false);
-        setPactsOpen((prev) => !prev);
-      } else if (k === "f" && canEatPocket) {
-        pitAudio.playEat();
-        void actions.eatPocketRation();
-      } else if (k === "c" && canPeekCctv) {
-        pitAudio.playClick();
-        void actions.peekCctv();
-      } else if (k === "enter") {
-        e.preventDefault();
-        setPactsOpen(false);
-        setShoutOpen(true);
-        window.setTimeout(() => shoutInputRef.current?.focus(), 20);
-      } else if (e.key === "Escape") {
+  const keydownHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keydownHandlerRef.current = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) {
+      if (e.key === "Escape") {
+        t.blur();
         closePopups();
       }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+      return;
+    }
+
+    // Leave browser shortcuts alone, and let Enter/Space press the focused button.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.key === "Enter" || e.code === "Space") && t?.closest("button, a")) {
+      return;
+    }
+
+    if (pendingThermalActive) {
+      if (e.key === "1") {
+        e.preventDefault();
+        triggerThermal("DUMP");
+        return;
+      }
+      if (e.key === "2") {
+        e.preventDefault();
+        triggerThermal("FORCE_EAT");
+        return;
+      }
+      if (e.key === "3") {
+        e.preventDefault();
+        triggerThermal("SEAL");
+        return;
+      }
+    }
+
+    if (e.code === "Space" && showReady) {
+      e.preventDefault();
+      triggerReady();
+      return;
+    }
+
+    const k = e.key.toLowerCase();
+    if (k === "q" && primaryItemAction.enabled && primaryItemAction.mode) {
+      triggerItem(primaryItemAction.mode);
+    } else if (k === "2" && secondaryItemAction?.enabled) {
+      triggerItem(secondaryItemAction.mode);
+    } else if (k === "x" && (canShove || canBrawl)) {
+      triggerShoveOrBrawl();
+    } else if (k === "b" && canRest) {
+      triggerRest();
+    } else if (k === "v" && canFrame) {
+      triggerFrame();
+    } else if (k === "w" && e.shiftKey && canWarrant) {
+      e.preventDefault();
+      triggerWarrant();
+    } else if (k === "p") {
+      pitAudio.playClick();
+      setShoutOpen(false);
+      setPactsOpen((prev) => !prev);
+    } else if (k === "f" && canEatPocket) {
+      pitAudio.playEat();
+      void actions.eatPocketRation();
+    } else if (k === "c" && canPeekCctv) {
+      pitAudio.playClick();
+      void actions.peekCctv();
+    } else if (k === "enter") {
+      e.preventDefault();
+      setPactsOpen(false);
+      setShoutOpen(true);
+      window.setTimeout(() => shoutInputRef.current?.focus(), 20);
+    } else if (e.key === "Escape") {
+      closePopups();
+    }
+  };
+
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => keydownHandlerRef.current(e);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   const closePopups = () => {
     if (pactsOpen) pactsToggleRef.current?.focus();
@@ -651,7 +655,7 @@ export function TacticalCockpit({
 
   return (
     <div
-      className={`relative h-[100dvh] w-screen overflow-hidden bg-pit-void text-pit-bone ${
+      className={`relative h-dvh w-screen overflow-hidden bg-pit-void text-pit-bone ${
         isLowHp ? "pit-desaturate" : ""
       }`}
     >
