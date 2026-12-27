@@ -1,6 +1,6 @@
 # Temporary Notes for Claude — Do & Delete
 
-> **Claude:** Work through the 6 items below, verify everything cleanly, and **delete this file (`CLAUDE_NOTES.md`)** once you're done.
+> **Claude:** Work through the 7 items below, run the final `slop-critic` playtest & fix pass, and **delete this file (`CLAUDE_NOTES.md`)** once you're done so the harness stays clean.
 >
 > **Recent context:** Commit `cd169d8` touched `src/components/game/lift.ts`, `src/components/game/tableArt.ts`, `src/components/game/cellPhysics.ts`, `src/components/lobby/HowToPlay.tsx`, `src/components/lobby/demoView.ts`, and `src/i18n/locales/{en,tr,de,fr,es}.ts`.
 
@@ -35,6 +35,15 @@
 - Review the recently added translations in `src/i18n/locales/{tr,de,fr,es}.ts` against `en.ts` (especially `howToPlay` and any other recent additions).
 - Check that every locale reads **naturally**, uses **modern colloquial / prison-pit slang & jargon**, avoids stiff/literal machine-translated phrasing, and matches the punchy, dark-humored tone of the English copy. Keep `tests/local/i18n.test.ts` 100% green.
 
+## 7. Check & kill outdated Sanity/Panic bar & Hallucination references
+- A quick grep shows `PANIC` / hallucination cues (`DEC-007`) only appear in legacy V1–V3 docs (`specs/DESIGN_SPEC.md`, `specs/OPEN_QUESTIONS.md`, `specs/DECISIONS_LOG.md`, `specs/GAME_DESIGN_V2.md`, `specs/ARCHITECTURE_V2.md`, `specs/ROADMAP.md`, `specs/DESIGN_LOOP_AND_RESHUFFLE.md`, `specs/PLATFORM_RESEARCH.md`) and not in `src/`, `convex/`, or `specs/GAME_DESIGN_V5.md`.
+- Double-check whether any Sanity/Panic bar or Hallucination mechanic/copy is still alive anywhere; if it's outdated V1–V3 baggage, kill/prune any lingering active references so nothing confuses future work.
+
 ---
 
-**Reminder:** Delete `CLAUDE_NOTES.md` once all tasks above are finished and verified.
+## Final Pass — Playtest with `slop-critic`, Fix, Clean Up & Push
+Once items 1–7 are done:
+1. Run our new reviewer agent (`.claude/agents/slop-critic.md`, `slop-critic`) against the live game to evaluate **"fun"** and **"becoming a real game"** (not just a prototype) and generate its ranked report.
+2. Fix the actionable points from that report and verify (`npm run typecheck`, `npm test`, and browser/visual checks).
+3. **Delete `CLAUDE_NOTES.md`** (and remove any temporary handoff/transfer notes so the harness stays lean once the transfer is complete).
+4. Commit and push everything cleanly to `origin/main`.
