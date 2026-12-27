@@ -405,3 +405,15 @@ describe("whole matches", () => {
     expect(looks.every((l) => Number.isInteger(l) && l >= 0 && l < 12)).toBe(true);
   });
 });
+
+test("a typed question gets an answer from the one who was named", () => {
+  const s = startBots(8, 77);
+  const me = byId(s, "p1")!;
+  Object.assign(me, { bot: false, brain: null });
+  toStage(s, "TALK");
+  const other = alive(s).find((p) => p.brain)!;
+  applyAction(s, me.id, { type: "SAY", text: `${other.name.toLowerCase()} why did you eat two?` }, now(s));
+  const asked = now(s);
+  while (s.stage === "TALK" && now(s) < asked + 12000) advance(s, nextWake(s));
+  expect(s.chat.some((l) => l.at > asked && l.fromId === other.id)).toBe(true);
+});
