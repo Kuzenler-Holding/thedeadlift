@@ -28,9 +28,11 @@ import {
 } from "./rules";
 import {
   CLAIM_KINDS,
+  COMMS,
   type Action,
   type ChatLine,
   type Claim,
+  type Comms,
   type DayTruth,
   type DeathCause,
   type Doing,
@@ -186,7 +188,7 @@ function lobbySpot(p: PlayerState, i: number): void {
 }
 
 export function createGame(opts: {
-  code: string; name: string; session: string; look: number; fillBots: boolean; seed: number; now: number;
+  code: string; name: string; session: string; look: number; fillBots: boolean; seed: number; now: number; comms?: Comms;
 }): GameState {
   const name = cleanName(opts.name) || NICKNAMES[(opts.seed >>> 0) % NICKNAMES.length];
   const host = newPlayer("p1", name, opts.session, opts.look, false);
@@ -194,7 +196,7 @@ export function createGame(opts: {
   const s: GameState = {
     code: opts.code,
     hostId: "p1",
-    comms: "TEXT",
+    comms: opts.comms ?? "TEXT",
     phase: "LOBBY",
     clock: opts.now,
     phaseStartedAt: opts.now,
@@ -882,7 +884,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       return;
     case "COMMS":
       need(s.phase === "LOBBY" && p.id === s.hostId, "ONLY THE HOST DECIDES");
-      s.comms = a.mode === "VOICE" ? "VOICE" : "TEXT";
+      s.comms = COMMS.includes(a.mode) ? a.mode : "TEXT";
       return;
     case "FILL_BOTS":
       need(s.phase === "LOBBY" && p.id === s.hostId, "ONLY THE HOST DECIDES");

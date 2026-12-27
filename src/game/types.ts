@@ -7,8 +7,14 @@ export type LiftStage = "SWEAR" | "TALK" | "POINT" | "LAST_WORDS";
 export type Role = "INMATE" | "GLUTTON";
 export type Winner = "INMATES" | "GLUTTONS";
 export type DeathCause = "THROWN" | "FELL" | "STARVED";
-/** Is the table on a call together, or typing? Changes the screen, never the rules. */
-export type Comms = "VOICE" | "TEXT";
+/**
+ * How this table talks. Changes the screen, never the rules.
+ * VOICE: microphones in the game; you hear only who stands where you stand.
+ * CALL: the friends sit on Discord. On the lift they talk there; in the cells everyone types, because a call has no walls.
+ * TEXT: everybody types.
+ */
+export const COMMS = ["VOICE", "CALL", "TEXT"] as const;
+export type Comms = (typeof COMMS)[number];
 /** What a body is visibly doing. */
 export type Doing = "IDLE" | "EAT" | "PEEK" | "RIDE" | "STUNNED";
 /** What the MEDIC reads off a body. */
@@ -440,6 +446,20 @@ export interface PitView {
   awards: Award[] | null;
 }
 
+/** The microphone, in VOICE rooms. Elsewhere `on` is false and nothing is ever asked of the browser. */
+export interface PitVoice {
+  /** This room uses in-game voice and this browser can do it. */
+  on: boolean;
+  /** OFF: never asked. BLOCKED: the browser said no. HUSHED: open, but it is not your turn to speak. */
+  mic: "OFF" | "ASKING" | "LIVE" | "MUTED" | "HUSHED" | "BLOCKED";
+  /** Ask for the microphone, then mute and unmute. Must be called from a click. */
+  toggle: () => void;
+  /** Player ids whose voice you hear right now, you included. */
+  speaking: readonly string[];
+  /** People here whose voice cannot reach you (no microphone, or the connection failed). */
+  silent: readonly string[];
+}
+
 export interface PitSession {
   mode: "CONVEX" | "LOCAL";
   view: PitView | null;
@@ -456,5 +476,6 @@ export interface PitSession {
   /** Call every frame while walking; it throttles itself. */
   move: (x: number, y: number, facing: import("../types/game").PlayerFacing, vx: number, vy: number) => void;
   leave: () => void;
+  voice: PitVoice;
   livePositionsRef: { current: Map<string, import("../types/game").LiveRemotePosition> };
 }
