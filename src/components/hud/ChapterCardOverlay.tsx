@@ -31,7 +31,7 @@ function roleBadgeClass(role: RoleId): string {
     case "SMUGGLER":
       return "border-pit-amber text-pit-amber";
     case "GLUTTON":
-      return "border-pit-blood text-pit-blood";
+      return "border-pit-blood bg-pit-blood text-pit-bone";
     case "KEEPER":
       return "border-pit-signal text-pit-signal";
     case "INMATE":
@@ -43,7 +43,7 @@ function roleBadgeClass(role: RoleId): string {
 function alignmentBadgeClass(alignment: AlignmentId): string {
   return alignment === "ORDER"
     ? "border-pit-signal text-pit-signal"
-    : "border-pit-blood text-pit-blood";
+    : "border-pit-blood bg-pit-blood text-pit-bone";
 }
 
 function subRoleBadgeClass(subRole: SubRoleId): string {
@@ -58,7 +58,7 @@ function subRoleBadgeClass(subRole: SubRoleId): string {
       return "border-pit-amber text-pit-amber";
     case "SCAVENGER":
     default:
-      return "border-pit-blood/80 text-pit-blood";
+      return "border-pit-blood bg-pit-blood text-pit-bone";
   }
 }
 
@@ -155,7 +155,7 @@ export function ChapterCardOverlay({
               <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.22em]">
                 <span
                   className={`font-bold ${
-                    alignment === "ORDER" ? "text-pit-signal" : "text-pit-blood"
+                    alignment === "ORDER" ? "text-pit-signal" : "text-pit-bone"
                   }`}
                 >
                   CLASSIFIED // {alignment === "ORDER" ? "THE ORDER" : "BLIND RAVAGERS"}
@@ -282,13 +282,17 @@ export function ChapterCardOverlay({
       })
     : room.players;
 
-  const formattedTags = (room.winnerTags ?? []).map((tag) =>
-    tag.replaceAll("_", " ")
-  );
+  const formattedTags = (room.winnerTags ?? [])
+    .filter((tag) => !/_WIN$|^HOSTILE_ACTS|^ALL_DEAD$/.test(tag))
+    .map((tag) => tag.replaceAll("_", " "));
   const totalHostileActs = room.totalHostileActs ?? 0;
 
   return (
-    <div className="fixed inset-0 z-40 bg-[#0C0D0B]/95 flex items-center justify-center p-4 sm:p-8">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Match results"
+      className="fixed inset-0 z-40 bg-[#0C0D0B]/95 flex items-center justify-center p-4 sm:p-8">
       <div className="w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden bg-pit-void border border-pit-border p-4 sm:p-6">
         <div className="text-center pb-4 border-b border-pit-border space-y-2">
           <div className="text-[11px] font-mono uppercase tracking-[0.3em] text-pit-stencil tabular-nums">
@@ -310,7 +314,7 @@ export function ChapterCardOverlay({
                 <span className="border border-pit-signal/70 px-2 py-0.5 text-pit-signal">
                   ORDER {orderAlive}/{orderTotal}
                 </span>
-                <span className="border border-pit-blood/70 px-2 py-0.5 text-pit-blood">
+                <span className="border border-pit-blood bg-pit-blood px-2 py-0.5 text-pit-bone">
                   RAVAGERS {ravagersAlive}/{ravagersTotal}
                 </span>
               </>
@@ -335,7 +339,7 @@ export function ChapterCardOverlay({
                     sp.role === "SMUGGLER"
                       ? "text-pit-amber"
                       : sp.role === "GLUTTON"
-                        ? "text-pit-blood"
+                        ? "text-pit-bone"
                         : "text-pit-signal"
                   }`}
                 >
@@ -423,7 +427,7 @@ export function ChapterCardOverlay({
                       {p.hp} HP
                     </span>
                   ) : (
-                    <span className="text-pit-blood text-right max-w-[140px] truncate">
+                    <span className="text-pit-bone/85 text-right text-[10px] leading-tight max-w-[120px] sm:max-w-[240px]">
                       {dRow?.deathReason ?? p.deathReason ?? "DEAD"}
                     </span>
                   )}
@@ -448,6 +452,7 @@ export function ChapterCardOverlay({
           {room.self.isHost || room.mode === "LOCAL_SIM" ? (
             <button
               type="button"
+              autoFocus
               disabled={busy}
               onClick={() => {
                 pitAudio.playClick();

@@ -490,7 +490,8 @@ export const runBotTick = internalMutation({
       const smugglerActive = isSmugglerModeActive(room, players.length);
 
       for (const bot of floorBots) {
-        if (matchEnded || !bot.alive) break;
+        if (matchEnded) break;
+        if (!bot.alive) continue;
         if (
           now < bot.restrainedUntil ||
           now < bot.intimidatedUntil ||
@@ -513,10 +514,12 @@ export const runBotTick = internalMutation({
           try {
             matchEnded = await executeIssueWarrantCore(ctx, room, bot, players, now);
             if (matchEnded) return null;
-            bloodyFloors = room.bloodyFloors ?? bloodyFloors;
+            bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+            room.bloodyFloors = bloodyFloors;
             manifest = (room.manifest as ManifestEntry[] | undefined) ?? manifest;
             if (!cellmate.alive) {
               manifest = markVictimManifestGhost(manifest, cellmate);
+              room.manifest = manifest;
               room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
             }
           } catch {
@@ -684,6 +687,7 @@ export const runBotTick = internalMutation({
               bot.bloodStained = true;
               bot.repTier = "FLAGGED";
               bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+              room.bloodyFloors = bloodyFloors;
               await ctx.db.patch(room._id, {
                 totalHostileActs: room.totalHostileActs,
                 bloodyFloors,
@@ -723,10 +727,21 @@ export const runBotTick = internalMutation({
               roomId: room._id,
               day: room.day,
               type: "VIOLENCE",
-              text: `${gate.isAmbush ? "AMBUSH" : "THUD"} ON ${formatFloorCode(bot.floor)} — ${bot.nickname} SHOVED ${cellmate.nickname} (-${GAME_CONFIG.SHOVE_DROP_DMG} HP, ${gate.reason}, -${recoil} RECOIL).`,
+              text: `THUD ON ${formatFloorCode(bot.floor)} — ${bot.nickname} SHOVED ${cellmate.nickname} (-${GAME_CONFIG.SHOVE_DROP_DMG} HP, -${recoil} RECOIL).`,
               floor: bot.floor,
               createdAt: now,
             });
+            if (gate.isAmbush) {
+              await logEvent(ctx, {
+                roomId: room._id,
+                day: room.day,
+                type: "SYSTEM",
+                text: `RECEIPT // HANDS BLOOD-STAINED (SHOVE ON ${formatFloorCode(bot.floor)}).`,
+                floor: bot.floor,
+                visibleOnlyTo: bot._id,
+                createdAt: now + 1,
+              });
+            }
 
             if (vicHp <= 0) {
               await handleKillAndLoot(
@@ -739,9 +754,11 @@ export const runBotTick = internalMutation({
               );
               cellmate.alive = false;
               cellmate.hp = 0;
-              manifest = (room.manifest as ManifestEntry[] | undefined) ?? markVictimManifestGhost(manifest, cellmate);
+              manifest = markVictimManifestGhost(manifest, cellmate);
+              room.manifest = manifest;
               room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
-              bloodyFloors = room.bloodyFloors ?? addBloodyFloor(bloodyFloors, bot.floor);
+              bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+              room.bloodyFloors = bloodyFloors;
             } else {
               const kb = computeShoveKnockback(cellmate);
               const shovedUntil = now + GAME_CONFIG.SHOVE_KNOCKBACK_MS;
@@ -784,6 +801,7 @@ export const runBotTick = internalMutation({
             if (attkHp <= 0) {
               bot.alive = false;
               manifest = markVictimManifestGhost(manifest, bot);
+              room.manifest = manifest;
               room.tableDishes = markVictimDishesGhost(room.tableDishes, bot);
               await ctx.db.patch(bot._id, {
                 hp: 0,
@@ -895,6 +913,7 @@ export const runBotTick = internalMutation({
             const globalPoisoned = Boolean(poisonedNextRation);
             const gotPoisoned = dishPoisoned || globalPoisoned;
             manifest = syncManifestForDish(manifest, index, bot.floor);
+            room.manifest = manifest;
             const isOwnDish = dish.ownerId === bot._id;
             const isRivalDish = Boolean(dish.ownerId && dish.ownerId !== bot._id);
             const rivalOwnerId = isRivalDish ? dish.ownerId : undefined;
@@ -1004,6 +1023,7 @@ export const runBotTick = internalMutation({
             const globalPoisoned = Boolean(poisonedNextRation);
             const gotPoisoned = Boolean(dish.poisoned) || globalPoisoned;
             manifest = syncManifestForDish(manifest, index, bot.floor);
+            room.manifest = manifest;
             const rivalOwnerId =
               dish.ownerId && dish.ownerId !== bot._id ? dish.ownerId : undefined;
             rationsRemaining = (nextDishes ?? []).filter((d) => !d.eaten).length;
@@ -1180,8 +1200,12 @@ export const runBotTick = internalMutation({
     await processBotPacts(ctx, room, players, aliveBots, now, 0);
     const thermalMode = getThermalMode(room.day);
 
-    for (const bot of aliveBots) {
-      if (matchEnded || !bot.alive) break;
+    for (const botId of aliveBots.map((b) => b._id)) {
+      if (matchEnded) break;
+      // Re-read: `players` is reloaded after thermal resolves; stale copies could resurrect HP
+      const current = players.find((p) => p._id === botId);
+      if (!current || !current.alive) continue;
+      let bot: PlayerDoc = current;
 
       // 1. Resolve Thermal Containment Override dilemma first
       if (bot.pendingThermal) {
@@ -1216,11 +1240,11 @@ export const runBotTick = internalMutation({
         if (matchEnded) return null;
         const freshBot = players.find((p) => p._id === bot._id);
         if (!freshBot || !freshBot.alive) continue;
-        Object.assign(bot, freshBot);
+        bot = freshBot;
       }
 
       // 2. Eat pocket ration if hungry
-      if (bot.pocketRations > 0 && bot.hunger <= 55) {
+      if (bot.pocketRations > 0 && bot.hunger <= 55 && now >= bot.restrainedUntil) {
         bot.pocketRations -= 1;
         bot.hunger = clamp(
           bot.hunger + GAME_CONFIG.RATION_HUNGER_GAIN,
@@ -1300,7 +1324,11 @@ export const runBotTick = internalMutation({
       }
 
       // 5. WINCH CABLE (LOCK / SNAG / RAID — enforces ENERGY_COST_WINCH)
-      if (bot.item === "WINCH_CABLE" && bot.itemChargesLeft > 0) {
+      if (
+        bot.item === "WINCH_CABLE" &&
+        bot.itemChargesLeft > 0 &&
+        now >= bot.restrainedUntil
+      ) {
         if (bot.floor === 1 && hoistLockedFloor !== 1 && Math.random() < 0.55) {
           bot.itemChargesLeft -= 1;
           hoistLockedFloor = 1;
@@ -1445,10 +1473,12 @@ export const runBotTick = internalMutation({
           try {
             matchEnded = await executeIssueWarrantCore(ctx, room, bot, players, now);
             if (matchEnded) return null;
-            bloodyFloors = room.bloodyFloors ?? bloodyFloors;
+            bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+            room.bloodyFloors = bloodyFloors;
             manifest = (room.manifest as ManifestEntry[] | undefined) ?? manifest;
             if (!cellmate.alive) {
               manifest = markVictimManifestGhost(manifest, cellmate);
+              room.manifest = manifest;
               room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
             }
           } catch {
@@ -1533,6 +1563,7 @@ export const runBotTick = internalMutation({
             };
             bot.lastAction = crowbarGate.isAmbush ? "AMBUSH STRIKE" : "CROWBAR STRIKE";
             bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+            room.bloodyFloors = bloodyFloors;
 
             await ctx.db.patch(room._id, {
               bloodyFloors,
@@ -1564,7 +1595,7 @@ export const runBotTick = internalMutation({
               roomId: room._id,
               day: room.day,
               type: "VIOLENCE",
-              text: `${crowbarGate.isAmbush ? "AMBUSH" : "METALLIC IMPACT"} ON ${formatFloorCode(bot.floor)} — ${bot.nickname} STRUCK ${cellmate.nickname} (-${GAME_CONFIG.CROWBAR_DAMAGE} HP, ${crowbarGate.reason}).`,
+              text: `METALLIC IMPACT ON ${formatFloorCode(bot.floor)} — ${bot.nickname} STRUCK ${cellmate.nickname} (-${GAME_CONFIG.CROWBAR_DAMAGE} HP).`,
               floor: bot.floor,
               createdAt: now + 2,
             });
@@ -1591,9 +1622,11 @@ export const runBotTick = internalMutation({
               );
               cellmate.alive = false;
               cellmate.hp = 0;
-              manifest = (room.manifest as ManifestEntry[] | undefined) ?? markVictimManifestGhost(manifest, cellmate);
+              manifest = markVictimManifestGhost(manifest, cellmate);
+              room.manifest = manifest;
               room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
-              bloodyFloors = room.bloodyFloors ?? bloodyFloors;
+              bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+              room.bloodyFloors = bloodyFloors;
               matchEnded = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
               if (matchEnded) return null;
             } else {
@@ -1682,6 +1715,7 @@ export const runBotTick = internalMutation({
             bot.posY = melee.y;
             bot.facing = melee.facing;
             bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+            room.bloodyFloors = bloodyFloors;
 
             await ctx.db.patch(room._id, {
               bloodyFloors,
@@ -1710,7 +1744,7 @@ export const runBotTick = internalMutation({
               roomId: room._id,
               day: room.day,
               type: "VIOLENCE",
-              text: `${brawlGate.isAmbush ? "AMBUSH" : "STRUGGLE"} ON ${formatFloorCode(bot.floor)} — ${bot.nickname} BRAWLED ${cellmate.nickname} (-${GAME_CONFIG.BRAWL_LOCKDOWN_DMG} HP, ${brawlGate.reason}${recoil > 0 ? `, -${recoil} RECOIL` : ""}).`,
+              text: `STRUGGLE ON ${formatFloorCode(bot.floor)} — ${bot.nickname} BRAWLED ${cellmate.nickname} (-${GAME_CONFIG.BRAWL_LOCKDOWN_DMG} HP${recoil > 0 ? `, -${recoil} RECOIL` : ""}).`,
               floor: bot.floor,
               createdAt: now + 2,
             });
@@ -1737,9 +1771,11 @@ export const runBotTick = internalMutation({
               );
               cellmate.alive = false;
               cellmate.hp = 0;
-              manifest = (room.manifest as ManifestEntry[] | undefined) ?? markVictimManifestGhost(manifest, cellmate);
+              manifest = markVictimManifestGhost(manifest, cellmate);
+              room.manifest = manifest;
               room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
-              bloodyFloors = room.bloodyFloors ?? bloodyFloors;
+              bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+              room.bloodyFloors = bloodyFloors;
             } else {
               cellmate.hp = vicHp;
               cellmate.panic = clamp(
@@ -1770,6 +1806,7 @@ export const runBotTick = internalMutation({
             if (attkHp <= 0) {
               bot.alive = false;
               manifest = markVictimManifestGhost(manifest, bot);
+              room.manifest = manifest;
               room.tableDishes = markVictimDishesGhost(room.tableDishes, bot);
               await ctx.db.patch(bot._id, {
                 hp: 0,

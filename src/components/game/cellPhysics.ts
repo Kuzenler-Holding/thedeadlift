@@ -126,7 +126,10 @@ export function computeSmartRoomCamera(
   cam.x += (targetX - cam.x) * alpha;
   cam.y += (targetY - cam.y) * alpha;
 
-  if (cam.shake > 0.01) {
+  if (
+    cam.shake > 0.01 &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
     const mag = cam.shake * 11;
     cam.shakeX = (Math.random() - 0.5) * 2 * mag;
     cam.shakeY = (Math.random() - 0.5) * 2 * mag;

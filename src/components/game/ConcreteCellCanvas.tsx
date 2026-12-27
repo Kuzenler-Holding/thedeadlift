@@ -551,6 +551,7 @@ export function ConcreteCellCanvas({
       ) {
         return;
       }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const key = e.key.toLowerCase();
       if (
@@ -630,7 +631,7 @@ export function ConcreteCellCanvas({
         if (dish) {
           e.preventDefault();
           pitAudio.playClick();
-          spawnFloatingText(av.x, av.y, 78, "POCKETED (ALARM!)", "#C62828");
+          spawnFloatingText(av.x, av.y, 78, "POCKETED (ALARM!)", "#E4E0D3");
           void acts.hoardRation(dish.id);
         }
       } else if (key === "g") {
@@ -835,7 +836,7 @@ export function ConcreteCellCanvas({
                   void actionsRef.current.takeRation(pa.dishId);
                 } else if (pa.kind === "HOARD" && pa.dishId) {
                   pitAudio.playClick();
-                  spawnFloatingText(av.x, av.y, 78, "POCKETED (ALARM!)", "#C62828");
+                  spawnFloatingText(av.x, av.y, 78, "POCKETED (ALARM!)", "#E4E0D3");
                   void actionsRef.current.hoardRation(pa.dishId);
                 } else if (pa.kind === "CLOCHE" && r.smugglerEnabled) {
                   pitAudio.playContrabandBreach();
@@ -1891,7 +1892,7 @@ export function ConcreteCellCanvas({
             void acts.takeRation(dish.id);
           } else {
             pitAudio.playClick();
-            spawnFloatingText(av.x, av.y, 78, "POCKETED (ALARM!)", "#C62828");
+            spawnFloatingText(av.x, av.y, 78, "POCKETED (ALARM!)", "#E4E0D3");
             void acts.hoardRation(dish.id);
           }
         } else {

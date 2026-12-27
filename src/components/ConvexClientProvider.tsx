@@ -56,7 +56,7 @@ class ConvexErrorBoundary extends Component<
       return (
         <div className="flex h-dvh w-screen items-center justify-center bg-pit-void p-6 text-pit-bone">
           <div className="w-full max-w-md border border-pit-blood bg-pit-steel p-6 font-mono">
-            <div className="text-[11px] uppercase tracking-[0.2em] text-pit-blood">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-pit-bone">
               {"//"} SIGNAL INTERRUPTED
             </div>
             <h1 className="mt-2 font-display text-3xl uppercase tracking-wider text-pit-bone">

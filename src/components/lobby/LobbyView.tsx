@@ -67,6 +67,7 @@ export function LobbyView({
   );
   const [selfLookIdx, setSelfLookIdx] = useState<number>(0);
   const [showBriefing, setShowBriefing] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setMuted(pitAudio.isMuted());
@@ -75,6 +76,14 @@ export function LobbyView({
     const id = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(id);
   }, []);
+
+  // Return focus to whatever opened the codex once it closes
+  useEffect(() => {
+    if (!showBriefing) return;
+    const opener = document.activeElement as HTMLElement | null;
+    dialogRef.current?.querySelector<HTMLElement>("button")?.focus();
+    return () => opener?.focus();
+  }, [showBriefing]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -85,7 +94,7 @@ export function LobbyView({
         setShowBriefing(false);
         return;
       }
-      if (inInput) return;
+      if (inInput || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "?" || e.key.toLowerCase() === "h") {
         e.preventDefault();
         pitAudio.playClick();
@@ -351,6 +360,9 @@ export function LobbyView({
                 </button>
               ) : (
                 <form
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setShowJoinInput(false);
+                  }}
                   onSubmit={handleJoinSubmit}
                   className="flex items-center gap-2 pt-1"
                 >
@@ -405,7 +417,7 @@ export function LobbyView({
                   mode === "CONVEX" ? "bg-pit-signal" : "bg-pit-amber"
                 }`}
               />
-              <span>{mode === "CONVEX" ? "LIVE SERVERS" : "LOCAL SIM"}</span>
+              <span>{mode === "CONVEX" ? "ONLINE" : "OFFLINE"}</span>
             </div>
           </div>
         </main>
@@ -516,7 +528,7 @@ export function LobbyView({
               title="Toggle OPEN DISCORD vs STRICT SHAFT advisory comms mode"
               className={`border px-2 py-0.5 text-[11px] font-mono uppercase transition-colors ${
                 (room.commsMode ?? "OPEN_DISCORD") === "STRICT_SHAFT"
-                  ? "border-pit-blood bg-pit-void/80 text-pit-blood"
+                  ? "border-pit-blood bg-pit-blood text-pit-bone"
                   : "border-pit-border bg-pit-void/75 text-pit-stencil"
               } disabled:opacity-70`}
             >
@@ -718,6 +730,7 @@ export function LobbyView({
       )}
       {showBriefing && (
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-label={`How to play ${GAME_TITLE}`}

@@ -36,7 +36,15 @@ class ProceduralPitAudio implements PitAudioApi {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  private muted = false;
+  private muted =
+    typeof window !== "undefined" &&
+    (() => {
+      try {
+        return window.localStorage.getItem("pit:muted") === "1";
+      } catch {
+        return false;
+      }
+    })();
   private lastFootstepAt = 0;
 
   private ensureContext(): { ctx: AudioContext; out: GainNode } | null {
@@ -106,6 +114,11 @@ class ProceduralPitAudio implements PitAudioApi {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    try {
+      window.localStorage.setItem("pit:muted", muted ? "1" : "0");
+    } catch {
+      // Storage blocked: the toggle still works for this session.
+    }
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);

@@ -60,7 +60,7 @@ const PACT_KINDS: readonly { kind: PactKind; label: string }[] = [
 function repTierBadgeClass(tier: RepTier): string {
   switch (tier) {
     case "FLAGGED":
-      return "border-pit-blood bg-pit-blood/20 text-pit-blood animate-pulse";
+      return "border-pit-blood bg-pit-blood text-pit-bone animate-pulse";
     case "SUSPECT":
       return "border-pit-amber text-pit-amber";
     case "CLEAN":
@@ -96,6 +96,8 @@ export function TacticalCockpit({
   const [shoutText, setShoutText] = useState("");
   const [nearestDishId, setNearestDishId] = useState<string | null>(null);
   const shoutInputRef = useRef<HTMLInputElement | null>(null);
+  const pactsToggleRef = useRef<HTMLButtonElement | null>(null);
+  const shoutToggleRef = useRef<HTMLButtonElement | null>(null);
 
   // Server-anchored smooth countdown clock
   const clockOffsetRef = useRef<number>(room.serverNow - Date.now());
@@ -510,10 +512,15 @@ export function TacticalCockpit({
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) {
         if (e.key === "Escape") {
-          setShoutOpen(false);
-          setPactsOpen(false);
           t.blur();
+          closePopups();
         }
+        return;
+      }
+
+      // Leave browser shortcuts alone, and let Enter/Space press the focused button.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.key === "Enter" || e.code === "Space") && t?.closest("button, a")) {
         return;
       }
 
@@ -571,13 +578,19 @@ export function TacticalCockpit({
         setShoutOpen(true);
         window.setTimeout(() => shoutInputRef.current?.focus(), 20);
       } else if (e.key === "Escape") {
-        setPactsOpen(false);
-        setShoutOpen(false);
+        closePopups();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  const closePopups = () => {
+    if (pactsOpen) pactsToggleRef.current?.focus();
+    else if (shoutOpen) shoutToggleRef.current?.focus();
+    setPactsOpen(false);
+    setShoutOpen(false);
+  };
 
   const handleShoutSend = async (text: string) => {
     const clean = text.trim().slice(0, 100);
@@ -656,7 +669,7 @@ export function TacticalCockpit({
 
       {/* --------------------- TOP-CENTER MINIMAL STENCIL --------------------- */}
       {room.phase !== "CHAPTER_CARD" && (
-      <div className="pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1">
+      <div className="pointer-events-none fixed top-14 lg:top-3 left-1/2 -translate-x-1/2 z-20 w-max flex flex-col items-center gap-1">
         <div className="flex items-center gap-2 sm:gap-2.5 bg-pit-void/90 px-3 py-1 border border-pit-border font-mono text-xs tabular-nums">
           <span className="font-display text-sm sm:text-base uppercase tracking-wider text-pit-bone leading-none">
             {formatDayCode(room.day)}
@@ -672,7 +685,7 @@ export function TacticalCockpit({
           <span
             className={`font-bold ${
               room.phase === "PURGE" || (isSlabHere && remainingMs < 2500)
-                ? "text-pit-blood animate-pulse"
+                ? "bg-pit-blood text-pit-bone px-1 animate-pulse"
                 : isSlabHere
                   ? "text-pit-signal"
                   : room.phase === "PRE_DROP"
@@ -730,16 +743,16 @@ export function TacticalCockpit({
                 ? "border-pit-signal text-pit-signal"
                 : selfSubRole === "GLUTTON" || selfSubRole === "SABOTEUR"
                   ? "border-pit-amber text-pit-amber"
-                  : "border-pit-blood text-pit-blood"
+                  : "border-pit-blood bg-pit-blood text-pit-bone"
             }`}
           >
             <span>{selfAlignment}</span>
-            <span className="text-pit-border">·</span>
+            <span className="text-pit-border hidden sm:inline">·</span>
             <span className="hidden sm:inline">{selfSubRole.replaceAll("_", " ")}</span>
             {selfAlignment === "RAVAGERS" && (
               <>
-                <span className="text-pit-border hidden md:inline">·</span>
-                <span className="hidden md:inline text-pit-blood">
+                <span className="text-pit-border hidden xl:inline">·</span>
+                <span className="hidden xl:inline text-pit-bone">
                   HOSTILE {room.totalHostileActs ?? 0}/{Math.ceil(room.totalCount * 1.25)}
                 </span>
               </>
@@ -761,7 +774,7 @@ export function TacticalCockpit({
         {!selfAlignment && room.self.role === "GLUTTON" && (
           <div
             title={`Glutton — Reach Quota ${GAME_CONFIG.GLUTTON_QUOTA}+`}
-            className="h-8 px-2 border border-pit-blood bg-pit-void/85 flex items-center gap-1.5 text-[10px] font-mono font-bold text-pit-blood tabular-nums"
+            className="h-8 px-2 border border-pit-blood bg-pit-void/85 flex items-center gap-1.5 text-[10px] font-mono font-bold text-pit-bone tabular-nums"
           >
             <GluttonIcon className="w-3.5 h-3.5" />
             <span>
@@ -899,6 +912,7 @@ export function TacticalCockpit({
             void actions.peekCctv();
           }}
           title={`Peek active Slab floor via CCTV [C] (-${cctvCost} ENR)`}
+          aria-label={`Peek the Slab floor on CCTV, ${room.self.cctvChargesLeft} charges left`}
           className="w-11 h-10 border border-pit-border bg-pit-void/85 hover:border-pit-signal disabled:opacity-35 flex flex-col items-center justify-center text-pit-signal transition-colors"
         >
           <CctvLensIcon className="w-4 h-4" />
@@ -910,11 +924,12 @@ export function TacticalCockpit({
 
       {/* Top-Left Grainy CCTV Picture-in-Picture Feed */}
       {cctvActive && room.activeCctv && (
-        <div className="pit-cctv-scanlines fixed top-14 left-16 z-20 w-52 sm:w-56 border border-pit-signal bg-pit-void/95 p-2 space-y-1.5 font-mono">
+        <div className="pit-cctv-scanlines fixed top-28 lg:top-14 left-16 z-20 w-52 sm:w-56 border border-pit-signal bg-pit-void/95 p-2 space-y-1.5 font-mono">
           <div className="flex items-center justify-between text-[10px]">
             {room.self.alive ? (
-              <span className="flex items-center gap-1 text-pit-blood font-bold animate-pulse">
-                ● REC {formatFloorCode(room.activeCctv.targetFloor)}
+              <span className="flex items-center gap-1 text-pit-bone font-bold">
+                <span className="text-pit-blood animate-pulse">●</span> REC{" "}
+                {formatFloorCode(room.activeCctv.targetFloor)}
               </span>
             ) : (
               <span className="flex items-center gap-1 text-pit-amber font-bold">
@@ -934,7 +949,7 @@ export function TacticalCockpit({
             <div
               className={`text-[10px] font-bold border-t border-pit-border/60 pt-1 ${
                 room.activeCctv.codeStatus === "FLAGGED"
-                  ? "text-pit-blood"
+                  ? "text-pit-bone"
                   : "text-pit-signal"
               }`}
             >
@@ -952,7 +967,7 @@ export function TacticalCockpit({
                   {w.lastAction}
                 </div>
               </div>
-              <span className={w.alive ? "text-pit-bone tabular-nums" : "text-pit-blood"}>
+              <span className={w.alive ? "text-pit-bone tabular-nums" : "text-pit-bone font-bold"}>
                 {w.alive ? `${w.hp}` : "DEAD"}
               </span>
             </div>
@@ -962,7 +977,7 @@ export function TacticalCockpit({
 
       {/* ---------------- 10s THERMAL CONTAINMENT OVERRIDE DILEMMA -------------- */}
       {pendingThermalActive && (
-        <div className="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-24px)] max-w-xl bg-pit-void/95 border border-pit-border p-2.5 space-y-2 font-mono">
+        <div className="fixed bottom-60 lg:bottom-28 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-24px)] max-w-xl bg-pit-void/95 border border-pit-border p-2.5 space-y-2 font-mono">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {thermalIsFreeze ? (
@@ -978,7 +993,7 @@ export function TacticalCockpit({
                 {thermalIsFreeze ? "CRYO-FREEZE OVERRIDE" : "THERMAL SCORCH OVERRIDE"}
               </span>
             </div>
-            <span className="text-xs font-bold tabular-nums text-pit-blood">
+            <span className="text-xs font-bold tabular-nums text-pit-bone">
               AUTO-DUMP IN {formatTimer(thermalLeftMs)}
             </span>
           </div>
@@ -1025,7 +1040,7 @@ export function TacticalCockpit({
               onClick={() => triggerThermal("SEAL")}
               className="border border-pit-blood/80 bg-pit-slab hover:border-pit-blood p-1.5 text-left transition-colors disabled:opacity-40"
             >
-              <div className="text-[10px] font-bold text-pit-blood leading-tight">
+              <div className="text-[10px] font-bold text-pit-bone leading-tight">
                 [3] SEAL &amp; KEEP
               </div>
               <div className="text-[9px] text-pit-stencil tabular-nums mt-0.5">
@@ -1037,7 +1052,7 @@ export function TacticalCockpit({
       )}
 
       {/* ------------------ BOTTOM HUD DOCK (ZERO OVERLAP ALL VIEWPORTS) ----- */}
-      <div className="pointer-events-none fixed bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2">
+      <div className="pointer-events-none fixed bottom-3 left-3 right-3 z-20 flex flex-wrap lg:flex-nowrap items-end justify-between gap-2">
         {/* Left: L4D2 4-Bar Vitals (HP, HGR, ENR, TRST) + Secret Role & Public repTier */}
         <div className="flex items-end gap-2 min-w-0">
           <div className="w-[156px] sm:w-56 bg-pit-void/90 border border-pit-border p-1.5 sm:p-2 space-y-1 font-mono shrink-0">
@@ -1049,7 +1064,7 @@ export function TacticalCockpit({
                 <span
                   className={`font-bold tabular-nums ${
                     room.self.hp < GAME_CONFIG.LOW_HP_THRESHOLD
-                      ? "text-pit-blood animate-pulse"
+                      ? "bg-pit-blood text-pit-bone px-1 animate-pulse"
                       : "text-pit-bone"
                   }`}
                 >
@@ -1112,7 +1127,7 @@ export function TacticalCockpit({
               <span
                 className={`w-5 text-right ${
                   selfEnergy < GAME_CONFIG.LOW_ENERGY_THRESHOLD
-                    ? "text-pit-blood font-bold"
+                    ? "bg-pit-blood text-pit-bone font-bold"
                     : "text-pit-amber"
                 }`}
               >
@@ -1140,7 +1155,7 @@ export function TacticalCockpit({
                   selfTrust >= GAME_CONFIG.TRUST_HIGH_THRESHOLD
                     ? "text-pit-signal"
                     : selfTrust < GAME_CONFIG.TRUST_FLAGGED_THRESHOLD
-                      ? "text-pit-blood font-bold"
+                      ? "bg-pit-blood text-pit-bone font-bold"
                       : "text-pit-bone"
                 }`}
               >
@@ -1163,7 +1178,7 @@ export function TacticalCockpit({
                       ? "border-pit-signal text-pit-signal"
                       : selfSubRole === "GLUTTON" || selfSubRole === "SABOTEUR"
                         ? "border-pit-amber text-pit-amber"
-                        : "border-pit-blood text-pit-blood"
+                        : "border-pit-blood bg-pit-blood text-pit-bone"
                   }`}
                 >
                   {selfAlignment === "ORDER" ? "ORDER" : "RAV"} ·{" "}
@@ -1171,7 +1186,7 @@ export function TacticalCockpit({
                 </span>
               )}
               {selfAlignment === "RAVAGERS" && (
-                <span className="border border-pit-blood/70 px-1 py-0.5 text-pit-blood sm:hidden">
+                <span className="border border-pit-blood/70 px-1 py-0.5 text-pit-bone sm:hidden">
                   {room.totalHostileActs ?? 0}/{Math.ceil(room.totalCount * 1.25)}
                 </span>
               )}
@@ -1195,13 +1210,13 @@ export function TacticalCockpit({
                     </span>
                   )}
                   {room.self.bloodStained && (
-                    <span className="inline-flex items-center gap-0.5 border border-pit-blood px-1 py-0.5 text-pit-blood">
+                    <span className="inline-flex items-center gap-0.5 border border-pit-blood px-1 py-0.5 text-pit-bone">
                       <BloodStainedIcon className="w-2.5 h-2.5" />
                       BLOOD
                     </span>
                   )}
                   {(room.self.poisonedPending || room.self.poisonedLingering) && (
-                    <span className="inline-flex items-center gap-0.5 border border-pit-blood bg-pit-blood/20 px-1 py-0.5 text-pit-blood animate-pulse">
+                    <span className="inline-flex items-center gap-0.5 border border-pit-blood bg-pit-blood px-1 py-0.5 text-pit-bone animate-pulse">
                       POISONED
                     </span>
                   )}
@@ -1256,7 +1271,7 @@ export function TacticalCockpit({
 
         {/* Center: Equipped Item, Pocket Ration & V3 Tactical Action Belt */}
         {room.self.alive && (
-          <div className="pointer-events-auto flex items-end gap-1 sm:gap-1.5 shrink-0">
+          <div className="pointer-events-auto order-last w-full flex flex-wrap justify-center lg:order-none lg:w-auto lg:flex-nowrap items-end gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               disabled={!primaryItemAction.enabled || busy}
@@ -1271,7 +1286,8 @@ export function TacticalCockpit({
                 }`}
               />
               <span className="text-[7px] sm:text-[8px] font-mono uppercase text-pit-signal leading-none truncate max-w-full px-0.5">
-                [Q] {primaryItemAction.label}
+                <span className="hidden sm:inline">[Q] </span>
+                {primaryItemAction.label}
               </span>
             </button>
 
@@ -1428,6 +1444,25 @@ export function TacticalCockpit({
               </button>
             )}
 
+            {/* [R] HOARD the plate in reach (touch + keyboard path for right-click) */}
+            {isSlabHere && nearestDishId && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  pitAudio.playClick();
+                  void actions.hoardRation(nearestDishId);
+                }}
+                title="Pocket the plate in reach [R]"
+                className="w-11 h-12 sm:w-14 sm:h-14 border border-pit-amber/80 bg-pit-void/85 hover:border-pit-amber flex flex-col items-center justify-center gap-0.5 text-pit-amber font-mono transition-colors"
+              >
+                <span className="font-display text-[11px] uppercase leading-none">
+                  HOARD
+                </span>
+                <span className="text-[8px] leading-none">[R]</span>
+              </button>
+            )}
+
             {/* [F] POCKET RATION */}
             <button
               type="button"
@@ -1522,7 +1557,7 @@ export function TacticalCockpit({
                             pitAudio.playClick();
                             void actions.respondPact?.(pact.id, false);
                           }}
-                          className="border border-pit-blood text-pit-blood hover:bg-pit-blood hover:text-pit-bone py-0.5 font-bold uppercase transition-colors disabled:opacity-40"
+                          className="border border-pit-blood text-pit-bone hover:bg-pit-blood hover:text-pit-bone py-0.5 font-bold uppercase transition-colors disabled:opacity-40"
                         >
                           [REFUSE]
                         </button>
@@ -1552,7 +1587,7 @@ export function TacticalCockpit({
                           pact.status === "HONORED"
                             ? "text-pit-signal"
                             : pact.status === "BROKEN"
-                              ? "text-pit-blood"
+                              ? "bg-pit-blood text-pit-bone px-1"
                               : pact.status === "ACTIVE"
                                 ? "text-pit-amber"
                                 : "text-pit-stencil"
@@ -1684,7 +1719,7 @@ export function TacticalCockpit({
                   </button>
                 </div>
               ) : (
-                <div className="text-[9px] text-pit-blood uppercase font-bold">
+                <div className="text-[9px] text-pit-bone uppercase font-bold">
                   DEAD CHANNEL
                 </div>
               )}
@@ -1731,7 +1766,9 @@ export function TacticalCockpit({
 
           {/* [P] PACTS Toggle Button w/ Pending Badge */}
           <button
+            ref={pactsToggleRef}
             type="button"
+            aria-expanded={pactsOpen}
             onClick={() => {
               pitAudio.playClick();
               setShoutOpen(false);
@@ -1756,7 +1793,9 @@ export function TacticalCockpit({
           </button>
 
           <button
+            ref={shoutToggleRef}
             type="button"
+            aria-expanded={shoutOpen}
             onClick={() => {
               pitAudio.playClick();
               setPactsOpen(false);

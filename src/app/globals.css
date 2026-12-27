@@ -236,3 +236,19 @@ body {
 .pit-scroll::-webkit-scrollbar-thumb:hover {
   background: #858479;
 }
+
+/* Keyboard focus: one hard signal outline on every control */
+:focus-visible {
+  outline: 2px solid var(--pit-signal);
+  outline-offset: 2px;
+}
+
+/* No flashing, flicker or pulsing for reduced-motion users */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}
