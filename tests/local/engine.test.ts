@@ -3,7 +3,7 @@ import {
   advance, alive, applyAction, byId, comeBack, createGame, joinGame, leaveGame, loadOf, nextWake, slabFloor, weigh, whereIs,
 } from "@/game/engine";
 import { INMATE_ARCHETYPES } from "@/components/game/inmateAppearance";
-import { INMATE_JOBS, RULES, gluttonCount, inHole, jobCount, rosterFor } from "@/game/rules";
+import { INMATE_JOBS, RULES, boardingMs, gluttonCount, inHole, jobCount, rosterFor } from "@/game/rules";
 import { viewFor } from "@/game/view";
 import { startBots } from "../playOut";
 import { feeding, lobby, nextDay, now, onFloor, setRoles, stand, toStage, vote } from "../pit";
@@ -198,6 +198,17 @@ describe("the lift", () => {
     expect(board[0].oaths.find((o) => o.id === liar.id)).toEqual({ id: liar.id, came: 9, left: 7 });
     expect(board[0].oaths.filter((o) => o.left === 9)).toHaveLength(2);
     expect([board[0].clash, board[0].clashAbove, board[1].clash, board[1].clashAbove]).toEqual([true, false, false, false]);
+  });
+  test("the table comes back up first: nobody swears before everybody is on it, and it costs no time to swear", () => {
+    const s = startBots(8, 5);
+    Object.assign(byId(s, "p1")!, { bot: false, brain: null });
+    toStage(s, "SWEAR");
+    const on = s.phaseStartedAt + boardingMs(s.day);
+    expect(s.phaseEndsAt - on).toBe(RULES.SWEAR_MS);
+    advance(s, on);
+    expect(alive(s).filter((p) => p.oath)).toEqual([]);
+    advance(s, on + 6000);
+    expect(alive(s).filter((p) => p.oath).length).toBeGreaterThan(3);
   });
   test("a whole cell lying together breaks against the level below", () => {
     const s = feeding(9);

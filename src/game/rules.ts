@@ -85,6 +85,12 @@ export const RULES = {
 } as const;
 
 /**
+ * How long the empty table takes to come back up and everybody to get on, before anybody has to
+ * swear. The first night has a line to read.
+ */
+export const boardingMs = (day: number): number => (day <= 1 ? 4600 : 2800);
+
+/**
  * What happens when, inside RECKONING (ms after it starts). The canvas, the cards and the
  * sounds all read this. THROW: somebody goes over. CALM: nobody does.
  */

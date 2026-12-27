@@ -14,6 +14,7 @@ import {
   TWISTS,
   TWIST_DAYS,
   atEdge,
+  boardingMs,
   cellsFor,
   clampWalk,
   fingersNeeded,
@@ -536,7 +537,7 @@ function startLift(s: GameState, now: number): void {
 /** With no living human in the pit the talk is only for show, so it goes faster. */
 function stageLength(s: GameState, stage: LiftStage): number {
   const watched = present(s).some((p) => p.alive);
-  if (stage === "SWEAR") return watched ? RULES.SWEAR_MS : 7000;
+  if (stage === "SWEAR") return boardingMs(s.day) + (watched ? RULES.SWEAR_MS : 7000);
   if (stage === "TALK") return s.twist === "SILENCE" ? RULES.TALK_SILENT_MS : watched ? RULES.TALK_MS : 24000;
   if (stage === "POINT") return watched ? RULES.POINT_MS : 12000;
   return RULES.LAST_WORDS_MS;
@@ -548,7 +549,7 @@ function startStage(s: GameState, now: number, stage: LiftStage): void {
   s.phaseEndsAt = now + stageLength(s, stage);
   for (const p of s.players) p.ready = false;
   // Before the talk everyone reads the board; the bots should not be shouting over it
-  const [least, spread] = stage === "TALK" ? [3500, 14000] : [900, 3500];
+  const [least, spread] = stage === "TALK" ? [3500, 14000] : [stage === "SWEAR" ? boardingMs(s.day) + 900 : 900, 3500];
   for (const p of alive(s)) if (p.brain) p.brain.nextAt = now + least + rand(s) * spread;
 }
 
