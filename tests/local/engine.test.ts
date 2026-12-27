@@ -31,8 +31,9 @@ describe("looks", () => {
   test("there is a body for every look the rules allow, and bots wear all of them", () => {
     expect(INMATE_ARCHETYPES).toHaveLength(RULES.LOOKS);
     expect(new Set(INMATE_ARCHETYPES.map((a) => a.id)).size).toBe(RULES.LOOKS);
-    const worn = new Set(Array.from({ length: 60 }, (_, seed) => startBots(8, seed + 1).players.map((p) => p.look)).flat());
-    expect(worn.size).toBeGreaterThan(RULES.LOOKS - 2);
+    const room = (seed: number) => createGame({ code: "T", name: "can", session: "a", look: 0, fillBots: true, seed, now: 0 });
+    const worn = new Set(Array.from({ length: 60 }, (_, i) => room(i + 1).players.map((p) => p.look)).flat());
+    expect(worn.size).toBe(RULES.LOOKS);
   });
 });
 
