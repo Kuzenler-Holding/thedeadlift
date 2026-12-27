@@ -3,6 +3,7 @@ import { makeFunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../../convex/schema";
 import { pack, seatsOf, unpack } from "../../convex/store";
+import { ROOM_VERSION } from "@/lib/roomVersion";
 import { ROOM, RULES } from "@/game/rules";
 import type { Action, GameState, PitView } from "@/game/types";
 
@@ -21,11 +22,11 @@ afterEach(() => { vi.useRealTimers(); });
 /** A room with these people in it. Their browsers call `here` for as long as they are in `awake`. */
 async function room(people = [A, B], fillBots = true) {
   const t = convexTest(schema, modules);
-  const { pitId } = await t.mutation(m("create"), { name: "ANA", session: A, look: 1, fillBots });
+  const { pitId } = await t.mutation(m("create"), { v: ROOM_VERSION, name: "ANA", session: A, look: 1, fillBots });
   const view = (session: string): Promise<PitView> => t.query(q("view"), { pitId, session });
   const code = (await view(A)).code;
   const join = (session: string, name = `X${session.slice(-2)}`) =>
-    t.mutation(m("join"), { code: code.toLowerCase(), name, session, look: 2 });
+    t.mutation(m("join"), { v: ROOM_VERSION, code: code.toLowerCase(), name, session, look: 2 });
   for (const p of people.slice(1)) await join(p);
   const act = (session: string, action: Action, at?: { x: number; y: number }) =>
     t.mutation(m("act"), { pitId, session, action, at });
@@ -94,7 +95,7 @@ describe("playing", () => {
     expect(await t.query(q("view"), { pitId, session: "someone-else" })).toBeNull();
     await expect(act("someone-else", { type: "START" })).rejects.toThrow(/NOT IN THIS PIT/);
     await expect(act(B, { type: "START" })).rejects.toThrow(/ONLY THE HOST/);
-    await expect(t.mutation(m("join"), { code: "NOPE22", name: "X", session: C, look: 0 })).rejects.toThrow(/NO PIT/);
+    await expect(t.mutation(m("join"), { v: ROOM_VERSION, code: "NOPE22", name: "X", session: C, look: 0 })).rejects.toThrow(/NO PIT/);
     expect(JSON.stringify(await view(B))).not.toContain(A);
   });
 
@@ -112,11 +113,34 @@ describe("playing", () => {
     }
   });
 
+  test("a page from before the last release is asked to reload; a match from before it is over, not a crash", async () => {
+    const { t, pitId, code, act, here, pending } = await room();
+    const me = { name: "OLD", session: C, look: 0 };
+    await expect(t.mutation(m("create"), { ...me, fillBots: true })).rejects.toThrow(/RELOAD/);
+    await expect(t.mutation(m("join"), { ...me, code })).rejects.toThrow(/RELOAD/);
+    // V4 kept the match as a plain object, had no seat rows, and left a tick on its way
+    await t.run(async (ctx: any) => {
+      await ctx.db.patch(pitId, { state: { phase: "FEED", players: [{ id: "p1", session: A }], accruedAt: 1 }, wakeAt: 1, tickToken: 7 });
+      for (const x of await ctx.db.query("pitSeats").collect()) await ctx.db.delete(x._id);
+    });
+    const seat = { pitId, session: A };
+    expect(await t.mutation(makeFunctionReference<"mutation", any, any>("pit:tick"), { pitId, token: 7 })).toBeNull();
+    expect(await t.query(q("view"), seat)).toBeNull();
+    expect(await t.query(q("rejoin"), seat)).toBe(false);
+    expect(await t.query(q("positions"), { ...seat, floor: 1 })).toEqual([]);
+    expect(await t.mutation(m("move"), { ...seat, x: 0, y: 0, vx: 0, vy: 0, facing: "UP", floor: 1 })).toBeNull();
+    expect(await here(A)).toBeNull();
+    expect(await t.mutation(m("leave"), seat)).toBeNull();
+    await expect(act(A, { type: "EAT" })).rejects.toThrow(/GONE/);
+    await expect(t.mutation(m("join"), { ...me, v: ROOM_VERSION, code })).rejects.toThrow(/GONE/);
+    expect(await pending()).toBe(0);
+  });
+
   test("oversized names, sessions and speeches are refused", async () => {
     const { t, act, join } = await room();
     await expect(join("s".repeat(65))).rejects.toThrow(/BAD SESSION/);
     await expect(join(C, "N".repeat(41))).rejects.toThrow(/TOO LONG/);
-    await expect(t.mutation(m("create"), { name: "A", session: "s".repeat(700_000), look: 1, fillBots: false })).rejects.toThrow(/BAD SESSION/);
+    await expect(t.mutation(m("create"), { v: ROOM_VERSION, name: "A", session: "s".repeat(700_000), look: 1, fillBots: false })).rejects.toThrow(/BAD SESSION/);
     await expect(act(A, { type: "SAY", text: "x".repeat(501) })).rejects.toThrow(/SHORTER/);
   });
 });

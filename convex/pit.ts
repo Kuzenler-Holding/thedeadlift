@@ -16,7 +16,6 @@ import type schema from "./schema";
 import { generateRoomCode } from "../src/config/game";
 import {
   RuleError,
-  advance,
   applyAction,
   byId,
   comeBack,
@@ -29,6 +28,7 @@ import {
 } from "../src/game/engine";
 import { viewFor } from "../src/game/view";
 import { ROOM, clampWalk } from "../src/game/rules";
+import { ROOM_VERSION, TOO_OLD } from "../src/lib/roomVersion";
 import type { Action, GameState, PitView, PlayerState } from "../src/game/types";
 import { catchUp, nextTick, picture, shadowFloors, sharedFloors, shiftTime } from "./pace";
 import { pack, running, seatsOf, syncFloor, unpack, type Seat } from "./store";
@@ -86,7 +86,8 @@ const positionOf = (ctx: QCtx, pitId: PitId, playerId: string) =>
     .withIndex("by_pit_player", (q) => q.eq("pitId", pitId).eq("playerId", playerId))
     .first();
 
-function checkIdentity(a: { session: string; name: string; code?: string }): void {
+function checkIdentity(a: { session: string; name: string; code?: string; v?: number }): void {
+  if (a.v !== ROOM_VERSION) throw new ConvexError(TOO_OLD);
   if (a.session.length < 8 || a.session.length > 64) throw new ConvexError("BAD SESSION");
   if (a.name.length > 40) throw new ConvexError("THAT NAME IS TOO LONG");
   if ((a.code?.length ?? 0) > 12) throw new ConvexError("NO PIT WITH THAT CODE");
@@ -207,7 +208,7 @@ async function syncSeats(ctx: MCtx, pitId: PitId, before: Seat[], s: GameState, 
 /* ---------- rooms ---------- */
 
 export const create = mutation({
-  args: { name: v.string(), session: v.string(), look: v.number(), fillBots: v.boolean() },
+  args: { name: v.string(), session: v.string(), look: v.number(), fillBots: v.boolean(), v: v.optional(v.number()) },
   handler: async (ctx, args): Promise<{ pitId: string }> => {
     checkIdentity(args);
     const now = Date.now();
@@ -239,7 +240,7 @@ export const create = mutation({
 });
 
 export const join = mutation({
-  args: { code: v.string(), name: v.string(), session: v.string(), look: v.number() },
+  args: { code: v.string(), name: v.string(), session: v.string(), look: v.number(), v: v.optional(v.number()) },
   handler: async (ctx, args): Promise<{ pitId: string }> => {
     checkIdentity(args);
     const row = await ctx.db
@@ -261,7 +262,7 @@ export const leave = mutation({
   args: { pitId: v.string(), session: v.string() },
   handler: async (ctx, { pitId, session }): Promise<null> => {
     const row = await findPit(ctx, pitId);
-    if (!row) return null;
+    if (!row || !unpack(row.state)) return null;
     const now = Date.now();
     await change(ctx, row, now, (s) => {
       const me = s.players.find((p) => session && p.session === session);
@@ -351,10 +352,7 @@ export const view = query({
     const s = row && unpack(row.state);
     const me = session && s && s.players.find((p) => p.session === session);
     if (!s || !me) return null;
-    const now = Date.now();
-    // Winches turn while nobody writes; this settles them so the ring starts at the right place
-    if (nextWake(s) > now) advance(s, now);
-    return viewFor(s, me.id, now, row._id);
+    return viewFor(s, me.id, Date.now(), row._id);
   },
 });
 

@@ -51,7 +51,7 @@ const PATIENCE_MS = 3500;
 const WORD_KEEPS_MS = 10_000;
 /** Someone whose relay socket blinks comes right back; their connection is worth keeping. */
 const PEER_KEEPS_MS = 12_000;
-/** The relay has never answered: this room has no voice. */
+/** The relay has never answered, or it is one from before there were voices: this room has none. */
 const NO_LINE_MS = 8000;
 
 interface Peer {
@@ -116,6 +116,7 @@ export class VoiceMesh implements RelayLine {
 
   private send: ((msg: object) => void) | null = null;
   private lineEver = false;
+  private refused = 0;
   private lineDownAt: number | null = null;
   private ice: { config: RTCConfiguration; until: number } | null = null;
   private iceAskedAt = -Infinity;
@@ -201,6 +202,7 @@ export class VoiceMesh implements RelayLine {
   closed(replaced: boolean): void {
     this.send = null;
     this.lineDownAt = performance.now();
+    this.refused += 1;
     if (!replaced) return;
     this.hangUp();
     this.closeMic("OFF");
@@ -621,7 +623,7 @@ export class VoiceMesh implements RelayLine {
     }
     const mic =
       this.micState !== "OPEN" ? this.micState : this.muted ? "MUTED" : say === "" ? "HUSHED" : ("LIVE" as const);
-    const on = this.running && (this.lineEver || now - this.startedAt < NO_LINE_MS);
+    const on = this.running && (this.lineEver || (this.refused < 2 && now - this.startedAt < NO_LINE_MS));
     const next: MeshState = { on, mic, speaking: speaking.sort(), silent: silent.sort() };
     if (JSON.stringify(next) === JSON.stringify(this.state)) return;
     this.state = next;

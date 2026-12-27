@@ -10,6 +10,7 @@ import { applyConvexPositions, type FloorPositionRow } from "@/lib/livePositions
 import { forgetSeat, freeSeat, holdSession, rememberSeat, type SavedSeat } from "@/lib/seatMemory";
 import { observeServerNow } from "@/lib/serverClock";
 import { HAS_RELAY, useMovementSync } from "@/lib/useMovementSync";
+import { ROOM_VERSION } from "@/lib/roomVersion";
 import { useVoice } from "@/lib/voice";
 import { voiceWord } from "@/lib/voiceRules";
 import type { PlayerFacing } from "@/types/game";
@@ -27,10 +28,10 @@ const DEAF_MS = 5000;
 const GIVE_UP_MS = 15_000;
 
 const createRef = makeFunctionReference<
-  "mutation", { name: string; session: string; look: number; fillBots: boolean }, { pitId: string }
+  "mutation", { name: string; session: string; look: number; fillBots: boolean; v: number }, { pitId: string }
 >("pit:create");
 const joinRef = makeFunctionReference<
-  "mutation", { code: string; name: string; session: string; look: number }, { pitId: string }
+  "mutation", { code: string; name: string; session: string; look: number; v: number }, { pitId: string }
 >("pit:join");
 const actRef = makeFunctionReference<
   "mutation",
@@ -152,7 +153,7 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
     if (raw === null) forgetSeat(pitId, session);
     else setError(errorText(raw));
     if (raw !== null || knock?.pitId !== pitId) return sitDown(session, null);
-    joinMut({ code: knock.code, name: knock.name, look: knock.look, session }).then(
+    joinMut({ code: knock.code, name: knock.name, look: knock.look, session, v: ROOM_VERSION }).then(
       (res) => sitDown(session, res.pitId),
       (err) => {
         setError(errorText(err));
@@ -331,14 +332,14 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
     rejoin,
     busy: busy || Boolean(pitId && !view),
     create: (name, look) =>
-      enter(async (s) => ({ ...(await createMut({ name, look, session: s, fillBots: false })), session: s })),
+      enter(async (s) => ({ ...(await createMut({ name, look, session: s, fillBots: false, v: ROOM_VERSION })), session: s })),
     join: (code, name, look) =>
       enter(async (own) => {
         const wanted = code.trim().toUpperCase();
         // The link to a match we fell out of leads back into the same body, not to a locked door
         const old = await freeSeat((x) => x.code === wanted && x.session !== own).catch(() => null);
         const s = old && (await holdSession(old.session)) ? old.session : own;
-        return { ...(await joinMut({ code: wanted, name, look, session: s })), session: s };
+        return { ...(await joinMut({ code: wanted, name, look, session: s, v: ROOM_VERSION })), session: s };
       }),
     act: useCallback(
       (action: Action) => {
