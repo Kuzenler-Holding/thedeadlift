@@ -9,6 +9,7 @@ import { pitAudio } from "@/lib/audio";
 import { Tally } from "./chalk";
 import { Portrait } from "./Portrait";
 import { Clock, Key, Outcome, type Act } from "./parts";
+import { VoiceMark } from "./Voice";
 import { nameOf, publicJob } from "./words";
 
 /* ---------- SWEAR ---------- */
@@ -328,6 +329,7 @@ export function PointList({ view, act, className = "" }: { view: PitView; act: A
           >
             <Portrait look={p.look} width={30} height={34} head className="shrink-0" />
             <span className="min-w-0 truncate">{p.name}</span>
+            <VoiceMark id={p.id} className="h-3.5" />
             {p.role === "GLUTTON" && <span className="h-2 w-2 shrink-0 bg-pit-blood" aria-label="glutton" />}
             <span className="ml-auto flex shrink-0 items-center gap-1">
               {n > 0 && <Tally n={n} size={17} />}

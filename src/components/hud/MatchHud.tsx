@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
 import { MenuIcon, PageIcon } from "@/components/icons/PrisonIcons";
-import type { PitSession, PitView } from "@/game/types";
+import type { PitSession, PitView, PitVoice } from "@/game/types";
 import { pitAudio } from "@/lib/audio";
 import { ChalkDefs } from "./chalk";
 import { EndScreen } from "./EndScreen";
@@ -11,6 +11,7 @@ import { FeedHud } from "./FeedHud";
 import { LiftHud } from "./LiftHud";
 import { Menu } from "./Menu";
 import { Notebook, News } from "./Notebook";
+import { MicButton, VoiceProvider } from "./Voice";
 import { Reckoning } from "./Reckoning";
 import { WakeCard } from "./WakeCard";
 import { useLayout, type Insets } from "./layout";
@@ -20,6 +21,7 @@ export interface MatchHudProps {
   view: PitView;
   act: PitSession["act"];
   leave: () => void;
+  voice: PitVoice;
   error: string | null;
   ctx: PitContext;
   controls: React.RefObject<PitCanvasHandle | null>;
@@ -30,7 +32,7 @@ export interface MatchHudProps {
 }
 
 export function MatchHud(props: MatchHudProps) {
-  const { view, act, leave, error, ctx, controls, selectedId, onSelect, onTyping, onInsets } = props;
+  const { view, act, leave, voice, error, ctx, controls, selectedId, onSelect, onTyping, onInsets } = props;
   usePitAudio(view);
   const layout = useLayout();
   const [page, setPage] = useState<"NONE" | "MENU" | "NOTES">("NONE");
@@ -58,6 +60,7 @@ export function MatchHud(props: MatchHudProps) {
   const corner = "pit-onscene pointer-events-auto relative grid h-11 w-11 place-items-center text-pit-bone/85 hover:text-pit-bone";
 
   return (
+    <VoiceProvider value={voice}>
     <main className="pointer-events-none fixed inset-0 z-[56] overflow-hidden text-pit-bone">
       <ChalkDefs />
       {phase === "WAKE" && <WakeCard key={view.day} view={view} act={act} />}
@@ -87,21 +90,25 @@ export function MatchHud(props: MatchHudProps) {
         </div>
       )}
 
-      {!bare && phase !== "WAKE" && (
-        <div className="absolute right-[max(0.5rem,env(safe-area-inset-right))] top-2 flex sm:right-4 sm:top-3">
-          {phase !== "ENDED" && (
-            <button type="button" aria-label="What you know" onClick={() => open("NOTES")} className={corner}>
-              <PageIcon className="h-7 w-7" />
-              {news > read && <span className="absolute right-1 top-1 h-3 w-3 bg-pit-alarm" />}
+      <div className="absolute right-[max(0.5rem,env(safe-area-inset-right))] top-2 z-20 flex flex-row-reverse items-start sm:right-4 sm:top-3 touch:flex-col touch:items-end">
+        <MicButton view={view} />
+        {!bare && phase !== "WAKE" && (
+          <>
+            <button type="button" aria-label="Menu" onClick={() => open("MENU")} className={corner}>
+              <MenuIcon className="h-7 w-7" />
             </button>
-          )}
-          <button type="button" aria-label="Menu" onClick={() => open("MENU")} className={corner}>
-            <MenuIcon className="h-7 w-7" />
-          </button>
-        </div>
-      )}
+            {phase !== "ENDED" && (
+              <button type="button" aria-label="What you know" onClick={() => open("NOTES")} className={corner}>
+                <PageIcon className="h-7 w-7" />
+                {news > read && <span className="absolute right-1 top-1 h-3 w-3 bg-pit-alarm" />}
+              </button>
+            )}
+          </>
+        )}
+      </div>
       {page === "NOTES" && <Notebook view={view} onClose={() => setPage("NONE")} />}
       {page === "MENU" && <Menu onClose={() => setPage("NONE")} leave={leave} />}
     </main>
+    </VoiceProvider>
   );
 }

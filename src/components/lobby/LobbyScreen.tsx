@@ -6,11 +6,12 @@ import { INMATE_ARCHETYPES, setSavedSelfAppearanceIndex } from "@/components/gam
 import { ChatInput, Key, Stick } from "@/components/hud/parts";
 import { Menu } from "@/components/hud/Menu";
 import { Portrait } from "@/components/hud/Portrait";
+import { ChatFold, MicButton, VoiceMark, VoiceProvider } from "@/components/hud/Voice";
 import { useCover, useLayout, type Insets } from "@/components/hud/layout";
-import { KeysIcon, MenuIcon, MouthIcon, PencilIcon, ShareIcon, TickIcon } from "@/components/icons/PrisonIcons";
+import { HeadsetIcon, KeysIcon, MenuIcon, MicIcon, PencilIcon, ShareIcon, TickIcon } from "@/components/icons/PrisonIcons";
 import { GAME_TITLE } from "@/config/game";
 import { RULES, gluttonCount } from "@/game/rules";
-import type { Comms, PitSession, PitView } from "@/game/types";
+import type { Comms, PitSession, PitView, PitVoice } from "@/game/types";
 import { pitAudio } from "@/lib/audio";
 import { cleanName, saveName } from "./you";
 
@@ -18,6 +19,7 @@ export function LobbyScreen({
   view,
   act,
   leave,
+  voice,
   busy,
   error,
   controls,
@@ -27,6 +29,7 @@ export function LobbyScreen({
   view: PitView;
   act: PitSession["act"];
   leave: () => void;
+  voice: PitVoice;
   busy: boolean;
   error: string | null;
   controls: React.RefObject<PitCanvasHandle | null>;
@@ -67,8 +70,15 @@ export function LobbyScreen({
       BOTS
     </Toggle>
   );
-  const comms = !solo && <CommsPick value={view.comms} disabled={!host} onPick={(mode) => act({ type: "COMMS", mode })} />;
-  const heads = <Heads count={count} need={RULES.MIN_PLAYERS} />;
+  const comms = !solo && <CommsPick value={view.comms} host={host} onPick={(mode) => act({ type: "COMMS", mode })} />;
+  const crew = (
+    <div className="flex items-end gap-5 land:gap-3">
+      <div className="min-w-0 flex-1">
+        <Heads count={count} need={RULES.MIN_PLAYERS} />
+      </div>
+      {bots}
+    </div>
+  );
   const trouble = error && (
     <p role="alert" className="pit-stamp w-fit bg-pit-blood px-3 py-1.5 font-display text-xl uppercase leading-none text-[#fff6ea]">
       {error}
@@ -76,15 +86,19 @@ export function LobbyScreen({
   );
 
   return (
+    <VoiceProvider value={voice}>
     <main className="pointer-events-none fixed inset-0 z-[56] text-pit-bone">
-      <button
-        type="button"
-        aria-label="Menu"
-        onClick={() => setMenu(true)}
-        className="pit-onscene pointer-events-auto absolute right-2 top-2 z-10 grid h-11 w-11 place-items-center text-pit-bone/85 hover:text-pit-bone sm:right-4 sm:top-3"
-      >
-        <MenuIcon className="h-7 w-7" />
-      </button>
+      <div className="absolute right-[max(0.5rem,env(safe-area-inset-right))] top-2 z-20 flex flex-row-reverse items-start sm:right-4 sm:top-3 touch:flex-col touch:items-end">
+        <MicButton view={view} />
+        <button
+          type="button"
+          aria-label="Menu"
+          onClick={() => setMenu(true)}
+          className="pit-onscene pointer-events-auto grid h-11 w-11 place-items-center text-pit-bone/85 hover:text-pit-bone"
+        >
+          <MenuIcon className="h-7 w-7" />
+        </button>
+      </div>
 
       {layout === "DESK" ? (
         <>
@@ -94,20 +108,22 @@ export function LobbyScreen({
           {!solo && (
             <div className="absolute left-[25rem] top-6">
               <Invite code={view.code} />
+              <People view={view} />
             </div>
           )}
           <div className="absolute bottom-8 right-8 flex w-[21rem] flex-col items-stretch gap-4">
             {trouble}
-            <div className="flex items-end justify-between gap-4">
-              {comms}
-              {bots}
-            </div>
-            {heads}
+            {comms}
+            {crew}
             {start}
           </div>
-          {!solo && view.comms === "TEXT" && (
+          {!solo && (
             <div className="absolute bottom-8 left-[25rem] w-72">
-              <ChatInput act={act} onFocus={onTyping} placeholder="SAY SOMETHING" />
+              {view.comms === "TEXT" ? (
+                <ChatInput act={act} onFocus={onTyping} placeholder="SAY SOMETHING" />
+              ) : (
+                <ChatFold act={act} onTyping={onTyping} placeholder="SAY SOMETHING" />
+              )}
             </div>
           )}
         </>
@@ -116,6 +132,7 @@ export function LobbyScreen({
           {!solo && (
             <div className="absolute left-4 top-3">
               <Invite code={view.code} />
+              <People view={view} />
             </div>
           )}
           <div className="absolute left-4 top-[38dvh] -translate-y-full">
@@ -127,13 +144,8 @@ export function LobbyScreen({
           >
             {you}
             {trouble}
-            {!solo && (
-              <div className="flex items-center justify-between gap-3">
-                {comms}
-                {bots}
-              </div>
-            )}
-            {heads}
+            {comms}
+            {crew}
             {start}
           </div>
         </>
@@ -145,6 +157,7 @@ export function LobbyScreen({
           {!solo && (
             <div className="absolute left-[18.5rem] top-2">
               <Invite code={view.code} />
+              <People view={view} />
             </div>
           )}
           <div className="absolute bottom-3 left-[18.5rem]">
@@ -152,17 +165,15 @@ export function LobbyScreen({
           </div>
           <div className="absolute bottom-3 right-[max(0.75rem,env(safe-area-inset-right))] flex w-60 flex-col gap-2.5">
             {trouble}
-            <div className="flex items-center justify-between gap-2">
-              {comms}
-              {bots}
-            </div>
-            {heads}
+            {comms}
+            {crew}
             {start}
           </div>
         </>
       )}
       {menu && <Menu onClose={() => setMenu(false)} leave={leave} />}
     </main>
+    </VoiceProvider>
   );
 }
 
@@ -192,7 +203,7 @@ function You({ view, act, onTyping, layout }: { view: PitView; act: PitSession["
   };
 
   const size = layout === "DESK" ? { w: 230, h: 300 } : layout === "PHONE" ? { w: 130, h: 168 } : { w: 116, h: 156 };
-  const arrow = "h-20 w-14 text-3xl touch:h-16 touch:w-14";
+  const arrow = "h-20 w-14 shrink-0 text-3xl touch:h-16";
   return (
     <section aria-label="You" className="flex flex-col items-center">
       <div className="flex w-full items-center justify-between">
@@ -277,6 +288,21 @@ function Invite({ code }: { code: string }) {
   );
 }
 
+/** The real people. Everybody else standing around is a bot. */
+function People({ view }: { view: PitView }) {
+  const people = view.players.filter((p) => !p.bot);
+  return (
+    <ul aria-label="Players here" className="pit-onscene mt-3 flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-sm font-bold text-pit-bone touch:mt-2 touch:max-w-[17rem] touch:text-[13px]">
+      {people.map((p) => (
+        <li key={p.id} className={`flex items-center gap-1.5 ${p.id === view.me.id ? "text-pit-signal" : p.away ? "opacity-50" : ""}`}>
+          {p.name}
+          <VoiceMark id={p.id} className="h-3.5" />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Toggle({ on, disabled, onClick, children }: { on: boolean; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
@@ -298,10 +324,26 @@ function Toggle({ on, disabled, onClick, children }: { on: boolean; disabled: bo
   );
 }
 
-function CommsPick({ value, disabled, onPick }: { value: Comms; disabled: boolean; onPick: (mode: Comms) => void }) {
+const WAYS = [
+  ["VOICE", "VOICE", MicIcon],
+  ["CALL", "DISCORD", HeadsetIcon],
+  ["TEXT", "CHAT", KeysIcon],
+] as const satisfies readonly (readonly [Comms, string, unknown])[];
+
+/** How this room talks. The host picks; everybody else is told. */
+function CommsPick({ value, host, onPick }: { value: Comms; host: boolean; onPick: (mode: Comms) => void }) {
+  if (!host) {
+    const [, word, Icon] = WAYS.find(([mode]) => mode === value) ?? WAYS[2];
+    return (
+      <span className="pit-onscene flex items-center gap-2.5 font-display text-2xl uppercase leading-none text-pit-bone touch:text-xl">
+        <Icon className="h-7 w-7" />
+        {word}
+      </span>
+    );
+  }
   return (
-    <div role="radiogroup" aria-label="How do you talk?" className="flex">
-      {([["VOICE", MouthIcon], ["TEXT", KeysIcon]] as const).map(([mode, Icon]) => {
+    <div role="radiogroup" aria-label="How do you talk?" className="grid grid-cols-3 gap-1.5">
+      {WAYS.map(([mode, word, Icon]) => {
         const on = value === mode;
         return (
           <Key
@@ -310,16 +352,15 @@ function CommsPick({ value, disabled, onPick }: { value: Comms; disabled: boolea
             aria-checked={on}
             down={on}
             tone={on ? "bone" : "dark"}
-            disabled={disabled && !on}
-            className="min-h-11 px-3.5 text-xl land:px-2.5 land:text-lg"
+            className="min-h-12 min-w-0 gap-2! px-1! text-xl land:min-h-10 land:gap-1! land:text-base"
             onClick={() => {
-              if (disabled || on) return;
+              if (on) return;
               pitAudio.playClick();
               onPick(mode);
             }}
           >
-            <Icon className="h-5 w-5" />
-            {mode}
+            <Icon className="h-5 w-5 shrink-0 land:h-4 land:w-4" />
+            {word}
           </Key>
         );
       })}

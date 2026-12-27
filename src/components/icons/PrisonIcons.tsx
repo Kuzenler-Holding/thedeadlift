@@ -59,6 +59,37 @@ export const MouthIcon = icon(
   "M2 11c3-4 6-5.500 8-5.500 1 0 1.500.5 2 .5s1-.5 2-.5c2 0 5 1.500 8 5.500-2.500 5-6 8-10 8S4.500 16 2 11Zm3 .200c2 .8 4.500 1.300 7 1.300s5-.5 7-1.300l-4-1.700c-1 0-2 .7-3 .7s-2-.7-3-.7Z",
   { evenOdd: true }
 );
+/* ---------- voices ---------- */
+
+const MIC = "M12 1.500a4 4 0 0 1 4 4v6a4 4 0 0 1-8 0v-6a4 4 0 0 1 4-4ZM4.500 10H7v1.500a5 5 0 0 0 10 0V10h2.500v1.500a7.500 7.500 0 0 1-6.200 7.400V21H17v2H7v-2h3.700v-2.100a7.500 7.500 0 0 1-6.200-7.400Z";
+export const MicIcon = icon("MicIcon", MIC);
+/** The bar is cut out of the microphone first, so it reads at any size. */
+export function MicOffIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <mask id="mic-cut">
+        <path d="M0 0h24v24H0Z" fill="#fff" />
+        <path d="M1 3 21 23" stroke="#000" strokeWidth="7" />
+      </mask>
+      <path d={MIC} mask="url(#mic-cut)" />
+      <path d="M1.500 2.500 21.500 22.500" stroke="currentColor" strokeWidth="3" />
+    </svg>
+  );
+}
+export const HeadsetIcon = icon(
+  "HeadsetIcon",
+  "M12 2a9.500 9.500 0 0 1 9.500 9.500V18a3 3 0 0 1-3 3H15v2h-4v-3h7.500a.5.500 0 0 0 .5-.5H16v-8h3a7 7 0 0 0-14 0h3v8H4.500a2 2 0 0 1-2-2v-6A9.500 9.500 0 0 1 12 2Z"
+);
+/** This voice does not reach you. */
+export function EarOffIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.600" aria-hidden="true">
+      <path d="M7 9.500a5.500 5.500 0 1 1 11 0c0 4-3.500 4.500-4 8-.4 2.600-1.800 4-3.700 4A3.300 3.300 0 0 1 7 18.200M10.500 10a2 2 0 0 1 4 0" />
+      <path d="M2.500 2.500 21.500 21.500" stroke="#e5534b" strokeWidth="3.200" />
+    </svg>
+  );
+}
+
 export const KeysIcon = icon(
   "KeysIcon",
   "M1 5h22v14H1Zm3 3v2h2V8Zm4 0v2h2V8Zm4 0v2h2V8Zm4 0v2h4V8ZM4 12v4h3v-4Zm5 0v4h7v-4Zm9 0v4h2v-4Z",

@@ -191,7 +191,7 @@
 :root {
   --pit-noise: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .46 1.1 0 0 0 -.32'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   /* Mostly solid, with specks and scuffs knocked out: worn paint */
-  --pit-wear: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' width='400' height='400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='w' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.045 .3' numOctaves='4' seed='8' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 9 0 0 0 -2.7'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
+  --pit-wear: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' width='400' height='400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='w' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.035 .06' numOctaves='5' seed='8' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 14 0 0 0 -4.1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
 }
 
 /* Paint through a stencil, a few years ago */
@@ -200,6 +200,26 @@
   mask-image: var(--pit-wear);
   -webkit-mask-size: 400px 400px;
   mask-size: 400px 400px;
+}
+
+/* You are on the air: three bars that never sit still, taller while your voice goes out */
+.pit-level span {
+  transform-origin: bottom;
+  transform: scaleY(0.3);
+}
+.pit-level[data-loud] span {
+  animation: pit-level 0.34s steps(4) infinite alternate;
+}
+.pit-level span:nth-child(2) {
+  animation-delay: -0.21s;
+}
+.pit-level span:nth-child(3) {
+  animation-delay: -0.12s;
+}
+@keyframes pit-level {
+  to {
+    transform: scaleY(1);
+  }
 }
 
 /* Chalk: only for the board, the notebook and the walls. The filter lives in <ChalkDefs/>. */

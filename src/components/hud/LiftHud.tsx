@@ -2,12 +2,13 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
-import { MouthIcon, SkullIcon, TickIcon } from "@/components/icons/PrisonIcons";
+import { KeysIcon, MouthIcon, SkullIcon, TickIcon } from "@/components/icons/PrisonIcons";
 import type { PitView } from "@/game/types";
 import { Board } from "./Board";
 import { AtYou, JobTool, LastWords, Needed, PointList, ReadyKey, SayBar, SwearForm, togglePoint } from "./LiftTools";
 import { useCover, type Insets, type Layout } from "./layout";
 import { ChatInput, ChatLog, Clock, Key, Ladder, Sign, Stick, type Act } from "./parts";
+import { ChatFold } from "./Voice";
 
 export interface LiftHudProps {
   view: PitView;
@@ -69,10 +70,12 @@ export function LiftHud(props: LiftHudProps) {
   const hush = view.twist === "SILENCE" && me.alive;
   // On a call people talk; the lines are only there to reach the bots
   const bots = living.some((p) => p.bot || p.away);
-  const typing = view.comms === "TEXT" || !me.alive;
-  const lines = me.alive && !hush && (view.comms === "TEXT" || bots);
   const [more, setMore] = useState(false);
-  const showLines = lines && (view.comms === "TEXT" || more);
+  // With voices in the room all of this waits behind one key
+  const folded = view.comms !== "TEXT" && (me.alive || view.comms === "VOICE");
+  const typing = !folded || more;
+  const lines = me.alive && !hush && (view.comms === "TEXT" || bots);
+  const showLines = lines && typing;
 
   // While pointing, a tap on a body is a finger
   const latest = useRef({ view, act });
@@ -104,7 +107,11 @@ export function LiftHud(props: LiftHudProps) {
   const lastWords = (
     <LastWords view={view} act={act}>
       <SayBar view={view} act={act} target={undefined} onClear={() => {}} className="justify-center" />
-      {view.comms === "TEXT" && <ChatInput act={act} onFocus={onTyping} placeholder="SAY SOMETHING" autoFocus className="w-full max-w-md" />}
+      {view.comms === "TEXT" ? (
+        <ChatInput act={act} onFocus={onTyping} placeholder="SAY SOMETHING" autoFocus className="w-full max-w-md" />
+      ) : (
+        <ChatFold act={act} onTyping={onTyping} placeholder="SAY SOMETHING" />
+      )}
     </LastWords>
   );
 
@@ -126,6 +133,13 @@ export function LiftHud(props: LiftHudProps) {
               <ChatLog view={view} className="max-h-64 bg-pit-void/70 px-3 py-2 empty:hidden" />
               {!hush && input}
             </div>
+          )}
+          {!typing && stage !== "SWEAR" && !hush && (
+            <span className="mt-auto">
+              <Key aria-label="Chat" className="h-12 px-4" onClick={() => setMore(true)}>
+                <KeysIcon className="h-8 w-8" />
+              </Key>
+            </span>
           )}
         </aside>
 
@@ -152,14 +166,8 @@ export function LiftHud(props: LiftHudProps) {
               <>
                 {hush ? (
                   <Hush />
-                ) : showLines ? (
-                  <div className="min-w-0 max-w-2xl">{say}</div>
                 ) : (
-                  lines && (
-                    <Key className="min-h-14 px-5 text-xl" onClick={() => setMore(true)}>
-                      SAY…
-                    </Key>
-                  )
+                  showLines && <div className="min-w-0 max-w-2xl">{say}</div>
                 )}
                 <div className="flex shrink-0 flex-col items-end gap-2.5">
                   <JobTool view={view} act={act} ctx={ctx} controls={controls} target={target} />
@@ -180,7 +188,7 @@ export function LiftHud(props: LiftHudProps) {
     );
   }
 
-  return <TouchLift {...props} board={board} say={say} input={input} lines={lines} typing={typing} hush={hush} cover={cover} />;
+  return <TouchLift {...props} board={board} say={say} input={input} lines={lines} hush={hush} cover={cover} />;
 }
 
 type Tab = "TOOL" | "BOARD" | "SAY";
@@ -197,7 +205,6 @@ function TouchLift({
   say,
   input,
   lines,
-  typing,
   hush,
   cover,
 }: LiftHudProps & {
@@ -205,7 +212,6 @@ function TouchLift({
   say: React.ReactNode;
   input: React.ReactNode;
   lines: boolean;
-  typing: boolean;
   hush: boolean;
   cover: ReturnType<typeof useCover>;
 }) {
@@ -225,11 +231,13 @@ function TouchLift({
   }
   if (!report || !stage) return null;
 
-  const tabs: { id: Tab; label: string }[] = [];
+  const tabs: { id: Tab; label: React.ReactNode }[] = [];
   if (stage === "POINT" && me.alive) tabs.push({ id: "TOOL", label: "POINT" });
   if (stage !== "SWEAR") tabs.push({ id: "BOARD", label: "BOARD" });
-  if (stage === "TALK" && (lines || typing) && !hush) tabs.push({ id: "SAY", label: "SAY" });
-  if (!me.alive) tabs.push({ id: "SAY", label: "CHAT" });
+  if (!me.alive || (stage === "TALK" && !hush)) {
+    // Among voices the tab is only a small picture
+    tabs.push({ id: "SAY", label: view.comms === "TEXT" ? (me.alive ? "SAY" : "CHAT") : <KeysIcon className="h-7 w-7" /> });
+  }
 
   return (
     <>
@@ -289,9 +297,9 @@ function TouchLift({
             <PointList view={view} act={act} className="grid grid-cols-2 gap-2 px-3 pb-3 min-[380px]:grid-cols-3 land:grid-cols-2" />
           ) : now === "SAY" ? (
             <div className="flex h-full flex-col gap-2.5 px-3 pb-3">
-              {typing && <ChatLog view={view} max={30} className="max-h-28 min-h-0 flex-1 empty:hidden land:max-h-24" />}
+              <ChatLog view={view} max={30} className="max-h-28 min-h-0 flex-1 empty:hidden land:max-h-24" />
               {lines && say}
-              {typing && input}
+              {input}
             </div>
           ) : (
             board

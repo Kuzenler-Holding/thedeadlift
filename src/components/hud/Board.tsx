@@ -5,6 +5,7 @@ import { PlateIcon, TickIcon } from "@/components/icons/PrisonIcons";
 import type { BoardRow, NightReport, PitView, PlayerView } from "@/game/types";
 import { getServerNow } from "@/lib/serverClock";
 import { ChalkNumber, Crack } from "./chalk";
+import { VoiceMark } from "./Voice";
 
 /** People who swore the same thing speak with one voice. */
 interface Voice {
@@ -55,6 +56,7 @@ function Name({
       }`}
     >
       <span className="truncate">{me ? "YOU" : p.name}</span>
+      <VoiceMark id={p.id} className="h-3.5" />
       {partner && <span className="h-2 w-2 shrink-0 bg-pit-blood" aria-label="glutton" />}
       {note && <span className="shrink-0 text-xs font-medium opacity-75">{note}</span>}
       {p.condition && (

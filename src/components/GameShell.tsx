@@ -44,6 +44,7 @@ export function GameShell() {
           onSelectPlayer={picking ? setSelectedId : undefined}
           selectedId={selectedId}
           insets={insets}
+          // speaking={session.voice.speaking} as soon as the canvas takes it
         />
       </div>
       {!view ? (
@@ -53,6 +54,7 @@ export function GameShell() {
           view={view}
           act={act}
           leave={leave}
+          voice={session.voice}
           busy={busy}
           error={error}
           controls={controls}
@@ -64,6 +66,7 @@ export function GameShell() {
           view={view}
           act={act}
           leave={leave}
+          voice={session.voice}
           error={error}
           ctx={ctx}
           controls={controls}

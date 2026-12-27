@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
-import { BonePlateIcon, DownIcon, MouthIcon, PlateIcon, SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
+import { BonePlateIcon, DownIcon, MicOffIcon, PlateIcon, SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { RULES } from "@/game/rules";
 import type { PitView } from "@/game/types";
 import { Portrait } from "./Portrait";
 import type { Layout } from "./layout";
-import { ChatInput, ChatLog, HoldKey, Key, Keycap, Stick, secs, useNow, type Act } from "./parts";
+import { ChatInput, ChatLog, HoldKey, Key, Stick, secs, useNow, type Act } from "./parts";
+import { ChatFold, VoiceMark } from "./Voice";
 import { foodSide, nameOf, noteText } from "./words";
 
 export interface FeedHudProps {
@@ -181,44 +182,12 @@ function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
   );
 }
 
-/** One line down the shaft. Only there when asked for. */
-function Shout({ act, onTyping, className = "" }: { act: Act; onTyping: (on: boolean) => void; className?: string }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || (e.target as HTMLElement | null)?.closest("input, button, a, [role=dialog]")) return;
-      e.preventDefault();
-      setOpen(true);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
-  if (open) {
-    return <ChatInput act={act} onFocus={onTyping} placeholder="SHOUT" autoFocus onDone={() => setOpen(false)} className={`w-72 ${className}`} />;
-  }
+/** A call has no walls, so in the cells mouths stay shut and hands do the talking. */
+function Mute() {
   return (
-    <button
-      type="button"
-      onClick={() => setOpen(true)}
-      className={`pit-onscene pointer-events-auto flex min-h-11 items-center gap-2 font-display text-xl uppercase leading-none text-pit-bone/85 hover:text-pit-bone ${className}`}
-    >
-      <Keycap>ENTER</Keycap>
-      <MouthIcon className="h-6 w-6" />
-      SHOUT
-    </button>
-  );
-}
-
-/** A call does not stop at the cell walls, so people have to. */
-function Quiet() {
-  return (
-    <span className="pit-onscene flex items-center gap-2 font-display text-2xl uppercase leading-none text-pit-amber land:text-xl">
-      <span className="relative">
-        <MouthIcon className="h-8 w-8" />
-        <span className="absolute inset-x-0 top-1/2 h-1 -rotate-[24deg] bg-pit-blood" />
-      </span>
-      QUIET UNTIL THE LIFT
+    <span className="pit-slam flex items-center gap-2.5 bg-pit-blood px-4 py-2 font-display text-3xl uppercase leading-none text-[#fff6ea] land:py-1 land:text-xl">
+      <MicOffIcon className="h-8 w-8 land:h-6 land:w-6" />
+      MUTE
     </span>
   );
 }
@@ -230,10 +199,14 @@ export function FeedHud(props: FeedHudProps) {
   if (!me.alive) return <DeadFeed {...props} now={now} />;
   const desk = layout === "DESK";
   const solo = view.roomId === "LOCAL";
-  const hushed = view.comms === "VOICE" && now - view.phaseStartedAt < 6000;
+  const hushed = view.comms === "CALL" && now - view.phaseStartedAt < 4500;
   const line = hushed ? "" : coach(view, ctx);
   const actions = <Actions {...props} now={now} />;
-  const shout = view.comms === "TEXT" && !solo && <Shout act={act} onTyping={onTyping} />;
+  const chat = solo ? null : view.comms === "CALL" ? (
+    <ChatInput act={act} onFocus={onTyping} placeholder="SAY IT HERE" className={desk ? "w-72" : "w-44"} />
+  ) : (
+    <ChatFold act={act} onTyping={onTyping} placeholder="SHOUT" wide={desk ? "w-72" : "w-44"} />
+  );
 
   return (
     <>
@@ -241,7 +214,7 @@ export function FeedHud(props: FeedHudProps) {
       <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-pit-void/85 to-transparent land:h-24" aria-hidden="true" />
       <div className={`absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-2 text-center ${layout === "PHONE" ? "top-24" : "top-5 land:top-3"}`}>
         <Food view={view} now={now} />
-        {hushed && <Quiet />}
+        {hushed && <Mute />}
         {line && <p className="pit-onscene whitespace-nowrap font-mono text-base font-semibold text-pit-bone land:text-sm">{line}</p>}
       </div>
 
@@ -250,7 +223,7 @@ export function FeedHud(props: FeedHudProps) {
           <NoteScrap view={view} className="absolute left-7 top-6 text-base" />
           <Life view={view} className="absolute bottom-7 left-7 w-64" />
           <div className="absolute inset-x-80 bottom-8 flex flex-wrap items-end justify-center gap-3">{actions}</div>
-          <div className="absolute bottom-7 right-7">{shout}</div>
+          <div className="absolute bottom-7 right-7">{chat}</div>
         </>
       ) : (
         <>
@@ -263,7 +236,7 @@ export function FeedHud(props: FeedHudProps) {
           </div>
           <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] flex flex-col items-end gap-2.5 land:flex-row-reverse land:flex-wrap-reverse land:items-end land:pl-44">
             {actions}
-            {shout}
+            {chat}
           </div>
         </>
       )}
@@ -320,6 +293,9 @@ function DeadFeed({ view, act, ctx, controls, onTyping, layout, now }: FeedHudPr
                 .map((p) => (
                   <span key={p.id} className="relative" title={p.name}>
                     <Portrait look={p.look} width={desk ? 38 : 32} height={desk ? 44 : 38} head />
+                    <span className="absolute left-1/2 top-0 -translate-x-1/2">
+                      <VoiceMark id={p.id} />
+                    </span>
                     {p.role === "GLUTTON" && <span className="absolute inset-x-1 bottom-0 h-1.5 bg-pit-blood" aria-label={`${p.name}, glutton`} />}
                   </span>
                 ))}
@@ -350,7 +326,11 @@ function DeadFeed({ view, act, ctx, controls, onTyping, layout, now }: FeedHudPr
       {!solo && (
         <div className={`absolute flex flex-col gap-2 ${desk ? "bottom-7 right-7 w-72" : "bottom-5 left-3 w-52 land:left-48"}`}>
           <ChatLog view={view} max={4} fade={now ? 20000 : 0} className="bg-pit-void/70 px-3 py-2 empty:hidden" />
-          <ChatInput act={act} onFocus={onTyping} placeholder="TALK TO THE DEAD" />
+          {view.comms === "VOICE" ? (
+            <ChatFold act={act} onTyping={onTyping} placeholder="TALK TO THE DEAD" />
+          ) : (
+            <ChatInput act={act} onFocus={onTyping} placeholder="TALK TO THE DEAD" />
+          )}
         </div>
       )}
     </>
