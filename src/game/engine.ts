@@ -15,13 +15,11 @@ import {
   TWISTS,
   TWIST_DAYS,
   atEdge,
-  atWinch,
   cellsFor,
   clampWalk,
   fingersNeeded,
   gluttonCount,
   inHole,
-  jamLimit,
   jobCount,
   platesFor,
   rotLimit,
@@ -30,9 +28,11 @@ import {
 } from "./rules";
 import {
   CLAIM_KINDS,
+  COMMS,
   type Action,
   type ChatLine,
   type Claim,
+  type Comms,
   type DayTruth,
   type DeathCause,
   type Doing,
@@ -41,12 +41,17 @@ import {
   type LiftStage,
   type PitEvent,
   type PlayerState,
-  type WinchState,
 } from "./types";
 
 export const BOT_NAMES = [
   "KOWALSKI", "VARGAS", "DMITRI", "HARKER", "SATO", "MORROW",
   "CORTES", "NILES", "BRENNER", "OKAFOR", "RUIZ",
+] as const;
+
+/** For people who did not type a name. Nobody is ever stopped at the door for it. */
+const NICKNAMES = [
+  "BONES", "SPOON", "LUCKY", "RUSTY", "MOUSE", "STITCH", "CROW", "BISCUIT",
+  "GHOST", "PICKLE", "KNUCKLES", "TOOTH", "PEANUT", "DOC", "SPIDER", "TINY",
 ] as const;
 
 const LOOKS = 12;
@@ -109,15 +114,6 @@ export function cleanName(raw: string): string {
   return raw.toUpperCase().replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 14).trim();
 }
 
-export function winchState(w: { work: number; jam: number }): WinchState {
-  if (w.jam >= RULES.JAM_WORK_MS) return "JAMMED";
-  return w.work + w.jam >= RULES.WINCH_WORK_MS ? "RAISED" : "IDLE";
-}
-
-export function winchDone(w: { work: number; jam: number }): boolean {
-  return w.work + w.jam >= RULES.WINCH_WORK_MS;
-}
-
 /** Where a body is right now, following its path if it has one. */
 export function whereIs(p: PlayerState, now: number): { x: number; y: number } {
   return p.path.length ? posAt(p.path, now) : { x: p.x, y: p.y };
@@ -142,7 +138,6 @@ export function stopHands(s: GameState, p: PlayerState): void {
     if (plate?.state === "BEING_EATEN") plate.state = "FULL";
   }
   p.eating = null;
-  p.cranking = null;
 }
 
 /* ---------- lobby ---------- */
@@ -158,10 +153,9 @@ function newPlayer(id: string, name: string, session: string, look: number, bot:
     floor: 0,
     x: 0, y: 150,
     path: [],
-    eating: null, cranking: null, peeking: false, riding: false, rode: false,
+    eating: null, peeking: false, riding: false, rode: false,
     stunUntil: 0, shoveReadyAt: 0,
-    ateToday: 0, crankedToday: false, jammedToday: false, forgedToday: false, shovedToday: 0,
-    jamsLeft: 0,
+    ateToday: 0, forgedToday: false, shovedToday: 0,
     saw: null, oath: null,
     note: null, noteDone: false,
     usedJob: false,
@@ -169,7 +163,7 @@ function newPlayer(id: string, name: string, session: string, look: number, bot:
     ready: false,
     point: null,
     death: null,
-    stats: { plates: 0, cranked: 0, jams: 0, shoves: 0, falls: 0, kills: 0 },
+    stats: { plates: 0, shoves: 0, falls: 0, kills: 0 },
     brain: null,
   };
 }
@@ -194,17 +188,17 @@ function lobbySpot(p: PlayerState, i: number): void {
 }
 
 export function createGame(opts: {
-  code: string; name: string; session: string; look: number; fillBots: boolean; seed: number; now: number;
+  code: string; name: string; session: string; look: number; fillBots: boolean; seed: number; now: number; comms?: Comms;
 }): GameState {
-  const name = cleanName(opts.name);
-  if (!name) throw new RuleError("ENTER A NAME FIRST");
+  const name = cleanName(opts.name) || NICKNAMES[(opts.seed >>> 0) % NICKNAMES.length];
   const host = newPlayer("p1", name, opts.session, opts.look, false);
   lobbySpot(host, 0);
   const s: GameState = {
     code: opts.code,
     hostId: "p1",
-    comms: "TEXT",
+    comms: opts.comms ?? "TEXT",
     phase: "LOBBY",
+    clock: opts.now,
     phaseStartedAt: opts.now,
     phaseEndsAt: 0,
     stage: null,
@@ -223,11 +217,9 @@ export function createGame(opts: {
     slabStop: 0,
     slabHere: false,
     slabNextAt: 0,
-    winches: [],
     residents: [],
     counts: [],
     doomed: null,
-    accruedAt: opts.now,
     reports: [],
     history: [],
     chat: [],
@@ -263,21 +255,24 @@ function syncBots(s: GameState): void {
   });
 }
 
+/** The name as typed, or a nickname; never one another person has. A bot with that name gives it up. */
+function freeName(s: GameState, raw: string, self?: PlayerState): string {
+  const taken = (n: string) => s.players.some((p) => !p.bot && p !== self && p.name === n);
+  let name = cleanName(raw) || shuffle(s, NICKNAMES.filter((n) => !taken(n)))[0] || "INMATE";
+  for (let n = 2; taken(name); n++) name = `${name.replace(/ \d+$/, "").slice(0, 11)} ${n}`;
+  s.players = s.players.filter((p) => !(p.bot && p.name === name));
+  return name;
+}
+
 export function joinGame(s: GameState, opts: { name: string; session: string; look: number; now: number }): PlayerState {
   const back = s.players.find((p) => p.session && p.session === opts.session);
   if (back) {
     comeBack(s, back.id, opts.now);
     return back;
   }
-  if (s.phase !== "LOBBY") throw new RuleError("THE SLAB ALREADY DROPPED. WAIT FOR THE NEXT MATCH");
-  let name = cleanName(opts.name);
-  if (!name) throw new RuleError("ENTER A NAME FIRST");
-  if (s.players.filter((p) => !p.bot).length >= RULES.MAX_PLAYERS) throw new RuleError("THIS PIT IS FULL");
-  for (let n = 2; s.players.some((p) => !p.bot && p.name === name); n++) {
-    name = `${name.replace(/ \d+$/, "").slice(0, 11)} ${n}`;
-  }
-  // A bot with the newcomer's name gives it up
-  s.players = s.players.filter((p) => !(p.bot && p.name === name));
+  if (s.phase !== "LOBBY") throw new RuleError("MATCH ALREADY STARTED");
+  if (s.players.filter((p) => !p.bot).length >= RULES.MAX_PLAYERS) throw new RuleError("ROOM IS FULL");
+  const name = freeName(s, opts.name);
   const p = newPlayer(`p${++s.seq}`, name, opts.session, freeLook(s, opts.look), false);
   // A bot wearing the same face gives that up too
   s.players = s.players.filter((x) => !(x.bot && x.look === p.look));
@@ -371,7 +366,6 @@ function dealRoles(s: GameState): void {
     // A lone glutton has nobody to share the trick with, so small pits go without
     p.job = i === 0 && gluttons.length > 1 ? "FORGER" : "NONE";
     p.cover = covers[i % covers.length] ?? null;
-    p.jamsLeft = jamLimit(s.players.length);
   });
 }
 
@@ -410,16 +404,15 @@ function startWake(s: GameState, now: number): void {
     s.residents[floor - 1].push(p.id);
     p.floor = floor;
     p.ateToday = 0;
-    p.crankedToday = p.jammedToday = p.forgedToday = p.usedJob = p.ready = p.noteDone = false;
+    p.forgedToday = p.usedJob = p.ready = p.noteDone = false;
     p.shovedToday = 0;
     p.saw = p.oath = p.note = p.point = null;
     p.riding = p.rode = p.peeking = false;
-    p.eating = p.cranking = null;
+    p.eating = null;
     p.stunUntil = 0;
     p.shoveReadyAt = 0;
     place(p, [-165, 165, 0][seat] ?? 0, [130, 130, 175][seat] ?? 175);
   });
-  s.winches = Array.from({ length: s.floors }, () => ({ work: 0, jam: 0, state: "IDLE" as WinchState }));
   s.counts = Array.from({ length: s.floors }, () => ({ came: 0, left: 0 }));
   s.platesToday = platesFor(living.length, s.twist);
   s.rotsLeft = living.length < s.players.length ? rotLimit(living.length) : 0;
@@ -428,7 +421,7 @@ function startWake(s: GameState, now: number): void {
   }));
   if (s.day >= RULES.NOTES_FROM_DAY) {
     const reader = shuffle(s, living.filter((p) => p.role === "INMATE"))[0];
-    if (reader) reader.note = shuffle(s, ["TWO", "TWO", "IDLE", "LIE", "PUSH"] as NoteId[])[0];
+    if (reader) reader.note = shuffle(s, ["TWO", "TWO", "LIE", "PUSH"] as NoteId[])[0];
   }
   s.slabStop = 0;
   s.slabHere = false;
@@ -439,7 +432,6 @@ function startFeed(s: GameState, now: number): void {
   s.phase = "FEED";
   for (const p of s.players) p.ready = false;
   s.phaseStartedAt = now;
-  s.accruedAt = now;
   s.slabStop = 0;
   s.slabHere = false;
   s.slabNextAt = now + RULES.SLAB_LEAD_MS;
@@ -497,12 +489,7 @@ function ghostBotsRot(s: GameState): void {
 
 /* ---------- the lift ---------- */
 
-const REAL_WINCH_KG: Record<WinchState, number> = {
-  RAISED: 0, IDLE: RULES.KG_WINCH_IDLE, JAMMED: RULES.KG_WINCH_JAM,
-};
-
 function startLift(s: GameState, now: number): void {
-  s.winches.forEach((w) => (w.state = winchState(w)));
   const living = alive(s);
   living.forEach((p, i) => {
     stopHands(s, p);
@@ -513,14 +500,12 @@ function startLift(s: GameState, now: number): void {
     p.floor = 0;
     const spot = ringSpot(i, living.length, 175, 110);
     place(p, spot.x, spot.y);
-    if (p.note === "IDLE" && !p.crankedToday) payNote(s, p, now);
-    if (p.job === "EAR") learn(s, p, now, { kind: "JAMS_HEARD", n: s.winches.filter((w) => w.state === "JAMMED").length });
   });
   s.reports.push({
     day: s.day,
     twist: s.twist,
     plates: s.platesToday,
-    ...weigh(s, living),
+    ...weigh(living),
     board: stopOrder(s).map((floor) => ({
       floor, slept: s.residents[floor - 1], oaths: [], clash: false, clashAbove: false,
     })),
@@ -547,7 +532,9 @@ function startStage(s: GameState, now: number, stage: LiftStage): void {
   s.stageStartedAt = now;
   s.phaseEndsAt = now + stageLength(s, stage);
   for (const p of s.players) p.ready = false;
-  for (const p of alive(s)) if (p.brain) p.brain.nextAt = now + 900 + rand(s) * 3500;
+  // Before the talk everyone reads the board; the bots should not be shouting over it
+  const [least, spread] = stage === "TALK" ? [3500, 14000] : [900, 3500];
+  for (const p of alive(s)) if (p.brain) p.brain.nextAt = now + least + rand(s) * spread;
 }
 
 function endStage(s: GameState, now: number): void {
@@ -623,14 +610,11 @@ export function plateUnits(p: PlayerState): number {
   return p.ateToday * (p.role === "GLUTTON" ? RULES.GLUTTON_WEIGHT : 1);
 }
 
-export function weigh(s: GameState, on: PlayerState[]): { loadKg: number; limitKg: number; weakKg: number } {
-  const loadKg = on.reduce((sum, p) => sum + RULES.KG_BODY + kgEaten(p), 0);
-  const weakKg = s.winches.reduce((sum, w) => sum + REAL_WINCH_KG[w.state], 0);
+/** The lift holds every rider plus one plate each. Not a gram more. */
+export function weigh(on: PlayerState[]): { loadKg: number; limitKg: number } {
   return {
-    loadKg,
-    weakKg,
-    limitKg:
-      on.length * (RULES.KG_BODY + RULES.KG_PLATE) + s.gluttonsDealt * RULES.KG_GRACE_PER_GLUTTON - weakKg,
+    loadKg: on.reduce((sum, p) => sum + RULES.KG_BODY + kgEaten(p), 0),
+    limitKg: on.length * (RULES.KG_BODY + RULES.KG_PLATE),
   };
 }
 
@@ -692,12 +676,11 @@ function truthOf(s: GameState): DayTruth {
       floor,
       slept: s.residents[floor - 1],
       ...s.counts[floor - 1],
-      winch: s.winches[floor - 1].state,
     })),
     people: s.residents.flat().map((id) => {
       const p = byId(s, id)!;
       return {
-        id, ate: p.ateToday, jammed: p.jammedToday, forged: p.forgedToday, shoved: p.shovedToday,
+        id, ate: p.ateToday, forged: p.forgedToday, shoved: p.shovedToday,
         note: p.note, noteDone: p.noteDone, oath: p.oath, lied: lied(p), point: p.point,
       };
     }),
@@ -731,12 +714,12 @@ function checkWin(s: GameState, now: number, dayOver: boolean): boolean {
   const living = alive(s);
   const gluttons = living.filter((p) => p.role === "GLUTTON").length;
   const inmates = living.length - gluttons;
-  if (inmates === 0) end(s, now, "GLUTTONS", "NOBODY WAS LEFT TO RIDE THE LIFT");
-  else if (s.snapped >= RULES.CABLES) end(s, now, "GLUTTONS", "TWO INNOCENTS THROWN. THE LAST CABLE SNAPPED");
-  else if (gluttons === 0) end(s, now, "INMATES", "THE LAST GLUTTON IS GONE. THE LIFT RUNS LIGHT");
-  else if (dayOver && s.height >= RULES.SURFACE) end(s, now, "INMATES", "THE LIFT REACHED THE SURFACE");
-  else if (gluttons >= inmates) end(s, now, "GLUTTONS", "THE GLUTTONS OUTNUMBER THE HUNGRY");
-  else if (dayOver && s.day >= RULES.MAX_DAYS) end(s, now, "GLUTTONS", "THE LIFT NEVER REACHED THE SURFACE");
+  if (inmates === 0) end(s, now, "GLUTTONS", "NOBODY LEFT");
+  else if (s.snapped >= RULES.CABLES) end(s, now, "GLUTTONS", "BOTH CABLES SNAPPED");
+  else if (gluttons === 0) end(s, now, "INMATES", "EVERY GLUTTON IS GONE");
+  else if (dayOver && s.height >= RULES.SURFACE) end(s, now, "INMATES", "THE LIFT MADE IT OUT");
+  else if (gluttons >= inmates) end(s, now, "GLUTTONS", "THE GLUTTONS TOOK OVER");
+  else if (dayOver && s.day >= RULES.MAX_DAYS) end(s, now, "GLUTTONS", "THE LIFT NEVER MADE IT");
   else return false;
   return true;
 }
@@ -753,80 +736,12 @@ function endNight(s: GameState, now: number): void {
 
 /* ---------- time ---------- */
 
-/** Winch progress is continuous, so it is settled up to `now` before anything else happens. */
-function accrue(s: GameState, now: number): void {
-  if (s.phase === "FEED") {
-    for (const p of s.players) {
-      if (!p.alive || !p.cranking) continue;
-      const w = s.winches[p.floor - 1];
-      const dt = now - Math.max(s.accruedAt, p.stunUntil);
-      if (dt <= 0) continue;
-      if (p.cranking === "REPAIR") {
-        w.jam -= (Math.min(dt, RULES.REPAIR_WORK_MS) / RULES.REPAIR_WORK_MS) * RULES.JAM_WORK_MS;
-        if (w.jam > 1) continue;
-        w.jam = 0;
-        w.work = RULES.WINCH_WORK_MS;
-        w.state = "RAISED";
-        p.cranking = null;
-        learn(s, p, now, { kind: "WINCH_FIXED" });
-        emit(s, now, { kind: "WINCH", floor: p.floor, actorId: p.id });
-        continue;
-      }
-      const work = Math.min(RULES.WINCH_WORK_MS - w.work - w.jam, dt);
-      if (work > 0) {
-        if (p.cranking === "JAM") {
-          const before = w.jam;
-          w.jam += work;
-          if (before < RULES.JAM_WORK_MS && w.jam >= RULES.JAM_WORK_MS) {
-            p.stats.jams += 1;
-            p.jamsLeft -= 1;
-            p.jammedToday = true;
-            learn(s, p, now, { kind: "JAM_DONE" });
-            for (const m of alive(s)) if (m.job === "MECHANIC" && m.floor === p.floor) learn(s, m, now, { kind: "WINCH_JAMMED" });
-          }
-        } else {
-          w.work += work;
-          p.stats.cranked += work;
-          p.crankedToday = true;
-        }
-      }
-      if (winchDone(w)) {
-        p.cranking = null;
-        if (w.state === "IDLE") {
-          w.state = "RAISED"; // Looks fine to everyone until the lift strains
-          emit(s, now, { kind: "WINCH", floor: p.floor, actorId: p.id });
-        }
-      }
-    }
-    for (const p of s.players) if (p.cranking && p.cranking !== "REPAIR" && winchDone(s.winches[p.floor - 1])) p.cranking = null;
-  }
-  s.accruedAt = now;
-}
-
-function winchEta(s: GameState): number {
-  let eta = Infinity;
-  if (s.phase !== "FEED") return eta;
-  s.winches.forEach((w, i) => {
-    const crew = s.players.filter((p) => p.alive && p.cranking && p.floor === i + 1);
-    const fixers = crew.filter((p) => p.cranking === "REPAIR").length;
-    if (fixers) eta = Math.min(eta, s.accruedAt + Math.ceil((w.jam / RULES.JAM_WORK_MS / fixers) * RULES.REPAIR_WORK_MS) + 1);
-    const hands = crew.length - fixers;
-    // The moment a jam bites is news to the one who did it
-    const jam = crew.some((p) => p.cranking === "JAM") && w.jam < RULES.JAM_WORK_MS;
-    if (jam && !winchDone(w)) eta = Math.min(eta, s.accruedAt + Math.ceil(RULES.JAM_WORK_MS - w.jam));
-    if (hands && !winchDone(w)) {
-      eta = Math.min(eta, s.accruedAt + Math.ceil((RULES.WINCH_WORK_MS - w.work - w.jam) / hands));
-    }
-  });
-  return eta;
-}
-
 /** Timestamp of the next thing that happens by itself. Infinity = nothing scheduled. */
 export function nextWake(s: GameState): number {
   if (s.phase === "LOBBY" || s.phase === "ENDED") return Infinity;
   let t = s.phaseEndsAt;
   if (s.phase === "FEED") {
-    t = Math.min(t, s.slabNextAt, winchEta(s));
+    t = Math.min(t, s.slabNextAt);
     for (const p of s.players) if (p.eating) t = Math.min(t, p.eating.endsAt);
   }
   if (s.phase === "FEED" || s.phase === "LIFT") {
@@ -842,14 +757,14 @@ export function advance(s: GameState, now: number): boolean {
     const t = nextWake(s);
     if (t > now) break;
     moved = true;
+    s.clock = t;
     step(s, t);
   }
-  accrue(s, Math.max(now, s.accruedAt));
+  s.clock = Math.max(s.clock, now);
   return moved;
 }
 
 function step(s: GameState, t: number): void {
-  accrue(s, Math.max(t, s.accruedAt));
   if (t >= s.phaseEndsAt) {
     if (s.phase === "WAKE") startFeed(s, t);
     else if (s.phase === "FEED") {
@@ -920,7 +835,7 @@ function witnesses(s: GameState, p: PlayerState, t: number): PlayerState[] {
 /* ---------- actions ---------- */
 
 const ABOUT_OTHERS: ReadonlySet<string> = new Set([
-  "ATE_EXTRA", "JAMMED", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "OATH_FALSE", "OATH_TRUE",
+  "ATE_EXTRA", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "OATH_FALSE", "OATH_TRUE",
 ]);
 
 export function claim(s: GameState, p: PlayerState, now: number, c: Claim): void {
@@ -930,7 +845,7 @@ export function claim(s: GameState, p: PlayerState, now: number, c: Claim): void
 /** Who may open their mouth right now. */
 function voiceProblem(s: GameState, p: PlayerState): string | null {
   if (!p.alive || s.phase !== "LIFT") return null;
-  if (s.twist === "SILENCE" && s.stage !== "LAST_WORDS") return "HOLD YOUR TONGUE";
+  if (s.twist === "SILENCE" && s.stage !== "LAST_WORDS") return "NO TALKING";
   return s.stage === "LAST_WORDS" && s.doomed !== p.id ? "LET THEM SPEAK" : null;
 }
 
@@ -954,17 +869,22 @@ function need(ok: unknown, message: string): asserts ok {
 
 export function applyAction(s: GameState, playerId: string, a: Action, now: number): void {
   const p = byId(s, playerId);
-  need(p, "YOU ARE NOT IN THIS PIT");
+  need(p, "YOU ARE NOT IN THIS ROOM");
 
   switch (a.type) {
     case "LOOK":
-      need(s.phase === "LOBBY", "TOO LATE TO CHANGE CLOTHES");
+      need(s.phase === "LOBBY", "TOO LATE");
       p.look = -1;
       p.look = freeLook(s, a.look);
       return;
+    case "NAME":
+      need(s.phase === "LOBBY", "TOO LATE");
+      p.name = freeName(s, a.name, p);
+      syncBots(s);
+      return;
     case "COMMS":
       need(s.phase === "LOBBY" && p.id === s.hostId, "ONLY THE HOST DECIDES");
-      s.comms = a.mode === "VOICE" ? "VOICE" : "TEXT";
+      s.comms = COMMS.includes(a.mode) ? a.mode : "TEXT";
       return;
     case "FILL_BOTS":
       need(s.phase === "LOBBY" && p.id === s.hostId, "ONLY THE HOST DECIDES");
@@ -972,7 +892,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       syncBots(s);
       return;
     case "START":
-      need(s.phase === "LOBBY" && p.id === s.hostId, "ONLY THE HOST DROPS THE SLAB");
+      need(s.phase === "LOBBY" && p.id === s.hostId, "ONLY THE HOST STARTS");
       startMatch(s, now);
       return;
     case "REMATCH":
@@ -1014,7 +934,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     }
     case "ROT": {
       need(!p.alive && s.phase === "FEED", "ONLY THE DEAD CAN DO THAT");
-      need(s.rotsLeft > 0, "ENOUGH ROT FOR ONE DAY");
+      need(s.rotsLeft > 0, "ONCE A DAY");
       const plate = s.plates.find((x) => x.id === a.plateId);
       need(plate && plate.state === "FULL" && !plate.rotten && !plate.fake, "NOT THAT ONE");
       plate.rotten = true;
@@ -1023,7 +943,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     }
   }
 
-  need(p.alive, "THE DEAD ONLY WATCH");
+  need(p.alive, "YOU ARE DEAD");
 
   if (a.type === "MOVE") {
     if (!Number.isFinite(a.x) || !Number.isFinite(a.y) || p.stunUntil > now || p.brain) return;
@@ -1044,8 +964,8 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     return;
   }
   if (a.type === "SWEAR") {
-    need(s.phase === "LIFT" && s.stage === "SWEAR", "THE BOARD IS CLOSED");
-    need(p.saw, "YOU NEVER SAW THE SLAB");
+    need(s.phase === "LIFT" && s.stage === "SWEAR", "TOO LATE");
+    need(p.saw, "YOU SAW NOTHING");
     const ok = (n: number | null) => n === null || (Number.isInteger(n) && n >= 0 && n <= 30);
     need(ok(a.came) && ok(a.left), "SWEAR A NUMBER");
     p.oath = { floor: p.saw.floor, came: a.came, left: a.left };
@@ -1053,10 +973,10 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     return;
   }
   if (a.type === "POINT") {
-    need(s.phase === "LIFT" && (s.stage === "POINT" || s.stage === "LAST_WORDS"), "NO FINGERS YET");
+    need(s.phase === "LIFT" && (s.stage === "POINT" || s.stage === "LAST_WORDS"), "NOT YET");
     if (s.stage === "LAST_WORDS") {
       // Mercy only: nobody swings a finger onto somebody new in the last seconds
-      need(a.target === null && p.point === s.doomed && p.id !== s.doomed, "TOO LATE TO POINT");
+      need(a.target === null && p.point === s.doomed && p.id !== s.doomed, "TOO LATE");
       p.point = null;
       emit(s, now, { kind: "MERCY", floor: 0, actorId: p.id, targetId: s.doomed ?? undefined });
       return;
@@ -1069,11 +989,11 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     return;
   }
   if (a.type === "CLAIM") {
-    need(s.phase === "LIFT", "SAVE IT FOR THE LIFT");
+    need(s.phase === "LIFT", "NOT NOW");
     need(CLAIM_KINDS.includes(a.kind), "SAY SOMETHING ELSE");
     const aboutOther = ABOUT_OTHERS.has(a.kind);
     need(!aboutOther || (a.targetId !== p.id && byId(s, a.targetId)), "NAME SOMEBODY");
-    need(a.kind !== "I_AM" || (a.job && a.job in JOBS && a.job !== "FORGER"), "SAY WHAT YOU ARE");
+    need(a.kind !== "I_AM" || (a.job && a.job in JOBS && a.job !== "FORGER"), "PICK A JOB");
     const last = s.chat.filter((l) => l.fromId === p.id).slice(-3);
     need(last.length < 3 || now - last[0].at > 3000, "SLOW DOWN");
     const problem = voiceProblem(s, p);
@@ -1086,7 +1006,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     return;
   }
   if (a.type === "WEIGH" || a.type === "CHECK") {
-    need(p.job === (a.type === "WEIGH" ? "WEIGHER" : "CLERK"), "THAT IS NOT YOUR JOB");
+    need(p.job === (a.type === "WEIGH" ? "WEIGHER" : "CLERK"), "NOT YOUR JOB");
     need(s.phase === "LIFT" && s.stage === "TALK", "NOT NOW");
     need(!p.usedJob, "ONCE A NIGHT");
     const t = byId(s, a.targetId);
@@ -1104,52 +1024,35 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     return;
   }
 
-  if (a.type === "STOP") {
-    stopHands(s, p);
-    return;
-  }
   if (a.type === "PEEK" && !a.on) {
     p.peeking = false;
     return;
   }
 
   need(s.phase === "FEED", "NOT NOW");
-  need(p.stunUntil <= now, "YOU ARE ON THE FLOOR");
+  need(p.stunUntil <= now, "NOT NOW");
   const here = slabAt(s, p.floor);
   const at = whereIs(p, now);
 
   switch (a.type) {
     case "EAT": {
       if (p.eating) return;
-      need(here, "THE SLAB IS NOT HERE");
-      need(!p.riding && !p.rode, "RIDERS DON'T EAT");
-      need(inHole(at.x, at.y, ROOM.SLAB_REACH + 20), "GET CLOSER TO THE SLAB");
+      need(here, "NO FOOD HERE");
+      need(!p.riding && !p.rode, "RIDERS CAN'T EAT");
+      need(inHole(at.x, at.y, ROOM.SLAB_REACH + 20), "GET CLOSER");
       const plate =
         s.plates.find((x) => x.id === a.plateId && x.state === "FULL") ?? s.plates.find((x) => x.state === "FULL");
-      need(plate, "ONLY BONES LEFT");
-      p.cranking = null;
+      need(plate, "NO FOOD LEFT");
       plate.state = "BEING_EATEN";
       p.eating = { plateId: plate.id, endsAt: now + RULES.EAT_MS };
       return;
     }
-    case "CRANK": {
-      const w = s.winches[p.floor - 1];
-      const fix = !a.jam && p.job === "MECHANIC" && winchState(w) === "JAMMED";
-      need(!a.jam || p.role === "GLUTTON", "YOU WOULD NEVER");
-      need(!a.jam || p.jamsLeft > 0, "NO JAMS LEFT IN YOU");
-      need(!p.riding && atWinch(at.x, at.y), "GET TO THE WINCH");
-      need(fix || !winchDone(w), "THE WINCH IS UP");
-      stopHands(s, p);
-      p.peeking = false;
-      p.cranking = a.jam ? "JAM" : fix ? "REPAIR" : "RAISE";
-      return;
-    }
     case "FORGE": {
-      need(p.job === "FORGER", "YOU WOULD NEVER");
+      need(p.job === "FORGER", "GLUTTONS ONLY");
       need(!p.forgedToday, "ONCE A DAY");
-      need(here && !p.riding && inHole(at.x, at.y, ROOM.SLAB_REACH + 20), "GET CLOSER TO THE SLAB");
+      need(here && !p.riding && inHole(at.x, at.y, ROOM.SLAB_REACH + 20), "GET CLOSER");
       const bone = s.plates.find((x) => x.state === "GONE");
-      need(bone, "NO EMPTY PLATE TO DRESS UP");
+      need(bone, "NO EMPTY PLATE");
       bone.state = "FULL";
       bone.fake = true;
       p.forgedToday = true;
@@ -1162,10 +1065,10 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       return;
     case "RIDE":
       if (a.on === p.riding) return;
-      need(here, p.riding ? "HOLD ON UNTIL IT STOPS" : "THE SLAB IS NOT HERE");
+      need(here, p.riding ? "WAIT" : "NO FOOD HERE");
       need(!a.on || !p.rode, "ONE RIDE A DAY");
-      need(!a.on || s.slabStop < s.floors - 1, "IT GOES NO FURTHER");
-      need(a.on ? inHole(at.x, at.y, ROOM.SLAB_REACH + 20) : true, "GET CLOSER TO THE SLAB");
+      need(!a.on || s.slabStop < s.floors - 1, "LAST LEVEL");
+      need(a.on ? inHole(at.x, at.y, ROOM.SLAB_REACH + 20) : true, "GET CLOSER");
       stopHands(s, p);
       halt(p, now);
       p.riding = p.rode = a.on;
@@ -1179,8 +1082,8 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     case "SHOVE": {
       const t = byId(s, a.targetId);
       need(t && t !== p && t.alive && t.floor === p.floor, "NOBODY THERE");
-      need(p.shoveReadyAt <= now, "CATCH YOUR BREATH");
-      need((!p.riding && !t.riding) || here, "HOLD ON UNTIL IT STOPS");
+      need(p.shoveReadyAt <= now, "WAIT");
+      need((!p.riding && !t.riding) || here, "WAIT");
       // Humans report what they saw; bots' spots are known exactly
       const from = p.brain ? at : near(at, { x: a.x, y: a.y });
       const to = t.brain ? whereIs(t, now) : near(whereIs(t, now), { x: a.tx, y: a.ty });
@@ -1268,7 +1171,6 @@ export function canSkip(s: GameState): boolean {
 export function doing(p: PlayerState, now: number): Doing {
   if (p.stunUntil > now) return "STUNNED";
   if (p.eating) return "EAT";
-  if (p.cranking) return "CRANK";
   if (p.riding) return "RIDE";
   return p.peeking ? "PEEK" : "IDLE";
 }

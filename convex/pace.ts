@@ -8,14 +8,14 @@ import { viewFor } from "../src/game/view";
 import type { GameState, PlayerState } from "../src/game/types";
 import { running } from "./store";
 
-/** What bots do lands on this grid. Phases, the slab, meals and winches stay exactly on time. */
+/** What bots do lands on this grid. Phases, the slab and meals stay exactly on time. */
 const BOT_GRID_MS = 1000;
 /** Bots who share a cell with people have to look up this often: people move without telling the match. */
 const LOOK_UP_MS = 2000;
 
 /**
- * Everything the people who are here can see. Left out: the winch ring, which the browser turns by
- * itself, and where people stand, which reaches browsers by the relay or `positions`.
+ * Everything the people who are here can see. Left out: where people stand, which reaches browsers
+ * by the relay or `positions`.
  */
 export function picture(s: GameState, now: number): string {
   return JSON.stringify(
@@ -23,7 +23,7 @@ export function picture(s: GameState, now: number): string {
       const v = viewFor(s, p.id, now, "");
       if (!v) return null;
       const players = v.players.map((q) => (q.bot || q.away ? q : { ...q, x: 0, y: 0 }));
-      return { ...v, players, winch: { ...v.winch, progress: 0 } };
+      return { ...v, players };
     })
   );
 }
@@ -70,7 +70,7 @@ export function nextTick(s: GameState, now: number): number {
  * now: a walk starts where it is seen to start, and a shoved body lies down for its full time.
  */
 export function catchUp(s: GameState, now: number): void {
-  const since = s.accruedAt;
+  const since = s.clock;
   const seq = s.seq;
   advance(s, now);
   for (const p of s.players) {
@@ -89,7 +89,7 @@ export function shiftTime(s: GameState, by: number): void {
   s.phaseEndsAt += by;
   s.stageStartedAt += by;
   s.slabNextAt += by;
-  s.accruedAt += by;
+  s.clock += by;
   for (const p of s.players as PlayerState[]) {
     for (const q of p.path) q.t += by;
     if (p.eating) p.eating.endsAt += by;

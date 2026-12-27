@@ -4,7 +4,7 @@
  */
 import { awardsFor } from "./awards";
 import {
-  alive, byId, canSkip, doing, slabFloor, stopOrder, waitingFor, winchDone, winchState,
+  alive, byId, canSkip, doing, slabFloor, stopOrder, waitingFor,
 } from "./engine";
 import { RULES, fingersNeeded } from "./rules";
 import type {
@@ -83,8 +83,6 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
         })
     : [];
 
-  const w = s.winches[myFloor - 1];
-  const jammed = Boolean(w && winchState(w) === "JAMMED" && (me.job === "MECHANIC" || me.jammedToday));
   const night = s.phase === "LIFT" || s.phase === "RECKONING" || over;
 
   return {
@@ -111,9 +109,6 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
     players,
     shadows,
     slab: slabView(s, me, myFloor, cells, lookingDown),
-    winch: w
-      ? { progress: Math.min(1, (w.work + w.jam) / RULES.WINCH_WORK_MS), done: winchDone(w), jammed }
-      : { progress: 0, done: false, jammed: false },
     me: {
       id: me.id,
       role: me.role,
@@ -127,10 +122,8 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
       riding: me.riding,
       rode: me.rode,
       eatEndsAt: me.eating?.endsAt ?? 0,
-      cranking: me.cranking,
       stunUntil: me.stunUntil,
       shoveReadyAt: me.shoveReadyAt,
-      jamsLeft: me.jamsLeft,
       canForge: me.job === "FORGER" && !me.forgedToday && me.alive,
       canRot: ghost && s.phase === "FEED" && s.rotsLeft > 0,
       canUseJob:
@@ -171,8 +164,8 @@ function slabView(
   const plates = (): Plate[] =>
     s.plates.map((p) => ({
       id: p.id, dish: p.dish, state: p.state,
-      ...(p.fake && (me.role === "GLUTTON" || !me.alive) ? { fake: true } : {}),
-      ...(p.rotten && !me.alive ? { rotten: true } : {}),
+      ...(p.fake && (me.role === "GLUTTON" || me.job === "COOK" || !me.alive) ? { fake: true } : {}),
+      ...(p.rotten && (me.job === "COOK" || !me.alive) ? { rotten: true } : {}),
     }));
   if (s.phase === "WAKE") return { where: "ABOVE", floor: null, nextAt: null, plates: null };
   if (!me.alive) {

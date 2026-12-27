@@ -179,7 +179,7 @@ describe("who is here", () => {
     awake.add(B);
     const v = await view(B);
     expect([v.phase, v.stage, v.day]).toEqual([stopped.phase, stopped.stage, stopped.day]);
-    expect(v.phaseEndsAt - Date.now()).toBe(stopped.phaseEndsAt - stopped.accruedAt);
+    expect(v.phaseEndsAt - Date.now()).toBe(stopped.phaseEndsAt - stopped.clock);
     expect(v.players.filter((p) => p.away)).toHaveLength(2);
     expect(await pending()).toBeGreaterThan(0);
     await until((x) => x.day === stopped.day + 1 || x.phase === "ENDED", B);
@@ -196,7 +196,7 @@ describe("who is here", () => {
     expect(v.players.filter((p) => !p.bot).map((p) => p.id)).toEqual([v.me.id]);
     expect(await view(A)).toBeNull();
     await act(B, { type: "START" });
-    await expect(join(A)).rejects.toThrow(/ALREADY DROPPED/);
+    await expect(join(A)).rejects.toThrow(/ALREADY STARTED/);
   });
 
   test("an empty lobby belongs to the next one in", async () => {
@@ -309,12 +309,15 @@ describe("walking", () => {
     vi.advanceTimersByTime(3000);
     await step(r, A, 280, 180, floor);
     expect((await at()).x).toBe(280);
-    // Same rule for the spot that comes with an action: the winch is on the other side
+    // Same rule for the spot that comes with an action: the edge of the hole is a walk away
     vi.advanceTimersByTime(100);
-    await expect(r.act(A, { type: "CRANK", jam: false }, ROOM.WINCH)).rejects.toThrow(/GET TO THE WINCH/);
+    const peek = async () => {
+      await r.act(A, { type: "PEEK", on: true }, { x: -150, y: 60 });
+      return (await r.view(A)).me.doing;
+    };
+    expect(await peek()).toBe("IDLE");
     vi.advanceTimersByTime(3500);
-    await r.act(A, { type: "CRANK", jam: false }, ROOM.WINCH);
-    expect((await r.view(A)).me.cranking).toBe("RAISE");
+    expect(await peek()).toBe("PEEK");
   });
 });
 

@@ -7,6 +7,7 @@ import { RuleError, advance, applyAction, createGame, nextWake } from "@/game/en
 import { viewFor } from "@/game/view";
 import type { Action, GameState, PitSession, PitView } from "@/game/types";
 import { observeServerNow } from "@/lib/serverClock";
+import { NO_VOICE } from "@/lib/voice";
 import { useOnlinePit, type Core } from "@/lib/useOnlinePit";
 import type { LiveRemotePosition } from "@/types/game";
 
@@ -95,6 +96,7 @@ function useLocalPit(setError: (e: string | null) => void): Core {
       stateRef.current = null;
       setView(null);
     },
+    voice: NO_VOICE,
     livePositionsRef,
   };
 }
@@ -138,6 +140,7 @@ export function usePitSession(): PitSession {
       act: core.act,
       move: core.move,
       leave: core.leave,
+      voice: core.voice,
       livePositionsRef: core.livePositionsRef,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps

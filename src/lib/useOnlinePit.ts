@@ -4,12 +4,13 @@ import { useConvex, useMutation, useQueries, type RequestForQueries } from "conv
 import { makeFunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ROOM, RULES } from "@/game/rules";
+import { ROOM } from "@/game/rules";
 import type { Action, PitSession, PitView } from "@/game/types";
 import { applyConvexPositions, type FloorPositionRow } from "@/lib/livePositions";
 import { forgetSeat, freeSeat, holdSession, rememberSeat, type SavedSeat } from "@/lib/seatMemory";
-import { getServerNow, observeServerNow } from "@/lib/serverClock";
+import { observeServerNow } from "@/lib/serverClock";
 import { useMovementSync } from "@/lib/useMovementSync";
+import { NO_VOICE } from "@/lib/voice";
 import type { PlayerFacing } from "@/types/game";
 
 const SESSION_KEY = "deadlift_session";
@@ -117,9 +118,8 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
     )
   );
   const raw = view$.view as PitView | null | undefined | Error;
-  const seen = pitId && raw && !(raw instanceof Error) && raw.roomId === pitId ? raw : null;
-  const view = useTurningWinch(seen);
-  if (seen) observeServerNow(seen.serverNow);
+  const view = pitId && raw && !(raw instanceof Error) && raw.roomId === pitId ? raw : null;
+  if (view) observeServerNow(view.serverNow);
 
   const createMut = useMutation(createRef);
   const joinMut = useMutation(joinRef);
@@ -145,7 +145,7 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
     knockRef.current = view.phase === "LOBBY" ? { pitId: view.roomId, code: view.code, name: me.name, look: me.look } : null;
   }
   useEffect(() => {
-    if (!pitId || raw === undefined || seen) return;
+    if (!pitId || raw === undefined || view) return;
     const knock = knockRef.current;
     knockRef.current = null;
     if (raw === null) forgetSeat(pitId, session);
@@ -158,7 +158,7 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
         sitDown(session, null);
       }
     );
-  }, [raw, seen, pitId, session, joinMut, setError, sitDown]);
+  }, [raw, view, pitId, session, joinMut, setError, sitDown]);
 
   /* ---------------- telling the server we are here ---------------- */
 
@@ -224,7 +224,7 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
     playerId: view?.me.id ?? null,
     floor,
     alive,
-    place: [view?.day, floor, alive, spying].join(),
+    place: [view?.day, alive ? floor : "dead", spying].join(),
     peers,
     // Bots by the hole and shoves need to know roughly; on the lift only the WEIGHER's reach does
     reportMs: phase === "FEED" ? 1200 : phase === "LIFT" ? 3000 : 0,
@@ -323,7 +323,7 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
     view,
     offline: line.down,
     rejoin,
-    busy: busy || Boolean(pitId && !seen),
+    busy: busy || Boolean(pitId && !view),
     create: (name, look) =>
       enter(async (s) => ({ ...(await createMut({ name, look, session: s, fillBots: true })), session: s })),
     join: (code, name, look) =>
@@ -359,6 +359,7 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
       knockRef.current = null;
       sitDown(session, null);
     },
+    voice: NO_VOICE,
     livePositionsRef,
   };
 }
@@ -382,21 +383,4 @@ function useLine(): { down: boolean; isDown: () => boolean } {
     return () => window.clearInterval(id);
   }, [isDown]);
   return useMemo(() => ({ down, isDown }), [down, isDown]);
-}
-
-/** The server settles winches only when something happens. In between the handle visibly turns. */
-function useTurningWinch(view: PitView | null): PitView | null {
-  const hands =
-    view?.phase === "FEED" && !view.winch.done
-      ? view.players.filter((p) => p.floor === view.me.floor && p.doing === "CRANK").length
-      : 0;
-  const [, turn] = useState(0);
-  useEffect(() => {
-    if (!hands) return;
-    const id = window.setInterval(() => turn((n) => n + 1), 250);
-    return () => window.clearInterval(id);
-  }, [hands]);
-  if (!view || !hands) return view;
-  const turned = (Math.max(0, getServerNow() - view.serverNow) * hands) / RULES.WINCH_WORK_MS;
-  return { ...view, winch: { ...view.winch, progress: Math.min(0.99, view.winch.progress + turned) } };
 }
