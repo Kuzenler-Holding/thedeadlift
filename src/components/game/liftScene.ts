@@ -175,9 +175,8 @@ export function newLiftShow() {
     const counts = new Map<string, number>();
     if (view.stage === "POINT" || view.stage === "LAST_WORDS")
       for (const p of view.players) if (p.point && p.point !== "NOBODY" && p.alive) counts.set(p.point, (counts.get(p.point) ?? 0) + 1);
-    const top = Math.max(0, ...counts.values());
-    const leaders = [...counts].filter(([, n]) => n === top);
-    const marked = view.doomed ?? (leaders.length === 1 && top >= view.fingersNeeded ? leaders[0][0] : null);
+    // The server counts, fingers for NOBODY included: red only ever means "goes over if the clock stops now"
+    const marked = view.goingOver;
     for (const p of view.players) {
       const from = byId.get(p.id);
       const to = p.point ? byId.get(p.point) : undefined;
