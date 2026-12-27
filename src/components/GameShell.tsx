@@ -49,7 +49,7 @@ export function GameShell() {
           onSelectPlayer={picking ? setSelectedId : undefined}
           selectedId={selectedId}
           insets={insets}
-          // speaking={session.voice.speaking} as soon as the canvas takes it
+          speaking={session.voice.speaking}
         />
         )}
       </div>
