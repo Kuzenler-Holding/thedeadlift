@@ -7,6 +7,7 @@ import {
   dropRelayPositions,
   isOnRelay,
 } from "@/lib/livePositions";
+import type { RelayLine } from "@/lib/voiceMesh";
 import type { LiveRemotePosition, PlayerFacing } from "@/types/game";
 
 const RAW_WS_URL = process.env.NEXT_PUBLIC_MOVEMENT_WS_URL?.trim() || "";
@@ -21,6 +22,7 @@ function normalizeWsBase(raw: string): string {
 }
 
 const MOVEMENT_WS_BASE = normalizeWsBase(RAW_WS_URL);
+export const HAS_RELAY = Boolean(MOVEMENT_WS_BASE);
 /** Part of the address (realtime-relay/src/index.ts). A relay of another age answers 404 and we walk through Convex. */
 const PROTOCOL = "v5";
 const VALID_FACINGS = new Set<PlayerFacing>(["UP", "DOWN", "LEFT", "RIGHT"]);
@@ -52,6 +54,8 @@ export interface UseMovementSyncParams {
   peers: readonly string[];
   /** While the relay shows our steps, the match itself wants to know this often where we are; 0 = never. */
   reportMs: number;
+  /** Voices use the same socket (src/lib/voiceMesh.ts). */
+  line?: RelayLine;
   onConvexFallbackMove: (
     x: number,
     y: number,
@@ -247,6 +251,9 @@ export function useMovementSync(params: UseMovementSyncParams) {
         }
         openedAt = performance.now();
         if (latest.current.place !== placeThen) askForPlace();
+        latest.current.line?.opened((msg) => {
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
+        });
         // Keeps idle players visible to late joiners and after a peer's reconnect
         heartbeatTimer = window.setInterval(() => {
           if (poseRef.current && performance.now() - lastSentRef.current.wsAt >= RELAY_HEARTBEAT_MS - 500) {
@@ -273,7 +280,7 @@ export function useMovementSync(params: UseMovementSyncParams) {
           applyIncoming(msg);
         } else if (msg.t === "snap" && Array.isArray(msg.players)) {
           // We stand somewhere new, or are new: these are all there are
-          dropRelayPositions(livePositionsRef.current);
+          dropRelayPositions(livePositionsRef.current, new Set(msg.players.map((x) => x?.p)));
           for (const item of msg.players) {
             if (item && typeof item === "object") applyIncoming(item as Record<string, unknown>);
           }
@@ -284,6 +291,8 @@ export function useMovementSync(params: UseMovementSyncParams) {
           } else if (poseRef.current) sendRelay(poseRef.current);
         } else if (msg.t === "l" && typeof msg.p === "string") {
           livePositionsRef.current.delete(msg.p);
+        } else if (typeof msg.t === "string" && msg.t.startsWith("v")) {
+          latest.current.line?.heard(msg);
         }
       };
 
@@ -300,6 +309,7 @@ export function useMovementSync(params: UseMovementSyncParams) {
           lookAround();
         }
         replaced = evt?.code === REPLACED;
+        latest.current.line?.closed(replaced);
         if (openedAt !== null && performance.now() - openedAt > 10_000) attempt = 0;
         if (!replaced) retryLater();
       };
@@ -333,6 +343,7 @@ export function useMovementSync(params: UseMovementSyncParams) {
       window.clearInterval(heartbeatTimer);
       const socket = wsRef.current;
       wsRef.current = null;
+      latest.current.line?.closed(false);
       dropRelayPositions(heard);
       try {
         socket?.close(1000, "Leaving room");

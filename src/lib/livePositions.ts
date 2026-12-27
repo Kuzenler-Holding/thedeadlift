@@ -42,9 +42,9 @@ export function applyRelayPosition(
 }
 
 /**
- * Merge one Convex result: the people on `floor`, or in the whole pit when it is -1. The query returns every row on the floor whenever any
- * of them changes, so unchanged rows must keep their original `receivedAt`;
- * restamping them would rewind a walking peer to an old spot.
+ * Merge one Convex result: the people on `floor`, or in the whole pit when it is -1. The query
+ * returns every row on the floor whenever any of them changes, so unchanged rows must keep their
+ * original `receivedAt`; restamping them would rewind a walking peer to an old spot.
  */
 export function applyConvexPositions(
   map: LiveMap,
@@ -82,9 +82,9 @@ export function applyConvexPositions(
 }
 
 /** Our own relay socket closed or moved to another level: what it told us is over. */
-export function dropRelayPositions(map: LiveMap): void {
+export function dropRelayPositions(map: LiveMap, keep?: ReadonlySet<unknown>): void {
   for (const [id, entry] of map) {
-    if (entry.source === "RELAY") map.delete(id);
+    if (entry.source === "RELAY" && !keep?.has(id)) map.delete(id);
   }
 }
 

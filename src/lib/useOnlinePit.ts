@@ -9,8 +9,9 @@ import type { Action, PitSession, PitView } from "@/game/types";
 import { applyConvexPositions, type FloorPositionRow } from "@/lib/livePositions";
 import { forgetSeat, freeSeat, holdSession, rememberSeat, type SavedSeat } from "@/lib/seatMemory";
 import { observeServerNow } from "@/lib/serverClock";
-import { useMovementSync } from "@/lib/useMovementSync";
-import { NO_VOICE } from "@/lib/voice";
+import { HAS_RELAY, useMovementSync } from "@/lib/useMovementSync";
+import { useVoice } from "@/lib/voice";
+import { voiceWord } from "@/lib/voiceRules";
 import type { PlayerFacing } from "@/types/game";
 
 const SESSION_KEY = "deadlift_session";
@@ -218,13 +219,18 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
     .join();
   const peers = useMemo(() => (peerKey ? peerKey.split(",") : []), [peerKey]);
 
+  const { voice, line: voiceLine } = useVoice(view, HAS_RELAY);
+  const word = view && voiceWord(view, view.me);
+
   const { livePositionsRef, needRows, sendMove } = useMovementSync({
     roomId: view ? pitId : null,
     seat,
     playerId: view?.me.id ?? null,
     floor,
     alive,
-    place: [view?.day, alive ? floor : "dead", spying].join(),
+    // Beside us too: whoever falls down the hole is no longer to be talked to
+    place: [view?.day, alive ? floor : "dead", spying, word && JSON.stringify(word), word && phase === "FEED" && peerKey].join(),
+    line: voiceLine,
     peers,
     // Bots by the hole and shoves need to know roughly; on the lift only the WEIGHER's reach does
     reportMs: phase === "FEED" ? 1200 : phase === "LIFT" ? 3000 : 0,
@@ -359,7 +365,7 @@ export function useOnlinePit(setError: (e: string | null) => void): Core {
       knockRef.current = null;
       sitDown(session, null);
     },
-    voice: NO_VOICE,
+    voice,
     livePositionsRef,
   };
 }
