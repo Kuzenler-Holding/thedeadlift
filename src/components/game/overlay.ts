@@ -1,5 +1,7 @@
 /** Everything drawn on top of the world: names, speech, floating words, arrows, darkness, gas. */
 
+import { reducedMotion } from "./cellPhysics";
+
 type Ctx = CanvasRenderingContext2D;
 const BONE = "#e4e0d3";
 const STENCIL = "#858479";
@@ -49,6 +51,8 @@ export interface Tag {
   doomed?: boolean;
   /** Their voice is heard right now. */
   voice?: boolean;
+  /** An arrow on top: my job could be used on them. HOT = right now. */
+  mark?: "COLD" | "HOT";
   /** Written under the feet, so names give way downwards. */
   under?: boolean;
 }
@@ -96,9 +100,28 @@ export function drawTags(ctx: Ctx, tags: Tag[], area: Box, time = 0): Box[] {
       ctx.fillStyle = BONE;
       ctx.fillText(txt, cx, badge.y + bh - 5);
       placed.push(badge);
-    }
+    } else if (t.mark) drawJobMark(ctx, cx, box.y - 1, size, t.mark === "HOT", time);
   }
   return placed;
+}
+
+/** "This one, if you like": an arrow over a head your job could be used on. Lit once a press would do it. */
+export function drawJobMark(ctx: Ctx, x: number, y: number, size: number, lit: boolean, time: number): void {
+  const bob = reducedMotion() ? 0 : Math.abs(Math.sin(time * (lit ? 0.0075 : 0.003))) * size * (lit ? 0.55 : 0.25);
+  const s = size * (lit ? 1.35 : 0.95);
+  const top = y - s * 1.1 - bob;
+  ctx.beginPath();
+  ctx.moveTo(x - s * 0.8, top);
+  ctx.lineTo(x, top + s * 0.24);
+  ctx.lineTo(x + s * 0.8, top);
+  ctx.lineTo(x, top + s * 1.05);
+  ctx.closePath();
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "rgba(8,9,8,0.9)";
+  ctx.stroke();
+  ctx.fillStyle = lit ? "#d4a72c" : "#a9a698";
+  ctx.fill();
 }
 
 /** Three bars moving with a voice. */

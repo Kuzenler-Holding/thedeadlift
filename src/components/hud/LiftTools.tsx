@@ -254,48 +254,6 @@ export function SayBar({
   );
 }
 
-/** What the night jobs can do right now, or how to get there. */
-export function JobTool({
-  view,
-  act,
-  ctx,
-  controls,
-  target,
-  className = "min-h-12 px-5 text-xl",
-}: {
-  view: PitView;
-  act: Act;
-  ctx: PitContext;
-  controls: React.RefObject<PitCanvasHandle | null>;
-  target: PlayerView | undefined;
-  className?: string;
-}) {
-  const { locale, m, fmt } = useI18n();
-  const { me } = view;
-  if (!me.canUseJob) return null;
-  const hint = (text: string) => (
-    <span className="pit-onscene font-display text-xl uppercase leading-none text-pit-amber">{text}</span>
-  );
-  if (me.job === "WEIGHER") {
-    if (!ctx.weighTarget) return hint(m.lift.standCloseToWeigh);
-    return (
-      <Key tone="bone" cap="E" className={className} onClick={() => controls.current?.weigh()}>
-        {fmt(m.lift.weigh, { name: nameOf(view, ctx.weighTarget, locale) })}
-      </Key>
-    );
-  }
-  const [ask, does] =
-    me.job === "KEYHOLDER" ? [m.lift.pickForCell, m.lift.takeIn]
-    : me.job === "FIXER" ? [m.lift.pickForBottom, m.lift.sendDown]
-    : [m.lift.pickToCount, m.lift.count];
-  if (!target) return hint(ask);
-  return (
-    <Key tone="bone" className={className} onClick={() => act({ type: "CHECK", targetId: target.id })}>
-      {fmt(does, { name: target.name })}
-    </Key>
-  );
-}
-
 export function ReadyKey({ view, act, className = "min-h-14 px-7 text-2xl" }: { view: PitView; act: Act; className?: string }) {
   const { m, fmt } = useI18n();
   const { ready } = view.me;

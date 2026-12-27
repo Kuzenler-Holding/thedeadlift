@@ -4,6 +4,7 @@ import React from "react";
 import type { PitView } from "@/game/types";
 import { JobIcon } from "@/components/icons/PrisonIcons";
 import { useI18n } from "@/i18n/react";
+import { JobWhenLine } from "./JobSlot";
 import { useNow } from "./parts";
 import { intelText, intelTone, nameOf } from "./words";
 
@@ -52,6 +53,7 @@ export function Notebook({ view, onClose }: { view: PitView; onClose: () => void
             {m.jobs[me.job].line}
           </p>
         )}
+        <JobWhenLine job={me.job} className="mt-2 font-display text-lg uppercase leading-none" />
         {glutton && me.cover && <p className="mt-4 font-mono text-base font-bold">{fmt(m.wake.coverLine, { job: m.jobs[me.cover].claim })}</p>}
         {days.map((d) => (
           <div key={d} className="mt-5 border-t-2 border-[#1b1a15]/35 pt-2.5">

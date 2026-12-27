@@ -7,7 +7,8 @@ import { boarding, boardingMs } from "@/game/rules";
 import type { PitView } from "@/game/types";
 import { useI18n } from "@/i18n/react";
 import { Board } from "./Board";
-import { AtYou, JobTool, LastWords, Needed, PartnerOaths, PointList, ReadyKey, SayBar, SwearForm, Verdict, togglePoint } from "./LiftTools";
+import { AtYou, LastWords, Needed, PartnerOaths, PointList, ReadyKey, SayBar, SwearForm, Verdict, togglePoint } from "./LiftTools";
+import { JobSlot } from "./JobSlot";
 import { useCover, type Insets, type Layout } from "./layout";
 import { ChatInput, ChatLog, Clock, Key, Ladder, Sign, Stick, useBeats, type Act } from "./parts";
 import { Chat, useTyping } from "./Voice";
@@ -200,7 +201,7 @@ function Evening(props: LiftHudProps) {
                   showLines && <div className="min-w-0 max-w-2xl">{say}</div>
                 )}
                 <div className="flex shrink-0 flex-col items-end gap-2.5">
-                  <JobTool view={view} act={act} ctx={ctx} controls={controls} target={target} />
+                  <JobSlot view={view} ctx={ctx} controls={controls} pickedId={target?.id} />
                   <ReadyKey view={view} act={act} />
                 </div>
               </>
@@ -292,7 +293,7 @@ function TouchLift({
         {!land && (
           <div className="pointer-events-none absolute inset-x-3 bottom-full mb-3 flex items-end justify-between">
             {me.alive && stage === "TALK" ? <Stick size={96} onMove={(x, y) => controls.current?.setStick(x, y)} /> : <span />}
-            <JobTool view={view} act={act} ctx={ctx} controls={controls} target={target} className="min-h-14 px-5 text-xl" />
+            {me.alive && stage === "TALK" && <JobSlot view={view} ctx={ctx} controls={controls} pickedId={target?.id} />}
           </div>
         )}
         {!land && stage === "POINT" && (
@@ -360,7 +361,7 @@ function TouchLift({
               <AtYou view={view} />
             </div>
           ) : (
-            <JobTool view={view} act={act} ctx={ctx} controls={controls} target={target} className="min-h-14 px-5 text-xl" />
+            stage === "TALK" && me.alive ? <JobSlot view={view} ctx={ctx} controls={controls} pickedId={target?.id} /> : <span />
           )}
           {me.alive && stage === "TALK" && <Stick size={96} onMove={(x, y) => controls.current?.setStick(x, y)} />}
         </div>

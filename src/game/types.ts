@@ -513,6 +513,8 @@ export interface PitView {
     canRot: boolean;
     canGrease: boolean;
     canClimb: boolean;
+    /** The job of the day or the night is done. */
+    jobUsed: boolean;
     /** WEIGHER, or one of NIGHT_PICKS, who has not acted tonight. */
     canUseJob: boolean;
     /** Every human is dead: SKIP is allowed. */

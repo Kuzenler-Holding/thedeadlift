@@ -12,14 +12,10 @@ export interface PitCanvasHandle {
   interactUp(): void;
   ride(): void;
   shove(): void;
-  forge(): void;
-  grease(): void;
-  climb(): void;
-  weigh(): void;
+  /** The one key of whatever job this player has. */
+  job(): void;
   /** Grab whoever hangs over the edge (`context.pullTarget`). `interactDown` does the same while there is one. */
   pull(): void;
-  /** SMUGGLER: the stone goes into `context.plantTarget`'s pocket. */
-  plant(): void;
   /** The dead pick a level to watch; null follows the slab. Tapping a plate there spoils it. */
   watch(floor: number | null): void;
   setStick(x: number, y: number): void;
@@ -45,12 +41,8 @@ export const PitCanvas = forwardRef<PitCanvasHandle, PitCanvasProps>(function Pi
       interactUp: () => screenRef.current?.hold(false),
       ride: () => screenRef.current?.ride(),
       shove: () => screenRef.current?.shove(),
-      forge: () => screenRef.current?.forge(),
-      grease: () => screenRef.current?.grease(),
-      climb: () => screenRef.current?.climb(),
-      weigh: () => screenRef.current?.weigh(),
+      job: () => screenRef.current?.job(),
       pull: () => screenRef.current?.pull(),
-      plant: () => screenRef.current?.plant(),
       watch: (floor) => screenRef.current?.watch(floor),
       setStick: (x, y) => screenRef.current?.setStick(x, y),
     }),

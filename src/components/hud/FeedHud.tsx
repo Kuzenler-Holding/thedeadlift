@@ -2,11 +2,12 @@
 
 import React, { useState } from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
-import { BonePlateIcon, DownIcon, JobIcon, PlateIcon, SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
+import { BonePlateIcon, DownIcon, PlateIcon, SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { RULES } from "@/game/rules";
 import { canWait, foodAt } from "@/game/solo";
 import type { PitView } from "@/game/types";
 import { useI18n } from "@/i18n/react";
+import { JobSlot } from "./JobSlot";
 import { Portrait } from "./Portrait";
 import type { Layout } from "./layout";
 import { ChatLog, HoldKey, Key, Stick, secs, useNow, type Act } from "./parts";
@@ -198,29 +199,6 @@ function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
           {m.feed.eat}
         </HoldKey>
       )}
-      {ctx.forge && (
-        <HoldKey cap="G" tone="blood" onDown={() => c?.forge()}>
-          {m.feed.fake}
-        </HoldKey>
-      )}
-      {ctx.grease && !ctx.pullTarget && (
-        <HoldKey cap="G" tone="blood" onDown={() => c?.grease()}>
-          <JobIcon job="GREASER" className="h-7 w-7" />
-          {m.feed.grease}
-        </HoldKey>
-      )}
-      {ctx.climb && !ctx.pullTarget && (
-        <HoldKey cap="C" onDown={() => c?.climb()}>
-          <UpIcon className="h-7 w-7" />
-          {m.feed.climb}
-        </HoldKey>
-      )}
-      {ctx.plantTarget && !ctx.pullTarget && (
-        <HoldKey cap="G" tone="blood" onDown={() => c?.plant()}>
-          <JobIcon job="SMUGGLER" className="h-7 w-7" />
-          {fmt(m.feed.stoneFor, { name: nameOf(view, ctx.plantTarget, locale) })}
-        </HoldKey>
-      )}
       {(ctx.ride || ctx.riding) && (
         <HoldKey cap="F" onDown={() => c?.ride()}>
           {ctx.riding ? m.feed.getOff : m.feed.ride}
@@ -287,7 +265,10 @@ export function FeedHud(props: FeedHudProps) {
           <NoteScrap view={view} className="absolute left-7 top-6 text-base" />
           <Life view={view} className="absolute bottom-7 left-7 w-64" />
           <div className="absolute inset-x-80 bottom-8 flex flex-wrap items-end justify-center gap-3">{actions}</div>
-          <div className="absolute bottom-7 right-7">{chat}</div>
+          <div className="absolute bottom-7 right-7 flex flex-col items-end gap-3">
+            {chat}
+            <JobSlot view={view} ctx={ctx} controls={controls} />
+          </div>
         </>
       ) : (
         <>
@@ -301,6 +282,7 @@ export function FeedHud(props: FeedHudProps) {
           <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] flex flex-col items-end gap-2.5 land:flex-row-reverse land:flex-wrap-reverse land:items-end land:pl-44">
             {actions}
             {chat}
+            <JobSlot view={view} ctx={ctx} controls={controls} className="land:order-first" />
           </div>
         </>
       )}

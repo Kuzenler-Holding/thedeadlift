@@ -392,6 +392,15 @@ export function strokeRim(ctx: Ctx, proj: RoomProjection, color: string, w: numb
   quad(ctx, hexRing(RIM_RX, RIM_RY, proj), undefined, color, w);
 }
 
+/** Chalk strokes walking round the edge: this is where the grease goes. */
+export function markRim(ctx: Ctx, proj: RoomProjection, color: string, w: number, at: number): void {
+  ctx.save();
+  ctx.setLineDash([w * 4, w * 3.4]);
+  ctx.lineDashOffset = -at;
+  quad(ctx, hexRing(RIM_RX * 1.06, RIM_RY * 1.07, proj), undefined, color, w);
+  ctx.restore();
+}
+
 let beam: HTMLCanvasElement | null = null;
 /** The shaft of light standing over the hole. `amount` 1 = nothing in its way. */
 export function drawBeam(ctx: Ctx, proj: RoomProjection, amount: number, time: number): void {

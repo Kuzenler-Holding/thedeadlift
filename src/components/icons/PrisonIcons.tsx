@@ -93,6 +93,7 @@ export const KeysIcon = icon(
   { evenOdd: true }
 );
 export const ShareIcon = icon("ShareIcon", "M12 1.500 18 8h-4v8h-4V8H6ZM3 12h4v7h10v-7h4v10H3Z");
+export const LockIcon = icon("LockIcon", "M3 10h3V7a6 6 0 0 1 12 0v3h3v12H3Zm6 0h6V7a3 3 0 0 0-6 0Zm1.500 4v4h3v-4Z", { evenOdd: true });
 export const TickIcon = icon("TickIcon", "M2 13 5 9.500l4.500 4.200L19.500 3 22 5.800 9.800 20Z");
 export const MenuIcon = icon("MenuIcon", "M3 5h18v3H3Zm0 6h18v3H3Zm0 6h18v3H3Z");
 

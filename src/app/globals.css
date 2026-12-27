@@ -339,6 +339,48 @@
   --ink: #fff6ea;
 }
 
+/* A key that cannot be pressed yet, and says why */
+.pit-key[data-tone="off"] {
+  --key: #14160f;
+  cursor: not-allowed;
+}
+.pit-key[data-tone="off"]:hover {
+  filter: none;
+}
+.pit-key[data-tone="off"]:active {
+  transform: none;
+  padding-bottom: 3px;
+}
+.pit-no {
+  animation: pit-no 0.26s steps(5);
+}
+@keyframes pit-no {
+  25% {
+    transform: translateX(-6px);
+  }
+  50% {
+    transform: translateX(5px);
+  }
+  75% {
+    transform: translateX(-3px);
+  }
+}
+
+/* It works now: one bright knock */
+.pit-lit {
+  animation: pit-lit 0.5s steps(6);
+}
+@keyframes pit-lit {
+  0% {
+    filter: brightness(2.1);
+    transform: scale(1.07);
+  }
+  100% {
+    filter: none;
+    transform: none;
+  }
+}
+
 /* Words that sit straight on the picture */
 .pit-onscene {
   text-shadow: 0 0 2px #0c0d0b, 0 2px 0 #0c0d0b, 0 0 14px rgb(12 13 11 / 0.9);

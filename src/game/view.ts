@@ -134,6 +134,7 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
       canGrease: me.job === "GREASER" && !me.didToday && me.alive && s.phase === "FEED" && me.floor < s.floors,
       canClimb: me.job === "CLIMBER" && !me.didToday && me.alive && s.phase === "FEED" && me.floor > 1,
       canRot: ghost && s.phase === "FEED" && s.rotsLeft > 0,
+      jobUsed: me.usedJob || me.didToday || me.forgedToday || !!me.plantedToday,
       canUseJob:
         me.alive && !me.usedJob && s.phase === "LIFT" && s.stage === "TALK" && (me.job === "WEIGHER" || picksTonight(me.job, s.day)),
       canSkip: canSkip(s),

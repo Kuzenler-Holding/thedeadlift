@@ -39,6 +39,9 @@ export interface LiftArgs {
   /** Everybody standing on the deck, posed for idling. */
   actors: Actor[];
   selectedId: string | null;
+  /** Whom my job could be used on tonight, and the one it would be used on now. */
+  targets: string[];
+  targetId: string | null;
   particles: Particles;
 }
 
@@ -285,6 +288,7 @@ export function newLiftShow() {
         return {
           x: at.x, y: at.y, text: a.name, color: a.id === q.selectedId ? AMBER : a.tagColor, size,
           count: counts.get(a.id), doomed: a.id === marked, voice: a.loud,
+          mark: q.targets.includes(a.id) ? (a.id === q.targetId ? "HOT" : "COLD") : undefined,
         };
       }),
       f, clock

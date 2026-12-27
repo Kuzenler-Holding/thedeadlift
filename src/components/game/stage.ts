@@ -1,7 +1,9 @@
 import { INMATE_ARCHETYPES } from "@/components/game/inmateAppearance";
+import { jobTargets } from "@/game/jobs";
 import { RULES, ROOM, atEdge, clampWalk, inHole } from "@/game/rules";
 import type { Action, PitEvent, PitSession, PitView, Plate, PlayerView } from "@/game/types";
 import { layPath } from "@/game/walk";
+import { typingIn } from "@/lib/typingIn";
 import { formatChatLine, getLocale } from "@/i18n";
 import { pitAudio } from "@/lib/audio";
 import { extrapolationSec, isLiveMoving } from "@/lib/livePositions";
@@ -18,9 +20,9 @@ import { drawDish } from "./food";
 import { gripAt, newHold } from "./hang";
 import { drawCone, type Focus } from "./lift";
 import { newLiftShow } from "./liftScene";
-import { drawBlackout, drawBubbles, drawEdgeVignette, drawGas, drawTags, type Box, type Bubble, type Tag } from "./overlay";
+import { drawBlackout, drawBubbles, drawEdgeVignette, drawGas, drawJobMark, drawTags, type Box, type Bubble, type Tag } from "./overlay";
 import { newParticles } from "./particles";
-import { BELOW_SCALE, RIM_RX, RIM_RY, SLAB_DROP, drawRoom, roomFor, type RoomSpec } from "./room";
+import { BELOW_SCALE, RIM_RX, RIM_RY, SLAB_DROP, drawRoom, markRim, roomFor, type RoomSpec } from "./room";
 import { SLAB_TOP, hexRing } from "./tableArt";
 import { newTable, type Hungry } from "./table";
 
@@ -108,11 +110,6 @@ function within(ring: { x: number; y: number }[], p: { x: number; y: number }): 
     const b = ring[(i + 1) % ring.length];
     return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= 0;
   });
-}
-
-function typingIn(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
 }
 
 type Place = { x: number; y: number };
@@ -575,12 +572,18 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     getProps().act({ type: "SHOVE", targetId, x: me.x, y: me.y, tx: at.x, ty: at.y });
   };
 
+  /** The empty plate the FORGER's hands go to. */
+  const nearestEmpty = () => {
+    let best: (typeof table.served)[number] | null = null;
+    for (const s of table.served)
+      if (s.state === "GONE" && (!best || Math.hypot(s.x - me.x, s.y - me.y) < Math.hypot(best.x - me.x, best.y - me.y))) best = s;
+    return best;
+  };
+
   const forge = () => {
     if (!context.forge) return;
     stopWalking();
-    let best: { x: number; y: number } | null = null;
-    for (const s of table.served)
-      if (s.state === "GONE" && (!best || Math.hypot(s.x - me.x, s.y - me.y) < Math.hypot(best.x - me.x, best.y - me.y))) best = s;
+    const best = nearestEmpty();
     me.play = { act: "FORGE", at: clock, ms: 1100, aim: best ? { x: best.x, y: best.y, z: SLAB_TOP + 4 } : null };
     getProps().act({ type: "FORGE" });
   };
@@ -608,6 +611,15 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     getProps().act({ type: "WEIGH", targetId: context.weighTarget });
   };
 
+  /** Whatever this player's job is. Each of these does nothing while it cannot be done. */
+  const job = () => {
+    const { view, selectedId, act } = getProps();
+    if (!view) return;
+    if (view.phase === "FEED") return view.me.job === "SMUGGLER" ? plant() : view.me.job === "GREASER" ? grease() : view.me.job === "CLIMBER" ? climb() : forge();
+    if (view.me.job === "WEIGHER") return weigh();
+    if (view.me.canUseJob && selectedId && jobTargets(view).includes(selectedId)) act({ type: "CHECK", targetId: selectedId });
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (typingIn(e.target) || e.ctrlKey || e.metaKey || e.altKey || !getProps().inputEnabled) return;
     const k = e.key.toLowerCase();
@@ -617,15 +629,13 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       return;
     }
     const phase = getProps().view?.phase;
-    if (k === "e" && !e.repeat && phase === "LIFT") weigh();
+    if (k === "g" && !e.repeat) job();
     if (phase !== "FEED") return;
     if (k === " ") e.preventDefault();
     if (e.repeat) return;
     if (k === " ") shove();
     else if (k === "e") hold(true);
     else if (k === "f") ride();
-    else if (k === "g") (context.plantTarget ? plant : context.grease ? grease : forge)();
-    else if (k === "c") climb();
   };
   const onKeyUp = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
@@ -1142,6 +1152,33 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     return { x: at.x, y: at.y, text: a.name, color: a.tagColor, size, voice: a.loud };
   };
 
+  /** What my job could be used on in here, drawn right on it. */
+  const jobMarks = (view: PitView, seen: Actor[]) => {
+    const { me: mine } = view;
+    if (view.phase !== "FEED" || !mine.alive || mine.stunUntil > getServerNow()) return;
+    if (mine.canPlant) {
+      const who = jobTargets(view);
+      for (const a of seen) {
+        if (!who.includes(a.id) || a.pit) continue;
+        const at = worldToScreen(a.x, a.y, proj, a.z + headHeight(a) + 6);
+        drawJobMark(ctx, at.x, at.y, 13, a.id === context.plantTarget, clock);
+      }
+    }
+    if (mine.canForge && !mine.riding && slabHereNow && table.veil === 0) {
+      const p = slabProjection(proj, 0, 0);
+      const best = context.forge ? nearestEmpty() : null;
+      for (const s of table.served) {
+        if (s.state !== "GONE") continue;
+        const at = worldToScreen(s.x, s.y, p, SLAB_TOP + 10);
+        drawJobMark(ctx, at.x, at.y, 13, s === best, clock);
+      }
+    }
+    if (mine.canGrease && !mine.riding && !slabHereNow) {
+      const lit = context.grease;
+      markRim(ctx, proj, lit ? AMBER : "rgba(228,224,211,0.42)", (lit ? 3.4 : 2.2) * proj.baseScale, reducedMotion() ? 0 : clock * (lit ? 0.03 : 0.008));
+    }
+  };
+
   const speech = (view: PitView, list: Actor[], now: number, taken: Box[]) => {
     const latest = new Map<string, (typeof view.chat)[number]>();
     for (let i = Math.max(0, view.chat.length - 14); i < view.chat.length; i++) {
@@ -1258,6 +1295,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       named = named.filter((a) => a.isSelf || Math.hypot(a.x - me.x, a.y - me.y) < 105);
     }
     if (view.phase === "WAKE" || diving < 0.75) return;
+    jobMarks(view, named);
     particles.drawWords(ctx, proj, clock);
     if (below && peekAmount > 0.6) {
       const b = belowProjection(proj, 1);
@@ -1313,7 +1351,11 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
   const renderLift = (view: PitView, now: number, dt: number) => {
     show.reset(`${view.roomId}:${view.day}`);
     actors = gather(view, ROOM.LIFT_FLOOR, now, dt, 0);
-    const q = { ctx, w: width, h: height, dpr, cam, view, now, clock, dt, actors, selectedId: getProps().selectedId ?? null, particles };
+    const selectedId = getProps().selectedId ?? null;
+    const q = {
+      ctx, w: width, h: height, dpr, cam, view, now, clock, dt, actors, selectedId, particles,
+      targets: jobTargets(view), targetId: view.me.job === "WEIGHER" ? context.weighTarget : selectedId,
+    };
     if (view.phase === "ENDED") {
       stepShake(cam, dt);
       if (view.winner === "INMATES") q.actors = actors.filter((a) => view.players.some((p) => p.id === a.id && p.role !== "GLUTTON"));
@@ -1424,12 +1466,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     hold,
     ride,
     shove,
-    forge,
-    grease,
-    climb,
-    weigh,
+    job,
     pull,
-    plant,
     watch(floor: number | null) {
       watched = floor;
     },

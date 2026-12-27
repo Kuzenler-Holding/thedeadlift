@@ -7,6 +7,7 @@ import type { PitView } from "@/game/types";
 import { useI18n } from "@/i18n/react";
 import { pitAudio } from "@/lib/audio";
 import { NoteScrap } from "./FeedHud";
+import { JobWhenLine } from "./JobSlot";
 import { Portrait } from "./Portrait";
 import { ReadyKey } from "./LiftTools";
 import { RosterCard } from "./Roster";
@@ -132,6 +133,7 @@ function Who({ view }: { view: PitView }) {
                 {job.title}
               </div>
               <p className="mt-2 font-mono text-base text-pit-bone">{job.line}</p>
+              <JobWhenLine job={me.job} className="mt-2 font-display text-lg uppercase leading-none text-pit-bone/80" />
               {![...view.deck.sure, ...view.deck.maybe].includes(me.job) && (
                 <p className="mt-1 font-mono text-base text-pit-signal">{m.wake.notListed}</p>
               )}
