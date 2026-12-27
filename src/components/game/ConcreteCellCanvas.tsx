@@ -138,19 +138,20 @@ const TITLE_SHOWCASE_DISHES: ClientSlabDishView[] = generateCircularBanquet(
   trustDelta: d.trustDelta,
 }));
 
-const CIRCLE_SEGMENTS = 8; // octagonal shaft + slab
+const HEX_SEGMENTS = 6; // regular flat-top hexagonal shaft + slab
 
-function buildCircleRingPoints(
-  radius: number,
+function buildHexRingPoints(
+  rx: number,
+  ry: number,
   proj: RoomProjection,
   z = 0,
-  segments = CIRCLE_SEGMENTS
+  segments = HEX_SEGMENTS
 ): { x: number; y: number; wx: number; wy: number; angle: number }[] {
   const pts: { x: number; y: number; wx: number; wy: number; angle: number }[] = [];
   for (let i = 0; i < segments; i++) {
-    const angle = (i / segments) * Math.PI * 2 + Math.PI / segments;
-    const wx = Math.cos(angle) * radius;
-    const wy = Math.sin(angle) * radius;
+    const angle = (i / segments) * Math.PI * 2;
+    const wx = Math.cos(angle) * rx;
+    const wy = Math.sin(angle) * ry;
     const p = worldToScreen(wx, wy, proj, z);
     pts.push({ x: p.x, y: p.y, wx, wy, angle });
   }
@@ -1008,19 +1009,24 @@ export function ConcreteCellCanvas({
       };
 
       if (slabVisible && slabOffsetZ < 0) {
-        // Descending down into the dark circular abyss: clip strictly to upper circular rim + vertical walls!
+        // Descending down into (or rising out of) the hexagonal shaft abyss:
+        // Clip strictly above the front/lower concrete rim of the floor hole so the slab
+        // disappears *into* the hole behind the floor rather than sliding over foreground tiles.
+        const isFullyBelowFloor = slabOffsetZ <= -28;
         drawEntities.push({
-          sortY: -2,
+          sortY: isFullyBelowFloor ? -1000 : -2,
           draw: () => {
-            ctx.save();
-            const rim = buildCircleRingPoints(CELL_WORLD.SHAFT_RADIUS + 4, proj, 0, CIRCLE_SEGMENTS);
+            if (slabOffsetZ < -290) return;
+            const shaftRx = CELL_WORLD.SHAFT_RADIUS_X + 4;
+            const shaftRy = CELL_WORLD.SHAFT_RADIUS_Y + 4;
+            const rim = buildHexRingPoints(shaftRx, shaftRy, proj, 0, HEX_SEGMENTS);
+
             let minXIdx = 0;
             let maxXIdx = 0;
             for (let i = 1; i < rim.length; i++) {
               if (rim[i].x < rim[minXIdx].x) minXIdx = i;
               if (rim[i].x > rim[maxXIdx].x) maxXIdx = i;
             }
-            // Choose whichever arc between minXIdx and maxXIdx has smaller average screen Y (back/upper edge)
             const walkArc = (start: number, end: number, step: 1 | -1) => {
               const out: { x: number; y: number }[] = [];
               let idx = start;
@@ -1035,20 +1041,49 @@ export function ConcreteCellCanvas({
             const arcB = walkArc(minXIdx, maxXIdx, -1);
             const avgY = (pts: { y: number }[]) =>
               pts.reduce((sum, p) => sum + p.y, 0) / Math.max(1, pts.length);
-            const upperArc = avgY(arcA) <= avgY(arcB) ? arcA : arcB;
+            // Pick LOWER (front) arc — the arc with LARGER screen Y!
+            const lowerArc = avgY(arcA) >= avgY(arcB) ? arcA : arcB;
 
+            ctx.save();
             ctx.beginPath();
-            ctx.moveTo(upperArc[0].x, upperArc[0].y);
-            for (let i = 1; i < upperArc.length; i++) {
-              ctx.lineTo(upperArc[i].x, upperArc[i].y);
+            if (slabOffsetZ <= -65) {
+              // Slab + dishes are completely below floor level: clip strictly inside closed hex hole
+              ctx.moveTo(rim[0].x, rim[0].y);
+              for (let i = 1; i < rim.length; i++) ctx.lineTo(rim[i].x, rim[i].y);
+            } else {
+              // Top deck/dishes still passing back lip: clip strictly at front/lower rim lip
+              // and extend UPWARD so protruding dishes don't pop while front sinks behind floor
+              ctx.moveTo(lowerArc[0].x, lowerArc[0].y);
+              for (let i = 1; i < lowerArc.length; i++) {
+                ctx.lineTo(lowerArc[i].x, lowerArc[i].y);
+              }
+              const rightPt = lowerArc[lowerArc.length - 1];
+              const leftPt = lowerArc[0];
+              ctx.lineTo(rightPt.x, rightPt.y - 520);
+              ctx.lineTo(leftPt.x, leftPt.y - 520);
             }
-            const rightPt = upperArc[upperArc.length - 1];
-            const leftPt = upperArc[0];
-            ctx.lineTo(rightPt.x, rightPt.y + 420);
-            ctx.lineTo(leftPt.x, leftPt.y + 420);
             ctx.closePath();
             ctx.clip();
+
             slabDrawEntry();
+
+            // Smooth abyss darkness veil as slab plunges into the dark shaft
+            if (slabOffsetZ < -16) {
+              const depthAlpha = Math.min(0.94, (-slabOffsetZ - 16) / 220);
+              drawPolygon(ctx, rim, `rgba(4, 6, 5, ${depthAlpha})`);
+            }
+            ctx.restore();
+
+            // Redraw crisp front steel/concrete rim lip on top of the clipped descending slab
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(lowerArc[0].x, lowerArc[0].y);
+            for (let i = 1; i < lowerArc.length; i++) {
+              ctx.lineTo(lowerArc[i].x, lowerArc[i].y);
+            }
+            ctx.strokeStyle = "#3c4239";
+            ctx.lineWidth = 2;
+            ctx.stroke();
             ctx.restore();
           },
         });
@@ -1471,11 +1506,14 @@ export function ConcreteCellCanvas({
             world,
           };
         }
-        // Empty circular slab SCRAPE TRAY click target
+        // Empty hexagonal slab SCRAPE TRAY click target
         if (
           r.slab.rationsRemaining === 0 &&
           !r.slab.scrapedThisDrop &&
-          Math.hypot(world.x, world.y) <= CELL_WORLD.SHAFT_RADIUS + 12
+          Math.hypot(
+            world.x / (CELL_WORLD.SHAFT_RADIUS_X + 12),
+            world.y / (CELL_WORLD.SHAFT_RADIUS_Y + 12)
+          ) <= 1
         ) {
           return {
             dishId: null,
@@ -1489,12 +1527,15 @@ export function ConcreteCellCanvas({
         }
       }
 
-      // LOCKDOWN central circular shaft PASS DOWN hover/click target
+      // LOCKDOWN central hexagonal shaft PASS DOWN hover/click target
       if (
         r.phase === "LOCKDOWN" &&
         r.self.pocketRations > 0 &&
         r.self.floor < r.totalFloors &&
-        Math.hypot(world.x, world.y) <= CELL_WORLD.SHAFT_RADIUS + 10
+        Math.hypot(
+          world.x / (CELL_WORLD.SHAFT_RADIUS_X + 10),
+          world.y / (CELL_WORLD.SHAFT_RADIUS_Y + 10)
+        ) <= 1
       ) {
         return {
           dishId: null,
@@ -2149,12 +2190,12 @@ function drawCentralShaftAbyss(
     passDownHovered: boolean;
   }
 ): void {
-  const shaftR = CELL_WORLD.SHAFT_RADIUS + 4;
-  const collarOuterR = shaftR + 11;
-  const rimRing = buildCircleRingPoints(shaftR, proj, 0, CIRCLE_SEGMENTS);
-  const outerRing = buildCircleRingPoints(collarOuterR, proj, 0, CIRCLE_SEGMENTS);
+  const shaftRx = CELL_WORLD.SHAFT_RADIUS_X + 4;
+  const shaftRy = CELL_WORLD.SHAFT_RADIUS_Y + 4;
+  const rimRing = buildHexRingPoints(shaftRx, shaftRy, proj, 0, HEX_SEGMENTS);
+  const outerRing = buildHexRingPoints(shaftRx + 11, shaftRy + 9, proj, 0, HEX_SEGMENTS);
 
-  // Outer beveled weathered concrete collar ring around the circular shaft hole
+  // Outer beveled weathered concrete collar ring around the hexagonal shaft hole
   const collarTop = outerRing.reduce((m, p) => (p.y < m ? p.y : m), Infinity);
   const collarBot = outerRing.reduce((m, p) => (p.y > m ? p.y : m), -Infinity);
   const collarGrad = ctx.createLinearGradient(0, collarTop, 0, collarBot);
@@ -2173,20 +2214,19 @@ function drawCentralShaftAbyss(
   ctx.fillStyle = collarGrad;
   ctx.fill("evenodd");
 
-  // Outer collar hairline seam & radial concrete expansion ticks
+  // Outer collar hairline seam & corner concrete expansion ticks
   drawPolygon(ctx, outerRing, undefined, "#151814", 1.2);
   ctx.strokeStyle = "rgba(18, 20, 17, 0.6)";
   ctx.lineWidth = 1;
-  for (let i = 0; i < 8; i++) {
-    const idx = Math.floor((i / 8) * CIRCLE_SEGMENTS) % CIRCLE_SEGMENTS;
+  for (let i = 0; i < HEX_SEGMENTS; i++) {
     ctx.beginPath();
-    ctx.moveTo(rimRing[idx].x, rimRing[idx].y);
-    ctx.lineTo(outerRing[idx].x, outerRing[idx].y);
+    ctx.moveTo(rimRing[i].x, rimRing[i].y);
+    ctx.lineTo(outerRing[i].x, outerRing[i].y);
     ctx.stroke();
   }
   ctx.restore();
 
-  // Dark pit abyss interior clipped strictly inside the circular floor hole rim
+  // Dark pit abyss interior clipped strictly inside the hexagonal floor hole rim
   const pitGrad = ctx.createLinearGradient(0, collarTop, 0, collarBot);
   pitGrad.addColorStop(0, "#050706");
   pitGrad.addColorStop(0.55, "#0c0f0c");
@@ -2200,11 +2240,11 @@ function drawCentralShaftAbyss(
   ctx.closePath();
   ctx.clip();
 
-  // Receding cylindrical inner concrete wall quads shaded by normal facing camera
-  const deepRing = buildCircleRingPoints(shaftR, proj, -124, CIRCLE_SEGMENTS);
-  for (let i = 0; i < CIRCLE_SEGMENTS; i++) {
-    const j = (i + 1) % CIRCLE_SEGMENTS;
-    const ny = Math.sin((rimRing[i].angle + rimRing[j].angle) * 0.5);
+  // Receding hexagonal inner concrete wall quads shaded by normal facing camera
+  const deepRing = buildHexRingPoints(shaftRx, shaftRy, proj, -124, HEX_SEGMENTS);
+  for (let i = 0; i < HEX_SEGMENTS; i++) {
+    const j = (i + 1) % HEX_SEGMENTS;
+    const ny = ((rimRing[i].wy + rimRing[j].wy) * 0.5) / Math.max(1, shaftRy);
     const shade = Math.max(0, -ny); // back wall catches cool overhead pit haze
     const rr = Math.round(8 + shade * 24);
     const gg = Math.round(10 + shade * 28);
@@ -2216,10 +2256,10 @@ function drawCentralShaftAbyss(
     );
   }
 
-  // Horizontal concrete slab seam rings descending into the dark cylindrical shaft
+  // Horizontal concrete slab seam rings descending into the dark hexagonal shaft
   ctx.lineWidth = 1;
   for (const rz of [-30, -64, -98]) {
-    const seam = buildCircleRingPoints(shaftR - 0.5, proj, rz, CIRCLE_SEGMENTS);
+    const seam = buildHexRingPoints(shaftRx - 0.5, shaftRy - 0.5, proj, rz, HEX_SEGMENTS);
     ctx.strokeStyle =
       rz === -30
         ? "rgba(85, 92, 82, 0.42)"
@@ -2229,11 +2269,11 @@ function drawCentralShaftAbyss(
     drawPolygon(ctx, seam, undefined, ctx.strokeStyle, 1);
   }
 
-  // 4 vertical steel lift cables / guide rails inside the cylindrical shaft
-  const railAngles = [-3 * Math.PI / 4, -Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4];
+  // 4 vertical steel lift cables / guide rails at hexagonal corners
+  const railAngles = [(-2 * Math.PI) / 3, -Math.PI / 3, Math.PI / 3, (2 * Math.PI) / 3];
   for (const ang of railAngles) {
-    const rx = Math.cos(ang) * (shaftR - 2);
-    const ry = Math.sin(ang) * (shaftR - 2);
+    const rx = Math.cos(ang) * (shaftRx - 2);
+    const ry = Math.sin(ang) * (shaftRy - 2);
     const top = worldToScreen(rx, ry, proj, 0);
     const bot = worldToScreen(rx, ry, proj, -165);
     ctx.strokeStyle = opts.isHoistLocked ? "#d4a72c" : "#3a4138";
@@ -2250,10 +2290,10 @@ function drawCentralShaftAbyss(
 
   // Hoist lock crossbar hint on LVL 01 when WINCH_LOCK is active
   if (opts.isHoistLocked) {
-    const lb0 = worldToScreen(-shaftR * 0.85, -shaftR * 0.22, proj, -18);
-    const lb1 = worldToScreen(shaftR * 0.85, -shaftR * 0.22, proj, -18);
-    const lb2 = worldToScreen(-shaftR * 0.85, shaftR * 0.22, proj, -24);
-    const lb3 = worldToScreen(shaftR * 0.85, shaftR * 0.22, proj, -24);
+    const lb0 = worldToScreen(-shaftRx * 0.72, -shaftRy * 0.24, proj, -18);
+    const lb1 = worldToScreen(shaftRx * 0.72, -shaftRy * 0.24, proj, -18);
+    const lb2 = worldToScreen(-shaftRx * 0.72, shaftRy * 0.24, proj, -24);
+    const lb3 = worldToScreen(shaftRx * 0.72, shaftRy * 0.24, proj, -24);
     ctx.strokeStyle = "#d4a72c";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -2351,27 +2391,31 @@ function drawBanquetSlab(
   scrapedThisDrop: boolean,
   rationsRemaining: number
 ): void {
-  const slabR = CELL_WORLD.SHAFT_RADIUS;
+  const slabRx = CELL_WORLD.SHAFT_RADIUS_X;
+  const slabRy = CELL_WORLD.SHAFT_RADIUS_Y;
   const slabThick = 24;
   const topZ = offsetZ + slabThick;
   const botZ = offsetZ;
 
-  // Soft circular drop shadow on concrete floor while descending overhead
+  // Soft hexagonal drop shadow on concrete floor while descending overhead
   if (offsetZ > 6) {
     const shAlpha = Math.max(0.08, 0.44 - offsetZ / 1200);
-    const shRing = buildCircleRingPoints(slabR + 2, proj, 0, CIRCLE_SEGMENTS);
+    const shRing = buildHexRingPoints(slabRx + 2, slabRy + 2, proj, 0, HEX_SEGMENTS);
     drawPolygon(ctx, shRing, `rgba(0,0,0,${shAlpha})`);
   }
 
-  const topRing = buildCircleRingPoints(slabR, proj, topZ, CIRCLE_SEGMENTS);
-  const botRing = buildCircleRingPoints(slabR, proj, botZ, CIRCLE_SEGMENTS);
-  const deckRing = buildCircleRingPoints(slabR - 7, proj, topZ + 0.5, CIRCLE_SEGMENTS);
+  const topRing = buildHexRingPoints(slabRx, slabRy, proj, topZ, HEX_SEGMENTS);
+  const botRing = buildHexRingPoints(slabRx, slabRy, proj, botZ, HEX_SEGMENTS);
+  const deckRing = buildHexRingPoints(slabRx - 8, slabRy - 6, proj, topZ + 0.5, HEX_SEGMENTS);
 
-  // Heavy cylindrical concrete/steel slab skirt (front camera-facing arc)
-  for (let i = 0; i < CIRCLE_SEGMENTS; i++) {
-    const j = (i + 1) % CIRCLE_SEGMENTS;
-    if (topRing[i].wy < -4 && topRing[j].wy < -4) continue;
-    const midAngle = (topRing[i].angle + topRing[j].angle) * 0.5;
+  // Heavy hexagonal concrete/steel slab skirt (3 front camera-facing faces: 0->1, 1->2, 2->3)
+  for (let i = 0; i < HEX_SEGMENTS; i++) {
+    const j = (i + 1) % HEX_SEGMENTS;
+    if (topRing[i].wy + topRing[j].wy <= 1) continue;
+    const midAngle = Math.atan2(
+      topRing[i].wy + topRing[j].wy,
+      topRing[i].wx + topRing[j].wx
+    );
     const light = 0.5 + 0.5 * Math.cos(midAngle - Math.PI * 0.68);
     const rCol = Math.round(18 + light * 28);
     const gCol = Math.round(20 + light * 28);
@@ -2380,8 +2424,8 @@ function drawBanquetSlab(
       ctx,
       [topRing[i], topRing[j], botRing[j], botRing[i]],
       `rgb(${rCol}, ${gCol}, ${bCol})`,
-      i % 3 === 0 ? "#121410" : undefined,
-      i % 3 === 0 ? 1 : 0
+      "#121410",
+      1
     );
   }
   const frontBot = botRing.filter((p) => p.wy >= -2);
@@ -2405,7 +2449,7 @@ function drawBanquetSlab(
   rimGrad.addColorStop(1, "#22251f");
   drawPolygon(ctx, topRing, rimGrad, "#161814", 2);
 
-  // Recessed circular dark banquet surface
+  // Recessed hexagonal dark banquet surface
   const centerPt = worldToScreen(0, 0, proj, topZ + 0.5);
   const deckGrad = ctx.createRadialGradient(
     centerPt.x,
@@ -2413,7 +2457,7 @@ function drawBanquetSlab(
     8 * centerPt.scale,
     centerPt.x,
     centerPt.y,
-    slabR * 1.1 * centerPt.scale
+    slabRx * 1.05 * centerPt.scale
   );
   deckGrad.addColorStop(0, "#4b453b");
   deckGrad.addColorStop(0.62, "#342f27");
@@ -2421,17 +2465,22 @@ function drawBanquetSlab(
   drawPolygon(ctx, deckRing, deckGrad, "#181915", 1.4);
 
   // Concentric brushed-steel inlay ring dividing outer personal plates & inner drinks centerpiece
-  const dividerRing = buildCircleRingPoints(slabR * 0.45, proj, topZ + 0.7, CIRCLE_SEGMENTS);
+  const dividerRing = buildHexRingPoints(slabRx * 0.45, slabRy * 0.45, proj, topZ + 0.7, HEX_SEGMENTS);
   ctx.save();
   ctx.setLineDash([5, 4]);
   drawPolygon(ctx, dividerRing, undefined, "rgba(133, 132, 121, 0.34)", 1.1);
   ctx.restore();
 
-  // Subtle grime smears, spilled stains & scattered crumbs/cutlery kept strictly inside circular deck
+  // Subtle grime smears, spilled stains & scattered crumbs/cutlery kept strictly inside hexagonal deck
   for (let i = 0; i < 8; i++) {
     const ang = i * 0.83 + 0.25;
     const rad = 26 + ((i * 23) % 58);
-    const sp = worldToScreen(Math.cos(ang) * rad, Math.sin(ang) * rad, proj, topZ + 0.8);
+    const sp = worldToScreen(
+      Math.cos(ang) * rad * 1.05,
+      Math.sin(ang) * rad * 0.78,
+      proj,
+      topZ + 0.8
+    );
     ctx.fillStyle = i % 2 === 0 ? "rgba(44,18,14,0.26)" : "rgba(20,17,13,0.3)";
     ctx.beginPath();
     ctx.ellipse(sp.x, sp.y, 16 * sp.scale, 8.5 * sp.scale, i * 0.45, 0, Math.PI * 2);
@@ -2441,7 +2490,12 @@ function drawBanquetSlab(
   for (let i = 0; i < 16; i++) {
     const ang = i * 2.399;
     const rad = 18 + ((i * 31) % 72);
-    const cp = worldToScreen(Math.cos(ang) * rad, Math.sin(ang) * rad, proj, topZ + 0.8);
+    const cp = worldToScreen(
+      Math.cos(ang) * rad * 1.05,
+      Math.sin(ang) * rad * 0.78,
+      proj,
+      topZ + 0.8
+    );
     ctx.fillRect(cp.x, cp.y, 2.2 * cp.scale, 1.5 * cp.scale);
   }
   ctx.strokeStyle = "rgba(195, 198, 186, 0.42)";
@@ -2458,7 +2512,7 @@ function drawBanquetSlab(
     ctx.stroke();
   }
 
-  // 4 cardinal hydraulic lock clamps & taut vertical steel lift cables
+  // 4 hydraulic lock clamps & taut vertical steel lift cables at hexagonal corners
   let lockColor = "#b8c94a";
   if (isInteractive) {
     if (remainingMs < 2500) {
@@ -2467,10 +2521,10 @@ function drawBanquetSlab(
       lockColor = "#d4a72c";
     }
   }
-  const clampAngles = [-3 * Math.PI / 4, -Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4];
+  const clampAngles = [(-2 * Math.PI) / 3, -Math.PI / 3, Math.PI / 3, (2 * Math.PI) / 3];
   for (const ang of clampAngles) {
-    const cx = Math.cos(ang) * (slabR - 3);
-    const cy = Math.sin(ang) * (slabR - 3);
+    const cx = Math.cos(ang) * (slabRx - 3);
+    const cy = Math.sin(ang) * (slabRy - 3);
     const lp = worldToScreen(cx, cy, proj, topZ + 1);
     if (offsetZ > -10) {
       const cableTop = worldToScreen(cx, cy, proj, topZ + 290);

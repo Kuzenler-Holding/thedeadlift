@@ -311,6 +311,8 @@ export const CELL_WORLD = {
   WALK_MAX_Y: 212,
   PLAYER_RADIUS: 18,
   SHAFT_RADIUS: 108,
+  SHAFT_RADIUS_X: 128,
+  SHAFT_RADIUS_Y: 98,
   /** @deprecated Backwards-compatibility bounding box matching SHAFT_RADIUS; prefer SHAFT_RADIUS for V3 circular geometry. */
   TABLE_RECT: { minX: -108, maxX: 108, minY: -108, maxY: 108 },
   BUNK_RECT: { minX: -112, maxX: 112, minY: -230, maxY: -156 },
@@ -560,8 +562,8 @@ export function generateDailyTableDishes<TOwnerId extends string = string>(
 
 export function dishNormToWorld(normX: number, normY: number): { x: number; y: number } {
   return {
-    x: normX * CELL_WORLD.SHAFT_RADIUS,
-    y: normY * CELL_WORLD.SHAFT_RADIUS,
+    x: normX * CELL_WORLD.SHAFT_RADIUS_X,
+    y: normY * CELL_WORLD.SHAFT_RADIUS_Y,
   };
 }
 
@@ -570,16 +572,19 @@ export function clampToCellWalkable(x: number, y: number): { x: number; y: numbe
   let cx = Math.max(CELL_WORLD.WALK_MIN_X, Math.min(CELL_WORLD.WALK_MAX_X, x));
   let cy = Math.max(CELL_WORLD.WALK_MIN_Y, Math.min(CELL_WORLD.WALK_MAX_Y, y));
 
-  // Push outward from circular central elevator shaft
-  const minR = CELL_WORLD.SHAFT_RADIUS + r;
-  const dist = Math.hypot(cx, cy);
-  if (dist < minR) {
-    if (dist < 0.001) {
+  // Push outward from hexagonal central elevator shaft boundary
+  const minRx = CELL_WORLD.SHAFT_RADIUS_X + r;
+  const minRy = CELL_WORLD.SHAFT_RADIUS_Y + r;
+  const nx = cx / minRx;
+  const ny = cy / minRy;
+  const normDist = Math.hypot(nx, ny);
+  if (normDist < 1) {
+    if (normDist < 0.001) {
       cx = 0;
-      cy = minR;
+      cy = minRy;
     } else {
-      cx = (cx / dist) * minR;
-      cy = (cy / dist) * minR;
+      cx = (nx / normDist) * minRx;
+      cy = (ny / normDist) * minRy;
     }
   }
 
@@ -615,8 +620,9 @@ export function getTablePerimeterSpot(
   const len = Math.hypot(normX, normY);
   const ux = len < 0.001 ? 0 : normX / len;
   const uy = len < 0.001 ? 1 : normY / len;
-  const targetR = CELL_WORLD.SHAFT_RADIUS + CELL_WORLD.PLAYER_RADIUS + 14;
-  const clamped = clampToCellWalkable(ux * targetR, uy * targetR);
+  const targetRx = CELL_WORLD.SHAFT_RADIUS_X + CELL_WORLD.PLAYER_RADIUS + 14;
+  const targetRy = CELL_WORLD.SHAFT_RADIUS_Y + CELL_WORLD.PLAYER_RADIUS + 14;
+  const clamped = clampToCellWalkable(ux * targetRx, uy * targetRy);
 
   const facing: "UP" | "DOWN" | "LEFT" | "RIGHT" =
     Math.abs(ux) > Math.abs(uy)

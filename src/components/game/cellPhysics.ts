@@ -150,10 +150,9 @@ export function moveWithCellCollisions(
 }
 
 export function isNearTable(x: number, y: number): boolean {
-  return (
-    Math.hypot(x, y) <=
-    CELL_WORLD.SHAFT_RADIUS + CELL_WORLD.TABLE_INTERACT_MARGIN
-  );
+  const rx = CELL_WORLD.SHAFT_RADIUS_X + CELL_WORLD.TABLE_INTERACT_MARGIN;
+  const ry = CELL_WORLD.SHAFT_RADIUS_Y + CELL_WORLD.TABLE_INTERACT_MARGIN;
+  return Math.hypot(x / rx, y / ry) <= 1;
 }
 
 export function isDishReachable(
