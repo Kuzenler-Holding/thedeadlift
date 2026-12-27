@@ -291,7 +291,7 @@ function TouchLift({
               <SwearForm view={view} act={act} big={false} />
             </div>
           ) : now === "TOOL" && stage === "POINT" ? (
-            <PointList view={view} act={act} className="grid grid-cols-2 gap-2 px-3 pb-3 min-[380px]:grid-cols-3 land:grid-cols-2" />
+            <PointList view={view} act={act} className="grid grid-cols-2 gap-2 px-3 pb-3 sm:grid-cols-3 land:grid-cols-2!" />
           ) : now === "SAY" ? (
             <div className="flex h-full flex-col gap-2.5 px-3 pb-3">
               <ChatLog view={view} max={30} className="max-h-28 min-h-0 flex-1 empty:hidden land:max-h-24" />
@@ -323,7 +323,7 @@ function TouchLift({
       <Ladder
         height={view.height}
         surface={view.surface}
-        className={`absolute right-1 ${land ? "top-16 h-40" : "top-20 h-[24dvh]"}`}
+        className={`absolute right-1 ${land ? "top-36 h-32" : "top-40 h-[22dvh]"}`}
       />
     </>
   );

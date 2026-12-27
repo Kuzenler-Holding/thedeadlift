@@ -162,7 +162,7 @@ function Night({ view, truth, report }: { view: PitView; truth: DayTruth; report
                   <Numbers came={l.came} left={l.left} />
                 </div>
                 {lies.map((p) => (
-                  <div key={p.id} className="flex items-center justify-between gap-3 text-pit-alarm">
+                  <div key={p.id} className="mt-1 flex items-center justify-between gap-3 text-pit-alarm">
                     <span className="font-mono text-[13px] font-bold">{nameOf(view, p.id)} SWORE</span>
                     <Numbers came={p.oath!.came} left={p.oath!.left} bad />
                   </div>
@@ -191,9 +191,9 @@ function Night({ view, truth, report }: { view: PitView; truth: DayTruth; report
 function Numbers({ came, left, bad = false }: { came: number | null; left: number | null; bad?: boolean }) {
   return (
     <span className="grid w-24 shrink-0 grid-cols-[1fr_auto_1fr] items-center justify-items-center">
-      <ChalkNumber value={came} size={25} bad={bad} />
+      <ChalkNumber value={came} size={21} bad={bad} />
       <span className={`font-mono text-sm ${bad ? "text-pit-alarm" : "text-pit-bone/50"}`}>▸</span>
-      <ChalkNumber value={left} size={25} bad={bad} />
+      <ChalkNumber value={left} size={21} bad={bad} />
     </span>
   );
 }
