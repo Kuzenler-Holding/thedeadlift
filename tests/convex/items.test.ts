@@ -235,6 +235,7 @@ describe("kill loot (DEC-014)", () => {
     const a = await s.at(1, 0);
     const b = await s.at(1, 1);
     await s.patch(a._id, { hunger: 10, item: "CROWBAR", itemChargesLeft: 0, ...mine });
+    await s.patch(s.roomId, { day: 2 }); // nobody can be killed on Day 1
     await s.patch(b._id, { hp: 5, ...theirs });
     await s.call("brawlCellmate", a);
     expect(await s.get(b)).toMatchObject({ alive: false, pocketRations: 0, itemChargesLeft: 0 });

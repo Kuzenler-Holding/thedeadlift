@@ -1,35 +1,51 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
-:root {
-  --pit-void: #0c0d0b;
-  --pit-steel: #161814;
-  --pit-slab: #1d201a;
-  --pit-border: #2c3028;
-  --pit-bone: #e4e0d3;
-  --pit-stencil: #858479;
-  --pit-signal: #b8c94a;
-  --pit-amber: #d4a72c;
-  --pit-blood: #c62828;
+@theme {
+  --color-pit-void: #0c0d0b;
+  --color-pit-steel: #161814;
+  --color-pit-slab: #1d201a;
+  --color-pit-border: #2c3028;
+  --color-pit-bone: #e4e0d3;
+  --color-pit-stencil: #858479;
+  --color-pit-signal: #b8c94a;
+  --color-pit-amber: #d4a72c;
+  --color-pit-blood: #c62828;
 }
 
-* {
-  box-sizing: border-box;
+@theme inline {
+  --font-display: var(--font-anton), Impact, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, monospace;
+  --font-sans: var(--font-ibm-plex-mono), ui-monospace, monospace;
 }
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-  background-color: var(--pit-void);
-  color: var(--pit-bone);
-  font-family: var(--font-mono), ui-monospace, monospace;
-  -webkit-font-smoothing: antialiased;
-}
+@layer base {
+  html {
+    color-scheme: dark;
+  }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--color-pit-void);
+    color: var(--color-pit-bone);
+    font-family: var(--font-mono);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-pit-signal);
+    outline-offset: 2px;
+  }
+
+  input:focus-visible {
+    outline: none;
+  }
 }
 
 /* 3-4% SVG film grain overlay (L4D2 grindhouse look) */
@@ -220,6 +236,43 @@ body {
   );
 }
 
+/* Calm pulsing/flicker effects for users preferring reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .pit-bleedout {
+    animation: none;
+    box-shadow: inset 0 0 85px rgba(198, 40, 40, 0.65);
+  }
+
+  .pit-hunger-warn {
+    animation: none;
+    box-shadow: inset 0 0 56px rgba(212, 167, 44, 0.28);
+  }
+
+  .pit-thermal-scorch {
+    animation: none;
+    box-shadow:
+      inset 0 0 0 2px rgba(198, 40, 40, 0.72),
+      inset 0 0 80px rgba(198, 40, 40, 0.48);
+  }
+
+  .pit-thermal-freeze {
+    animation: none;
+    box-shadow:
+      inset 0 0 0 2px rgba(228, 224, 211, 0.62),
+      inset 0 0 76px rgba(133, 132, 121, 0.48);
+  }
+
+  .pit-panic-crt-mild {
+    animation: none;
+    opacity: 0.08;
+  }
+
+  .pit-panic-crt {
+    animation: none;
+    opacity: 0.16;
+  }
+}
+
 /* Hard hairline scrollbars inside fixed-height panels */
 .pit-scroll::-webkit-scrollbar {
   width: 6px;
@@ -235,20 +288,4 @@ body {
 
 .pit-scroll::-webkit-scrollbar-thumb:hover {
   background: #858479;
-}
-
-/* Keyboard focus: one hard signal outline on every control */
-:focus-visible {
-  outline: 2px solid var(--pit-signal);
-  outline-offset: 2px;
-}
-
-/* No flashing, flicker or pulsing for reduced-motion users */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition-duration: 0.01ms !important;
-  }
 }

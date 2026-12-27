@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   accusationOutcome,
   isScoringToday,
+  fadedReputation,
   ledgerWinner,
   selectShorted,
   settleLedger,
   shortedPlateCount,
+  strikeHp,
   witnessedThieves,
 } from "../src/lib/rules";
 
@@ -30,11 +32,11 @@ describe("ledger settling", () => {
 });
 
 describe("ledger winner", () => {
-  const base = { orderMembers: 3, ravagerMembers: 2, aliveRavagers: 1 };
-  it("compares averages per starting member, ties to the ORDER (odd sizes)", () => {
+  const base = { aliveRavagers: 1 };
+  it("goes to the side with more points, ties to the ORDER", () => {
     expect(ledgerWinner({ ...base, orderPoints: 6, ravagerPoints: 4 })).toBe("ORDER_WIN");
     expect(ledgerWinner({ ...base, orderPoints: 6, ravagerPoints: 9 })).toBe("RAVAGERS_WIN");
-    expect(ledgerWinner({ ...base, orderPoints: 0, ravagerPoints: 0 })).toBe("ORDER_WIN");
+    expect(ledgerWinner({ ...base, orderPoints: 5, ravagerPoints: 5 })).toBe("ORDER_WIN");
   });
   it("goes to the ORDER when no RAVAGER survived", () => {
     expect(ledgerWinner({ ...base, aliveRavagers: 0, orderPoints: 0, ravagerPoints: 9 })).toBe("ORDER_WIN");
@@ -76,4 +78,16 @@ it("only counts thefts a viewer could have seen", () => {
   expect([
     ...witnessedThieves([], { nickname: "B", floor: 1 }, ["CCTV PROOF // E CAUGHT STEALING SOUP ON LVL 03"]),
   ]).toEqual(["E"]);
+});
+
+it("nobody dies from a blow on Day 1", () => {
+  expect(strikeHp(20, 30, 1)).toBe(1);
+  expect(strikeHp(20, 30, 2)).toBe(0);
+  expect(strikeHp(100, 30, 1)).toBe(70);
+});
+
+it("reputation fades one step a day", () => {
+  expect(fadedReputation("FLAGGED")).toBe("SUSPECT");
+  expect(fadedReputation("SUSPECT")).toBe("CLEAN");
+  expect(fadedReputation(undefined)).toBe("CLEAN");
 });

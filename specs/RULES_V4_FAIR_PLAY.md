@@ -19,7 +19,7 @@ Each inmate can score **at most 1 point per day** for their secret side. The cap
 - **Caught crimes do not count.** A Ravager whose crime is proven that day (CCTV, solo-cell theft, broken pact, correct accusation) scores 0 for the day, whatever else they did. A broken pact is always proven, so it never scores.
 - Points are settled at blackout. An inmate who dies keeps earlier points and scores nothing on the day of death.
 - `ORDER` thefts and `RAVAGERS` deeds score nothing. A Ravager can still share food to look innocent.
-- **Final comparison** uses the average per starting member, so odd groups are fair: `RAVAGERS` win if `ravagerPoints / ravagers > LEDGER_EASE * orderPoints / order`. Otherwise `ORDER` wins. A tie goes to `ORDER`. `LEDGER_EASE` is the single tuning constant.
+- **The side with more points wins.** A tie goes to `ORDER`. In odd groups `ORDER` has one more member and usually scores more.
 - Unchanged: `ALL_DEAD`, `LAST_ALIVE`, `SMUGGLER` and the Day 3+ wipe. If no Ravager is alive at the end, `ORDER` wins.
 - Players see both team totals, updated only at blackout. They never see who scored.
 - Personal payout: `RAVAGERS` need at least 2 scored days, `ORDER` need at least 1 scored day and no unprovoked strikes. Dead members of the winning team who met this still win.
@@ -38,7 +38,11 @@ This makes cellmates witnesses, gives the intercom something to argue about, and
 - The missing plate shows on the manifest as not sent, so everyone knows who needs help. The shorted inmate scrapes for `+10` extra Hunger and drinks at full potency that day.
 - Hunger from one missed plate must not kill a healthy inmate. Two in a row without help should hurt.
 
-## 4. Fairness targets (checked by simulation, mixed random items)
+## 4. Forgiveness
+- **Reputation fades one step a day:** `FLAGGED` becomes `SUSPECT`, then `CLEAN`. One mistake does not make someone a target for the whole match.
+- **Nobody is beaten to death on Day 1.** Blows on Day 1 stop at 1 HP.
+
+## 5. Fairness targets (checked by simulation, mixed random items)
 | Measure | Target |
 | --- | --- |
 | Team win rate, 5/8/12 inmates at 5 days; 8 inmates at 7 and 10 days | 42-58% each |

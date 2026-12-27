@@ -42,7 +42,9 @@ import {
   accusationOutcome,
   accusationText,
   isScoringToday,
+  fadedReputation,
   ledgerWinner,
+  strikeHp,
   selectShorted,
   settleLedger,
   witnessedThieves,
@@ -1321,12 +1323,9 @@ function evaluateEndOutcomes(
     if (alivePlayers.length === 0) {
       finalWinnerType = "ALL_DEAD";
     } else {
-      const ravagerMembers = room.players.filter((p) => p.alignment === "RAVAGERS").length;
       finalWinnerType = ledgerWinner({
         orderPoints: ledgerOrder,
         ravagerPoints: ledgerRavagers,
-        orderMembers: totalPlayers - ravagerMembers,
-        ravagerMembers,
         aliveRavagers,
       });
     }
@@ -1987,11 +1986,7 @@ function executeIssueWarrantCore(
     throw new Error("WARRANT REQUIRES A PUBLICLY FLAGGED SUSPECT");
   }
 
-  const newHp = clamp(
-    cellmate.hp - GAME_CONFIG.CROWBAR_DAMAGE,
-    0,
-    GAME_CONFIG.MAX_TEMP_HP
-  );
+  const newHp = strikeHp(cellmate.hp, GAME_CONFIG.CROWBAR_DAMAGE, room.day);
   const melee = pickLocalMeleeSpot(cellmate);
   addBloodyFloor(room, player.floor);
   player.warrantUsedToday = true;
@@ -3381,12 +3376,8 @@ export function useLocalGameSession(): UseGameSessionResult {
                 cellmate.hp >= GAME_CONFIG.SHOVE_HIGH_HP_THRESHOLD
                   ? GAME_CONFIG.SHOVE_RECOIL_HIGH_HP
                   : GAME_CONFIG.SHOVE_RECOIL_HP;
-              const vicHp = clamp(
-                cellmate.hp - GAME_CONFIG.SHOVE_DROP_DMG,
-                0,
-                GAME_CONFIG.MAX_TEMP_HP
-              );
-              const attkHp = clamp(bot.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
+              const vicHp = strikeHp(cellmate.hp, GAME_CONFIG.SHOVE_DROP_DMG, room.day);
+              const attkHp = strikeHp(bot.hp, recoil, room.day);
               const melee = pickLocalMeleeSpot(cellmate);
 
               bot.shoveUsedThisDrop = true;
@@ -4121,11 +4112,7 @@ if (vicHp <= 0) {
               bot.facing = melee.facing;
               bot.pose = "STRIKE";
               bot.poseUntil = now + 900;
-              const newHp = clamp(
-                cellmate.hp - GAME_CONFIG.CROWBAR_DAMAGE,
-                0,
-                GAME_CONFIG.MAX_TEMP_HP
-              );
+              const newHp = strikeHp(cellmate.hp, GAME_CONFIG.CROWBAR_DAMAGE, room.day);
               bot.itemChargesLeft = 0;
               bot.energy = clamp(
                 bot.energy - crowbarGate.energyCost,
@@ -4221,12 +4208,8 @@ if (vicHp <= 0) {
                 cellmate.hp < GAME_CONFIG.LOW_HP_THRESHOLD
                   ? 0
                   : GAME_CONFIG.BRAWL_RECOIL_HP;
-              const vicHp = clamp(
-                cellmate.hp - GAME_CONFIG.BRAWL_LOCKDOWN_DMG,
-                0,
-                GAME_CONFIG.MAX_TEMP_HP
-              );
-              const attkHp = clamp(bot.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
+              const vicHp = strikeHp(cellmate.hp, GAME_CONFIG.BRAWL_LOCKDOWN_DMG, room.day);
+              const attkHp = strikeHp(bot.hp, recoil, room.day);
               const markBlood = brawlGate.isAmbush || brawlGate.isUnprovoked;
               const melee = pickLocalMeleeSpot(cellmate);
 
@@ -4863,6 +4846,7 @@ if (vicHp <= 0) {
         for (const p of alive) {
           Object.assign(p, freshDayLedgerFields());
           p.shortedToday = shorted.has(p);
+          p.repTier = fadedReputation(p.repTier);
           if (p.shortedToday) p.timesShorted += 1;
         }
 
@@ -5742,12 +5726,8 @@ if (vicHp <= 0) {
             cellmate.hp >= GAME_CONFIG.SHOVE_HIGH_HP_THRESHOLD
               ? GAME_CONFIG.SHOVE_RECOIL_HIGH_HP
               : GAME_CONFIG.SHOVE_RECOIL_HP;
-          const vicHp = clamp(
-            cellmate.hp - GAME_CONFIG.SHOVE_DROP_DMG,
-            0,
-            GAME_CONFIG.MAX_TEMP_HP
-          );
-          const attkHp = clamp(self.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
+          const vicHp = strikeHp(cellmate.hp, GAME_CONFIG.SHOVE_DROP_DMG, room.day);
+          const attkHp = strikeHp(self.hp, recoil, room.day);
           const melee = pickLocalMeleeSpot(cellmate);
 
           self.shoveUsedThisDrop = true;
@@ -5897,12 +5877,8 @@ if (vicHp <= 0) {
             cellmate.hp < GAME_CONFIG.LOW_HP_THRESHOLD
               ? 0
               : GAME_CONFIG.BRAWL_RECOIL_HP;
-          const vicHp = clamp(
-            cellmate.hp - GAME_CONFIG.BRAWL_LOCKDOWN_DMG,
-            0,
-            GAME_CONFIG.MAX_TEMP_HP
-          );
-          const attkHp = clamp(self.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
+          const vicHp = strikeHp(cellmate.hp, GAME_CONFIG.BRAWL_LOCKDOWN_DMG, room.day);
+          const attkHp = strikeHp(self.hp, recoil, room.day);
           const markBlood = gate.isAmbush || gate.isUnprovoked;
           const melee = pickLocalMeleeSpot(cellmate);
 
@@ -6360,11 +6336,7 @@ if (vicHp <= 0) {
             self.facing = melee.facing;
             self.pose = "STRIKE";
             self.poseUntil = now + 900;
-            const newHp = clamp(
-              cellmate.hp - GAME_CONFIG.CROWBAR_DAMAGE,
-              0,
-              GAME_CONFIG.MAX_TEMP_HP
-            );
+            const newHp = strikeHp(cellmate.hp, GAME_CONFIG.CROWBAR_DAMAGE, room.day);
             addBloodyFloor(room, self.floor);
             self.itemChargesLeft = 0;
             self.energy = clamp(

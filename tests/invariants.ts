@@ -80,12 +80,9 @@ export function invariantChecker(m: Match) {
 export function checkOutcome(room: any, players: any[]) {
   const alive = players.filter((p) => p.alive);
   const order = alive.filter((p) => p.alignment === "ORDER").length;
-  const ravagerMembers = players.filter((p) => p.alignment === "RAVAGERS").length;
   const byLedger = ledgerWinner({
     orderPoints: room.ledger?.order ?? room.ledgerOrder ?? 0,
     ravagerPoints: room.ledger?.ravagers ?? room.ledgerRavagers ?? 0,
-    orderMembers: players.length - ravagerMembers,
-    ravagerMembers,
     aliveRavagers: alive.length - order,
   });
   // Nobody can bank more than one point per day

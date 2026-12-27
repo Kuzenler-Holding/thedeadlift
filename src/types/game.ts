@@ -30,6 +30,7 @@ export interface LiveRemotePosition {
   floor: number;
   seq: number;
   receivedAt: number;
+  source: "RELAY" | "CONVEX";
 }
 
 export type PlayerPose =
@@ -326,7 +327,9 @@ export interface GameActions {
     y: number,
     facing: PlayerFacing,
     vx?: number,
-    vy?: number
+    vy?: number,
+    /** Send even if nothing changed (respawn, new phase) */
+    force?: boolean
   ) => void;
   takeRation: (dishId?: string) => Promise<void>;
   hoardRation: (dishId?: string) => Promise<void>;

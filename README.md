@@ -1,6 +1,6 @@
 # The Dead Lift
 
-Real-time multiplayer vertical concrete prison social deduction game — built on **Next.js (App Router)**, **Convex**, **Tailwind CSS**, **Framer Motion**, and zero-asset procedural **Web Audio API**.
+Real-time multiplayer vertical concrete prison social deduction game — built on **Next.js (App Router)**, **Convex**, **Tailwind CSS**, and zero-asset procedural **Web Audio API**.
 
 - **Theme (`DEC-001`):** Vertical concrete prison pit, 2 inmates per concrete cell, descending Ration Platform (**The Slab**), top-to-bottom starvation scarcity, Weight-Sensor hoarding alarms, Gas Blackout & Level Reshuffle, `CONTRABAND TRAY` hidden Smuggler objective, and 3-channel vertical shaft intercom.
 - **Visual Style (`DEC-001`):** *Left 4 Dead 2* grindhouse survival HUD aesthetic (`#0C0D0B` / `#161814` wet concrete & steel, `1px solid #2C3028` hairlines, `#E4E0D3` bone ink, `#B8C94A` / `#D4A72C` fluorescent active lock, `#C62828` emergency red, `Anton` + `IBM Plex Mono` `tabular-nums`, film grain, `< 30 HP` bleed-out vignette, `>= 65 PANIC` CRT distortion, bone-white inline SVG silhouettes).

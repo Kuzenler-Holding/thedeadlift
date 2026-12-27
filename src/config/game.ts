@@ -67,7 +67,6 @@ export const GAME_CONFIG = {
   BUNK_REST_CAP: 75,
   SCRAPE_HUNGER_GAIN: 10,
   // Pit Ledger, accusations and short rations (specs/RULES_V4_FAIR_PLAY.md)
-  LEDGER_EASE: 1,
   LEDGER_RAVAGER_PAYOUT_DAYS: 2,
   LEDGER_ORDER_PAYOUT_DAYS: 1,
   ACCUSE_CHARGES: 2,

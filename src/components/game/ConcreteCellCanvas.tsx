@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import { extrapolationSec, isLiveMoving } from "@/lib/livePositions";
 import {
   BOT_CALLSIGNS,
   CELL_WORLD,
@@ -140,11 +141,10 @@ function stepRemoteAvatar(
 
   if (hasLive && live) {
     targetFacing = live.facing;
-    const speed = Math.hypot(live.vx, live.vy);
-    liveMoving = speed > 6;
-    if (liveMoving) {
-      // Short dead-reckoning clamped to 280ms so avatars glide smoothly without overshooting walls
-      const ageSec = Math.min(0.28, Math.max(0, (perfNow - live.receivedAt) / 1000));
+    liveMoving = isLiveMoving(live, perfNow);
+    if (Math.hypot(live.vx, live.vy) > 6) {
+      // Short dead-reckoning so avatars glide between packets without overshooting walls
+      const ageSec = extrapolationSec(live, perfNow);
       const predicted = moveWithCellCollisions(
         live.x,
         live.y,
@@ -654,13 +654,28 @@ export function ConcreteCellCanvas({
       keysRef.current.clear();
     };
 
+    // A hidden tab stops rendering, so the frame loop cannot send the stop packet
+    const handleVisibility = () => {
+      if (!document.hidden) return;
+      keysRef.current.clear();
+      const av = localAvatarRef.current;
+      if (!av.wasWalking) return;
+      av.walking = false;
+      av.wasWalking = false;
+      av.vx = 0;
+      av.vy = 0;
+      actionsRef.current?.moveSelf(av.x, av.y, av.facing, 0, 0);
+    };
+
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
     window.addEventListener("blur", handleBlur);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
 
@@ -710,16 +725,16 @@ export function ConcreteCellCanvas({
       const av = localAvatarRef.current;
 
       // Sync spawn when floor changes, match starts, or player gets shoved back
-      if (r && curMode !== "TITLE") {
+      if (curMode === "TITLE") {
+        av.lastPhase = "";
+        av.lastFloor = 0;
+        av.target = null;
+        av.pendingAction = null;
+        av.wasWalking = false;
+      } else if (r) {
         const floorKey = `${r.phase}:${r.self.floor}:${r.day}`;
         const prevKey = `${av.lastPhase}:${av.lastFloor}`;
-        if (
-          (r.phase === "CHAPTER_CARD" ||
-            r.phase === "PRE_DROP" ||
-            r.phase === "DROP") &&
-          av.lastFloor !== r.self.floor &&
-          r.self.floor > 0
-        ) {
+        if (av.lastFloor !== r.self.floor && r.self.floor > 0) {
           av.x = r.self.posX;
           av.y = r.self.posY;
           av.vx = 0;
@@ -737,7 +752,8 @@ export function ConcreteCellCanvas({
           av.lastFloor = r.self.floor;
         }
         const shovedUntil = r.self.shovedUntil ?? 0;
-        if (shovedUntil > av.lastShovedUntil && wallNow < shovedUntil) {
+        // Grace window: the knockback still applies when it reaches us late
+        if (shovedUntil > av.lastShovedUntil && wallNow < shovedUntil + 3000) {
           av.x = r.self.posX;
           av.y = r.self.posY;
           av.vx = 0;
@@ -746,6 +762,11 @@ export function ConcreteCellCanvas({
           av.pendingAction = null;
           av.lastShovedUntil = shovedUntil;
           actionsRef.current?.moveSelf(av.x, av.y, av.facing, 0, 0);
+        }
+        // The server drops position rows on reshuffles, so restate where we stand
+        if (av.lastPhase !== floorKey && r.self.alive) {
+          actionsRef.current?.moveSelf(av.x, av.y, av.facing, 0, 0, true);
+          av.lastSentFacing = av.facing;
         }
         av.lastPhase = floorKey;
       }
@@ -885,6 +906,10 @@ export function ConcreteCellCanvas({
         } else {
           av.vx = 0;
           av.vy = 0;
+          // Pushing against a wall: tell peers we stopped
+          if (av.wasWalking) {
+            actionsRef.current?.moveSelf(av.x, av.y, av.facing, 0, 0);
+          }
         }
       } else {
         av.walking = false;

@@ -141,7 +141,7 @@ export function ChapterCardOverlay({
             {room.aliveCount}/{room.totalCount} ALIVE
             {room.self.alive && (
               <>
-                <span className="mx-3 text-pit-border">//</span>
+                <span className="mx-3 text-pit-border">{"//"}</span>
                 <span className="text-pit-bone">
                   {room.cellmate ? room.cellmate.nickname : "SOLO CELL"}
                 </span>
@@ -348,7 +348,7 @@ export function ChapterCardOverlay({
             <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 font-mono text-[11px] uppercase tracking-[0.18em] text-pit-amber">
               {formattedTags.map((tag) => (
                 <span key={tag} className="border border-pit-amber/70 px-2 py-0.5">
-                  // {tag}
+                  {"//"} {tag}
                 </span>
               ))}
             </div>

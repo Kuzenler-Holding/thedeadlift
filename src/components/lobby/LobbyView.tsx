@@ -70,13 +70,20 @@ export function LobbyView({
   const [showBriefing, setShowBriefing] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
+  const hasRoom = Boolean(room);
+
   useEffect(() => {
     setMuted(pitAudio.isMuted());
     const saved = getSavedSelfAppearanceIndex();
     if (saved !== null) setSelfLookIdx(saved);
+  }, []);
+
+  useEffect(() => {
+    if (!hasRoom) return;
+    setNow(Date.now());
     const id = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(id);
-  }, []);
+  }, [hasRoom]);
 
   useFocusTrap(dialogRef, showBriefing);
 
@@ -233,7 +240,7 @@ export function LobbyView({
   const displayError = nameError ?? error;
 
   return (
-    <div className="relative h-[100dvh] w-screen overflow-hidden bg-pit-void text-pit-bone">
+    <div className="relative h-dvh w-screen overflow-hidden bg-pit-void text-pit-bone">
       {/* Full-Viewport Live 2D Concrete Cell World (Title Backdrop or Walkable Holding Cell) */}
       <ConcreteCellCanvas
         mode={room ? "LOBBY" : "TITLE"}
@@ -265,7 +272,7 @@ export function LobbyView({
           {/* Dark left-edge campaign poster wash for razor-sharp stencil contrast */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#080a09]/90 via-[#080a09]/50 to-transparent"
+            className="pointer-events-none absolute inset-0 bg-linear-to-r from-[#080a09]/90 via-[#080a09]/50 to-transparent"
           />
 
           <div className="pointer-events-auto relative z-10 max-w-md space-y-6">
@@ -454,9 +461,8 @@ export function LobbyView({
               </span>
               {MAX_DAYS_OPTIONS.map((opt) => {
                 const active = room.maxDays === opt;
-                const displayError = nameError ?? error;
 
-  return (
+                return (
                   <button
                     key={opt}
                     type="button"
@@ -579,9 +585,8 @@ export function LobbyView({
                 <div className="flex items-center gap-1.5">
                   {LOADOUT_ITEMS.map((item) => {
                     const active = room.self.item === item.id;
-                    const displayError = nameError ?? error;
 
-  return (
+                    return (
                       <button
                         key={item.id}
                         type="button"

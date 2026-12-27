@@ -14,7 +14,7 @@ import {
   type PactKind,
   type QuickPingText,
 } from "../src/config/game";
-import { witnessedThieves } from "../src/lib/rules";
+import { strikeHp, witnessedThieves } from "../src/lib/rules";
 import {
   addBloodyFloor,
   applyDishTheftSideEffects,
@@ -50,6 +50,8 @@ import {
   type PlayerId,
   type RoomDoc,
   type TableDishDoc,
+  getLivePosition,
+  setLivePosition,
 } from "./game";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
@@ -654,14 +656,10 @@ export const runBotTick = internalMutation({
               cellmate.hp >= GAME_CONFIG.SHOVE_HIGH_HP_THRESHOLD
                 ? GAME_CONFIG.SHOVE_RECOIL_HIGH_HP
                 : GAME_CONFIG.SHOVE_RECOIL_HP;
-            const vicHp = clamp(
-              cellmate.hp - GAME_CONFIG.SHOVE_DROP_DMG,
-              0,
-              GAME_CONFIG.MAX_TEMP_HP
-            );
-            const attkHp = clamp(bot.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
+            const vicHp = strikeHp(cellmate.hp, GAME_CONFIG.SHOVE_DROP_DMG, room.day);
+            const attkHp = strikeHp(bot.hp, recoil, room.day);
             const st = getStats(bot);
-            const melee = computeMeleeSpot(cellmate);
+            const melee = computeMeleeSpot(await getLivePosition(ctx, cellmate));
 
             bot.shoveUsedThisDrop = true;
             bot.hp = attkHp;
@@ -763,7 +761,8 @@ export const runBotTick = internalMutation({
               bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
               room.bloodyFloors = bloodyFloors;
             } else {
-              const kb = computeShoveKnockback(cellmate);
+              const kb = computeShoveKnockback(await getLivePosition(ctx, cellmate));
+              await setLivePosition(ctx, cellmate, kb, now);
               const shovedUntil = now + GAME_CONFIG.SHOVE_KNOCKBACK_MS;
               cellmate.hp = vicHp;
               cellmate.panic = clamp(
@@ -1578,11 +1577,7 @@ export const runBotTick = internalMutation({
             bot.itemChargesLeft > 0 &&
             wantsStrike(crowbarGate)
           ) {
-            const newHp = clamp(
-              cellmate.hp - GAME_CONFIG.CROWBAR_DAMAGE,
-              0,
-              GAME_CONFIG.MAX_TEMP_HP
-            );
+            const newHp = strikeHp(cellmate.hp, GAME_CONFIG.CROWBAR_DAMAGE, room.day);
             const attkPanic = clamp(
               bot.panic + GAME_CONFIG.CROWBAR_ATTACKER_PANIC,
               0,
@@ -1625,7 +1620,7 @@ export const runBotTick = internalMutation({
             await ctx.db.patch(room._id, {
               bloodyFloors,
             });
-            const melee = computeMeleeSpot(cellmate);
+            const melee = computeMeleeSpot(await getLivePosition(ctx, cellmate));
             bot.posX = melee.x;
             bot.posY = melee.y;
             bot.facing = melee.facing;
@@ -1722,15 +1717,11 @@ export const runBotTick = internalMutation({
               cellmate.hp < GAME_CONFIG.LOW_HP_THRESHOLD
                 ? 0
                 : GAME_CONFIG.BRAWL_RECOIL_HP;
-            const vicHp = clamp(
-              cellmate.hp - GAME_CONFIG.BRAWL_LOCKDOWN_DMG,
-              0,
-              GAME_CONFIG.MAX_TEMP_HP
-            );
-            const attkHp = clamp(bot.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
+            const vicHp = strikeHp(cellmate.hp, GAME_CONFIG.BRAWL_LOCKDOWN_DMG, room.day);
+            const attkHp = strikeHp(bot.hp, recoil, room.day);
             const markBlood = brawlGate.isAmbush || brawlGate.isUnprovoked;
             const st = getStats(bot);
-            const melee = computeMeleeSpot(cellmate);
+            const melee = computeMeleeSpot(await getLivePosition(ctx, cellmate));
 
             bot.brawlUsedThisLockdown = true;
             bot.hp = attkHp;

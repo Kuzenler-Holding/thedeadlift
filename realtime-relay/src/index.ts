@@ -16,6 +16,7 @@ interface PlayerAttachment {
   floor: number;
   seq: number;
   updatedAt: number;
+  replaced?: boolean;
 }
 
 const VALID_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -83,8 +84,16 @@ export class RoomRelayDO extends DurableObject<Env> {
       return new Response("Invalid playerId", { status: 400 });
     }
 
-    // Close any stale socket for the same playerId
+    // Close any stale socket for the same playerId (mark replaced so close won't broadcast leave)
     for (const stale of this.ctx.getWebSockets(playerId)) {
+      const staleAtt = stale.deserializeAttachment() as PlayerAttachment | null;
+      if (staleAtt) {
+        try {
+          stale.serializeAttachment({ ...staleAtt, replaced: true });
+        } catch {
+          // Ignore already-closed sockets
+        }
+      }
       try {
         stale.close(1000, "Replaced by newer connection");
       } catch {
@@ -125,7 +134,7 @@ export class RoomRelayDO extends DurableObject<Env> {
     for (const sock of this.ctx.getWebSockets()) {
       if (sock === server) continue;
       const att = sock.deserializeAttachment() as PlayerAttachment | null;
-      if (!att || att.playerId === playerId || att.updatedAt <= 0) continue;
+      if (!att || att.replaced || att.playerId === playerId || att.updatedAt <= 0) continue;
       players.push({
         p: att.playerId,
         x: att.x,
@@ -157,7 +166,7 @@ export class RoomRelayDO extends DurableObject<Env> {
     if (typeof message !== "string" || message.length > 512) return;
 
     const prev = ws.deserializeAttachment() as PlayerAttachment | null;
-    if (!prev || !VALID_ID_RE.test(prev.playerId)) return;
+    if (!prev || prev.replaced || !VALID_ID_RE.test(prev.playerId)) return;
 
     let msg: Record<string, unknown>;
     try {
@@ -254,7 +263,15 @@ export class RoomRelayDO extends DurableObject<Env> {
 
   private broadcastLeave(ws: WebSocket): void {
     const att = ws.deserializeAttachment() as PlayerAttachment | null;
-    if (!att?.playerId) return;
+    if (!att?.playerId || att.replaced) return;
+    const hasReplacement = this.ctx
+      .getWebSockets(att.playerId)
+      .some((sock) => {
+        if (sock === ws) return false;
+        const other = sock.deserializeAttachment() as PlayerAttachment | null;
+        return Boolean(other && !other.replaced);
+      });
+    if (hasReplacement) return;
     const payload = JSON.stringify({ t: "l", p: att.playerId });
     for (const sock of this.ctx.getWebSockets()) {
       if (sock === ws) continue;

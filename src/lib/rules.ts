@@ -2,7 +2,7 @@
  * Pure V4 fair-play rules (specs/RULES_V4_FAIR_PLAY.md, DEC-023).
  * Shared by the Convex backend and the offline engine. No Convex imports.
  */
-import { GAME_CONFIG } from "../config/game";
+import { GAME_CONFIG, type RepTier } from "../config/game";
 
 export interface LedgerInmate {
   alive: boolean;
@@ -27,21 +27,26 @@ export function settleLedger<T extends LedgerInmate>(
   return { scorers, ravagers, order: scorers.length - ravagers };
 }
 
-/** Average points per starting member; a tie goes to the ORDER. */
+/** The side with more points wins; a tie goes to the ORDER. */
 export function ledgerWinner(input: {
   orderPoints: number;
   ravagerPoints: number;
-  orderMembers: number;
-  ravagerMembers: number;
   aliveRavagers: number;
 }): "ORDER_WIN" | "RAVAGERS_WIN" {
-  const { orderPoints, ravagerPoints, orderMembers, ravagerMembers, aliveRavagers } = input;
-  if (aliveRavagers <= 0 || ravagerMembers <= 0) return "ORDER_WIN";
-  const ravagerAverage = ravagerPoints / ravagerMembers;
-  const orderAverage = orderMembers > 0 ? orderPoints / orderMembers : 0;
-  return ravagerAverage > GAME_CONFIG.LEDGER_EASE * orderAverage + 1e-9
+  return input.aliveRavagers > 0 && input.ravagerPoints > input.orderPoints
     ? "RAVAGERS_WIN"
     : "ORDER_WIN";
+}
+
+/** Marks fade one step at each new day, so a single mistake is not a life sentence. */
+export function fadedReputation(tier: RepTier | undefined): RepTier {
+  return tier === "FLAGGED" ? "SUSPECT" : "CLEAN";
+}
+
+/** HP left after a blow. Nobody is beaten to death on Day 1. */
+export function strikeHp(hp: number, damage: number, day: number): number {
+  const floor = day <= 1 ? Math.min(1, hp) : 0;
+  return Math.max(floor, hp - damage);
 }
 
 export function accusationOutcome(targetStoleToday: boolean): {
