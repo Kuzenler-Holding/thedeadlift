@@ -78,6 +78,11 @@ describe("the slab", () => {
     expect(() => applyAction(s, p.id, { type: "EAT" }, now(s))).toThrow(/RIDERS/);
     expect(() => applyAction(s, p.id, { type: "RIDE", on: true }, now(s))).toThrow(/ONE RIDE/);
   });
+  test("every level, the last one included, knows what the slab left with", () => {
+    const s = feeding(8);
+    toStage(s, "TALK");
+    expect(s.reports[0].board.flatMap((r) => r.oaths.map((o) => o.left))).toEqual(Array(8).fill(8));
+  });
   test("as many plates as mouths", () => {
     expect(feeding(8).platesToday).toBe(8);
   });

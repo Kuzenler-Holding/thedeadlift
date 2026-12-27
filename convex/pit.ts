@@ -296,7 +296,7 @@ export const act = mutation({
       v.object({
         type: v.literal("CLAIM"), kind: v.string(), targetId: v.optional(v.string()), job: v.optional(v.string()),
       }),
-      v.object({ type: v.literal("COMMS"), mode: v.union(v.literal("VOICE"), v.literal("CALL"), v.literal("TEXT")) }),
+      v.object({ type: v.literal("COMMS"), mode: v.union(v.literal("VOICE"), v.literal("TEXT")) }),
       v.object({ type: v.literal("FORGE") }),
       v.object({ type: v.literal("ROT"), plateId: v.number() }),
       v.object({ type: v.literal("SWEAR"), came: nullableNumber, left: nullableNumber }),

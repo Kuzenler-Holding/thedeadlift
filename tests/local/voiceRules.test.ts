@@ -65,8 +65,8 @@ describe("who hears whom", () => {
     for (const phase of ["LOBBY", "ENDED"] as const) expect(table(scene({ phase }))).toEqual(EVERYBODY);
   });
 
-  it("rooms that call or type never carry a voice", () => {
-    for (const comms of ["CALL", "TEXT"] as const) {
+  it("rooms that type never carry a voice", () => {
+    for (const comms of ["TEXT"] as const) {
       for (const phase of ["LOBBY", "FEED", "LIFT", "ENDED"] as const) expect(table(scene({ comms, phase }))).toEqual(NOBODY);
     }
   });

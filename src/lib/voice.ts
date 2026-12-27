@@ -5,7 +5,7 @@ import type { PitView, PitVoice } from "@/game/types";
 import { VoiceMesh, type MeshState, type RelayLine } from "@/lib/voiceMesh";
 import { heard, voiceWord, type VoiceBody } from "@/lib/voiceRules";
 
-/** Solo, CALL and TEXT rooms: the microphone is never touched. */
+/** Solo and TEXT rooms: the microphone is never touched. */
 export const NO_VOICE: PitVoice = { on: false, mic: "OFF", toggle: () => {}, speaking: [], silent: [] };
 
 /** The microphones of the room we are in. `line` goes to whoever holds the relay socket. */
