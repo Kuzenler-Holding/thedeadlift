@@ -78,7 +78,7 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
           return {
             // Cells are dealt at random every morning, so this number is no name
             key: `s${order.indexOf(p.id)}`,
-            doing: doing(p, now), x: at.x, y: at.y, path: p.path, stunUntil: p.stunUntil, ate: p.ateToday,
+            doing: doing(p, now), x: at.x, y: at.y, path: p.path, stunUntil: p.stunUntil,
           };
         })
     : [];
@@ -108,6 +108,10 @@ export function viewFor(s: GameState, playerId: string, now: number, roomId: str
     platesToday: s.platesToday,
     players,
     shadows,
+    partnerOaths:
+      me.role === "GLUTTON" && me.alive && s.stage === "SWEAR"
+        ? alive(s).filter((p) => p !== me && p.role === "GLUTTON" && p.oath).map((p) => ({ id: p.id, ...p.oath! }))
+        : [],
     slab: slabView(s, me, myFloor, cells, lookingDown),
     me: {
       id: me.id,

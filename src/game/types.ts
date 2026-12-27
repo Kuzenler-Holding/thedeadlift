@@ -39,7 +39,7 @@ export interface Plate {
 /** Structured things you can say on the lift with one click; bots speak and understand these too. */
 export const CLAIM_KINDS = [
   // About somebody
-  "ATE_EXTRA", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "OATH_FALSE", "OATH_TRUE",
+  "ATE_EXTRA", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "COUNTED_TWO", "COUNTED_ONE",
   // About yourself
   "I_ATE_ONE", "I_ATE_NOTHING", "I_AM", "I_HAD_A_NOTE", "SAW_TWO_BELOW", "NOT_ME",
 ] as const;
@@ -108,14 +108,19 @@ export interface BoardRow {
   clashAbove: boolean;
 }
 
+export type Load = "HOLDS" | "HEAVY" | "CRUSHING";
+
 /** Public record of one night. Everything in here may be shown to everyone. */
 export interface NightReport {
   day: number;
   twist: TwistId;
   /** Plates that went down this morning. */
   plates: number;
-  loadKg: number;
-  limitKg: number;
+  /**
+   * How the lift takes it. Never in kilos before the end: load minus plates eaten is exactly
+   * what the gluttons ate, and by day 3 a careful table had solved the match on paper.
+   */
+  load: Load;
   /** In the order the slab visited. */
   board: BoardRow[];
   thrownId?: string;
@@ -128,6 +133,8 @@ export interface NightReport {
 /** What really happened on one day. Leaves the server only once the match is over. */
 export interface DayTruth {
   day: number;
+  loadKg: number;
+  limitKg: number;
   levels: { floor: number; slept: string[]; came: number; left: number }[];
   people: {
     id: string;
@@ -154,7 +161,7 @@ export interface Intel {
   at: number;
   kind:
     | "WEIGHED_HEAVY" | "WEIGHED_LIGHT" // WEIGHER, targetId
-    | "OATH_FALSE" | "OATH_TRUE" // CLERK, targetId
+    | "COUNTED" // CLERK, targetId, n = real plates they ate today
     | "FAKE_PLATE" | "ROTTEN_PLATE" // whoever ate it
     | "NOTE_PAID"
     | "FORGED";
@@ -354,8 +361,6 @@ export interface ShadowView {
   y: number;
   path: PathPoint[];
   stunUntil: number;
-  /** Plates finished while anyone could have watched: what makes "one of them ate two" possible. */
-  ate: number;
 }
 
 export interface PitView {
@@ -384,6 +389,8 @@ export interface PitView {
   players: PlayerView[];
   /** The cell below while you look down. Empty for the LOOKOUT and the dead, who get faces in `players`. */
   shadows: ShadowView[];
+  /** SWEAR, gluttons only: what the partners have sworn so far, to line the story up. */
+  partnerOaths: ({ id: string } & Oath)[];
   slab: {
     /** Where it is as far as you can tell. ABOVE/BELOW are by sound only. */
     where: "ABOVE" | "COMING" | "HERE" | "BELOW" | "NONE";
