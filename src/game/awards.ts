@@ -25,7 +25,7 @@ export function awardsFor(s: GameState): Award[] {
 
   give("PERFECT FALL", (p) => (p.id === s.baitWon ? 1 : 0), () => "The Bait. Wanted to be thrown.");
   give("KILLER", (p) => p.stats.kills, (_, n) => plural(n, "kill"));
-  give("BEST LIAR", (p) => (p.alive ? lies(p) : 0), (_, n) => `${plural(n, "lie")}, never caught`);
+  give("BEST LIAR", (p) => (p.alive ? lies(p) : 0), (_, n) => `${plural(n, "lie")}, never thrown`);
   give("BIGGEST PIG", (p) => p.stats.plates * (p.role === "GLUTTON" ? RULES.GLUTTON_WEIGHT : 1), (p) => `${plural(p.stats.plates, "plate")} eaten`, 4);
   give("SHARP EYE", hits, (_, n) => `Right ${n === 1 ? "once" : `${n} times`}`);
   give("WORST LIAR", (p) => (p.alive ? 0 : lies(p)), () => "Lied and died");

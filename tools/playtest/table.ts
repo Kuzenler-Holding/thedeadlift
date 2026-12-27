@@ -157,7 +157,7 @@ function status(seat: Seat): string {
       if (cond.length) out.push(`only you can see: ${cond.join(", ")}`);
     }
     const f = v.players.filter((p) => p.point).map((p) => `${p.name}->${p.point === "NOBODY" ? "NOBODY" : nameOf(p.point)}`);
-    if (f.length) out.push(`FINGERS (need ${v.fingersNeeded}): ${f.join(", ")}`);
+    if (f.length) out.push(`FINGERS (need ${v.fingersNeeded}, a tie saves everybody): ${f.join(", ")} => ${v.goingOver ? `${nameOf(v.goingOver)} goes over` : "nobody goes over"}`);
     if (v.doomed) out.push(`${nameOf(v.doomed)} IS ABOUT TO BE THROWN`);
   }
   const known = v.players.filter((p) => p.role && p.id !== m.id && v.phase !== "ENDED").map((p) => `${p.name} ${p.role}${p.job && p.job !== "NONE" ? ` (${p.job})` : ""}${p.alive ? "" : " dead"}`);
@@ -235,6 +235,9 @@ function meals(who: Seat[]): void {
       }
     }
     if (who.some((x) => me(x).eating)) run(s.clock + RULES.EAT_MS + 50);
+    // Being sick takes a moment; nobody at the table should starve over that
+    const sick = Math.max(0, ...who.map((x) => me(x).stunUntil - s.clock));
+    if (sick && s.phase === "FEED") run(s.clock + sick + 20);
   }
 }
 
@@ -256,7 +259,9 @@ async function play(): Promise<void> {
     seat.log.push(
       p.role === "GLUTTON"
         ? `YOU ARE A GLUTTON. Partners: ${pals.join(", ") || "none"}. ${p.job === "NONE" ? "" : `You are ${JOBS[p.job].title}: ${JOBS[p.job].line} `}If they ask, say you are ${JOBS[p.cover!].title} ("${JOBS[p.cover!].line}"). No real one is in this match.`
-        : `YOU ARE AN INMATE. ${JOBS[p.job].title}: ${JOBS[p.job].line}`
+        : p.job === "BAIT"
+          ? `YOU ARE THE BAIT. You play alone, against everybody: ${JOBS.BAIT.line}`
+          : `YOU ARE AN INMATE. ${JOBS[p.job].title}: ${JOBS[p.job].line}`
     );
   }
   while (s.phase !== "ENDED") {
