@@ -69,7 +69,7 @@ export function MatchHud({ view, act, leave, error, ctx, controls, selectedId, o
           <button
             type="button"
             onClick={askLeave}
-            className={`pointer-events-auto h-9 border px-2 font-mono text-xs font-bold ${
+            className={`pointer-events-auto h-11 border px-2 sm:h-9 font-mono text-xs font-bold ${
               leaving
                 ? "border-pit-blood bg-pit-blood text-pit-bone"
                 : "border-pit-border bg-pit-void/85 text-pit-bone/85 hover:border-pit-bone"

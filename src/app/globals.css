@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Short laptop windows: same layout as desktop, less height to spend */
+@custom-variant short (@media (max-height: 760px) and (min-width: 640px));
+
 @theme {
   --color-pit-void: #0c0d0b;
   --color-pit-steel: #161814;

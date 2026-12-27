@@ -12,9 +12,9 @@ function Scale({ report }: { report: NightReport }) {
   const span = Math.max(80, Math.abs(over) * 1.6);
   const pos = Math.min(100, Math.max(0, 60 + (over / span) * 40));
   return (
-    <div className="w-full bg-pit-void/90 px-3 py-2 text-center sm:px-5 sm:py-3">
+    <div className="w-full bg-pit-void/90 px-3 py-2 text-center sm:px-5 sm:py-3 short:py-2">
       <div
-        className={`font-display text-2xl uppercase leading-none tracking-wide sm:text-5xl ${
+        className={`font-display text-2xl uppercase leading-none tracking-wide sm:text-5xl short:text-3xl ${
           over > 0 ? "pit-strain text-pit-alarm" : "text-pit-signal"
         }`}
       >
@@ -35,7 +35,7 @@ function Scale({ report }: { report: NightReport }) {
           HOLDS <b>{report.limitKg}</b> KG
         </span>
       </div>
-      <p className="mt-1 font-mono text-xs text-pit-bone/90 sm:text-[13px]">
+      <p className="mt-1 font-mono text-xs text-pit-bone/90 sm:text-[13px] short:hidden">
         {over > 0 ? "Someone comes off, or the lift does not move." : "It will climb. You can still throw someone."}
       </p>
     </div>
@@ -94,10 +94,10 @@ function Ledger({ view, report }: { view: PitView; report: NightReport }) {
 }
 
 const ACCUSE: { kind: ClaimKind; label: string }[] = [
-  { kind: "ATE_EXTRA", label: "ATE EXTRA" },
-  { kind: "JAMMED", label: "JAMMED IT" },
-  { kind: "SHOVED_ME", label: "SHOVED ME" },
-  { kind: "TRUST", label: "I TRUST THEM" },
+  { kind: "ATE_EXTRA", label: "GREEDY" },
+  { kind: "JAMMED", label: "JAMMED" },
+  { kind: "SHOVED_ME", label: "SHOVED" },
+  { kind: "TRUST", label: "TRUST" },
 ];
 
 const CONFESS: { kind: ClaimKind; label: string }[] = [
@@ -107,7 +107,7 @@ const CONFESS: { kind: ClaimKind; label: string }[] = [
 ];
 
 const sayBtn =
-  "min-h-9 border border-pit-stencil/60 px-1.5 font-mono text-xs font-bold text-pit-bone hover:border-pit-bone hover:bg-pit-slab";
+  "min-h-11 border border-pit-stencil/60 px-1 sm:min-h-9 font-mono text-xs font-bold text-pit-bone hover:border-pit-bone hover:bg-pit-slab";
 
 function Roster({
   view,
@@ -131,7 +131,7 @@ function Roster({
         <h2 className="font-display text-xl uppercase leading-none text-pit-bone">WHO COMES OFF?</h2>
         <span className="font-mono text-xs text-pit-bone/85">TAKES {view.fingersNeeded} FINGERS</span>
       </div>
-      <ul className="grid grid-cols-2 gap-1.5">
+      <ul className={`grid gap-1.5 short:grid-cols-3 ${alive.length > 6 ? "grid-cols-3 sm:grid-cols-2" : "grid-cols-2"}`}>
         {alive.map((p) => {
           const n = count(p.id);
           const mine = me.point === p.id;
@@ -140,8 +140,9 @@ function Roster({
               <button
                 type="button"
                 aria-pressed={selectedId === p.id}
+                disabled={p.id === me.id}
                 onClick={() => onSelect(selectedId === p.id ? null : p.id)}
-                className={`flex h-10 w-full items-center justify-between gap-1 border px-2 text-left ${
+                className={`flex h-11 w-full sm:h-10 short:h-9 items-center justify-between gap-1 border px-2 text-left ${
                   n >= view.fingersNeeded
                     ? "border-pit-blood bg-pit-blood text-pit-bone"
                     : selectedId === p.id
@@ -158,16 +159,22 @@ function Roster({
                   )}
                 </span>
                 <span className="flex shrink-0 items-center" aria-label={`${n} fingers`}>
-                  {Array.from({ length: Math.min(3, n) }, (_, i) => (
-                    <FingerIcon key={i} className={`-ml-1 h-4 w-4 ${mine && i === 0 ? "text-pit-signal" : ""}`} />
-                  ))}
-                  {n > 3 && <b className="ml-0.5 text-xs">{n}</b>}
+                  {n > 0 && (
+                    <>
+                      <FingerIcon className={`h-4 w-4 ${mine ? "text-pit-signal" : ""}`} />
+                      <b className="ml-0.5 text-xs tabular-nums">{n}</b>
+                    </>
+                  )}
                 </span>
               </button>
             </li>
           );
         })}
       </ul>
+
+      {alive.some((p) => p.role === "GLUTTON" && p.id !== me.id) && (
+        <p className="font-mono text-xs text-pit-amber">◆ GLUTTON</p>
+      )}
 
       {me.alive && target && (
         <div className="space-y-1.5 border-l-2 border-pit-bone pl-2.5">
@@ -178,7 +185,7 @@ function Roster({
           >
             {me.point === target.id ? "TAKE FINGER BACK" : `POINT AT ${target.name}`}
           </button>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             {ACCUSE.map((c) => (
               <button
                 key={c.kind}
@@ -311,7 +318,7 @@ export function LiftHud({
           />
         </div>
         <div
-          className={`pit-scroll pointer-events-auto max-h-[42dvh] overflow-y-auto bg-pit-void/95 p-3 sm:max-h-none sm:shrink-0 sm:bg-pit-void/90 ${show("POINT")}`}
+          className={`pit-scroll pointer-events-auto max-h-[48dvh] overflow-y-auto bg-pit-void/95 p-3 sm:max-h-none sm:shrink-0 sm:bg-pit-void/90 ${show("POINT")}`}
         >
           <Roster view={view} act={act} selectedId={selectedId} onSelect={onSelect} />
         </div>

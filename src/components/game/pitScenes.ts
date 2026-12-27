@@ -674,9 +674,17 @@ export interface Tag {
   doomed?: boolean;
 }
 
+/** Text already on screen: centre x, baseline y, size. */
+export interface Placed {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /** Name tags that shuffle upward instead of overlapping. */
-export function drawTags(ctx: Ctx, tags: Tag[]): void {
-  const placed: { x: number; y: number; w: number; h: number }[] = [];
+export function drawTags(ctx: Ctx, tags: Tag[]): Placed[] {
+  const placed: Placed[] = [];
   ctx.textAlign = "center";
   for (const t of [...tags].sort((a, b) => b.y - a.y)) {
     const size = t.size ?? 13;
@@ -713,6 +721,7 @@ export function drawTags(ctx: Ctx, tags: Tag[]): void {
       placed.push({ x: t.x, y: by + bs / 2 + 5, w: bw, h: bs });
     }
   }
+  return placed;
 }
 
 export function drawBubble(
@@ -722,7 +731,9 @@ export function drawBubble(
   text: string,
   alpha: number,
   viewW: number,
-  accent: string = BONE
+  accent: string = BONE,
+  placed: Placed[] = [],
+  minY = 6
 ): void {
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
@@ -745,7 +756,17 @@ export function drawBubble(
   const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 18;
   const bh = lines.length * 16 + 10;
   const bx = Math.max(6, Math.min(viewW - bw - 6, x - bw / 2));
-  const by = y - bh - 8;
+  // Climb over names and other bubbles, but never up behind the HUD
+  let by = y - bh - 8;
+  for (let guard = 0; guard < 8; guard++) {
+    const hit = placed.find(
+      (p) => bx < p.x + p.w / 2 && bx + bw > p.x - p.w / 2 && by < p.y + 4 && by + bh + 8 > p.y - p.h
+    );
+    if (!hit) break;
+    by = hit.y - hit.h - bh - 9;
+  }
+  by = Math.max(minY, by);
+  placed.push({ x: bx + bw / 2, y: by + bh, w: bw, h: bh });
   ctx.fillStyle = "#e4e0d3";
   ctx.strokeStyle = "#0c0d0b";
   ctx.lineWidth = 2;

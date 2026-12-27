@@ -49,7 +49,7 @@ export function MuteButton() {
         setMuted(next);
         if (!next) pitAudio.playClick();
       }}
-      className="pointer-events-auto grid h-9 w-9 place-items-center border border-pit-border bg-pit-void/85 text-pit-bone hover:border-pit-bone"
+      className="pointer-events-auto grid h-11 w-11 place-items-center sm:h-9 sm:w-9 border border-pit-border bg-pit-void/85 text-pit-bone hover:border-pit-bone"
     >
       {muted ? <VolumeOffIcon /> : <VolumeOnIcon />}
     </button>
@@ -238,7 +238,7 @@ export function slabPhrase(view: PitView, floor: number, now: number): { text: s
   const at = order.indexOf(slab.floor);
   const mine = order.indexOf(floor);
   if (slab.here && slab.floor === floor) {
-    return { text: `SLAB IS HERE ${secs(slab.nextAt, now)}`, tone: "HERE" };
+    return { text: `SLAB LEAVES IN ${secs(slab.nextAt, now)}`, tone: "HERE" };
   }
   // Not in the order and nothing eaten yet: still on its way to the first stop
   const before = at < 0 && now < view.phaseStartedAt + RULES.SLAB_LEAD_MS + 1000;

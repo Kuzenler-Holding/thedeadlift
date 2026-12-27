@@ -99,7 +99,7 @@ export function ReckoningCard({ view }: { view: PitView }) {
               glutton ? "bg-pit-signal text-pit-void" : "bg-pit-blood text-pit-bone"
             }`}
           >
-            {glutton ? "WAS A GLUTTON" : "WAS NOT A GLUTTON"}
+            {`${thrown.id === view.me.id ? "YOU WERE" : "WAS"} ${glutton ? "A GLUTTON" : "NOT A GLUTTON"}`}
           </div>
         </>
       ) : (

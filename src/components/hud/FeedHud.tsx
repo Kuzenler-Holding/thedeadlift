@@ -2,7 +2,7 @@
 
 import React from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
-import { PlateIcon, SkullIcon } from "@/components/icons/PrisonIcons";
+import { SkullIcon } from "@/components/icons/PrisonIcons";
 import { RULES } from "@/game/rules";
 import type { PitView } from "@/game/types";
 import { Chat, ClimbGauge, Keycap, Stick, nameOf, secs, slabPhrase, useNow, type Act } from "./parts";
@@ -16,6 +16,7 @@ function ShaftStrip({ view, now }: { view: PitView; now: number }) {
   const onStrip = slab.floor >= 1 && slab.floor <= floors;
   return (
     <div className="absolute left-3 top-32 sm:left-5 sm:top-1/2 sm:-translate-y-1/2" aria-label={`You are on level ${view.me.floor} of ${floors}`}>
+      <div className="w-14 bg-pit-void/85 py-1 text-center font-mono text-xs text-pit-bone/80 sm:w-16">LEVEL</div>
       <div className="relative w-14 border border-pit-border bg-pit-void/85 sm:w-16">
         {view.floorViews.map((f) => (
           <div
@@ -82,11 +83,11 @@ function LifeBar({ view }: { view: PitView }) {
         )}
         <span className="flex items-center gap-0.5 text-pit-bone" aria-label={`${me.ateToday} plates eaten today`}>
           {me.ateToday === 0 ? (
-            <span className="text-pit-bone/80">NOT EATEN</span>
+            <span className="text-pit-amber">NOT EATEN</span>
           ) : (
-            Array.from({ length: me.ateToday }, (_, i) => (
-              <PlateIcon key={i} className={`h-4 w-4 ${i > 0 ? "text-pit-alarm" : ""}`} />
-            ))
+            <span className={me.ateToday > 1 ? "font-bold text-pit-alarm" : ""}>
+              ATE {me.ateToday} {me.ateToday === 1 ? "PLATE" : "PLATES"}
+            </span>
           )}
         </span>
       </div>
@@ -185,25 +186,27 @@ export function FeedHud({
       {me.alive && me.life <= RULES.LIFE_NIGHT && (
         <div className="pit-bleedout" aria-hidden="true" />
       )}
-      <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-1.5 px-14 pt-3 text-center sm:pt-4">
-        <div
-          className={`px-3 py-1 font-display text-xl uppercase leading-tight tracking-wide tabular-nums sm:text-3xl ${
-            phrase.tone === "HERE" ? "bg-pit-signal text-pit-void" : "bg-pit-void/85 text-pit-bone"
-          }`}
-        >
-          {me.alive ? phrase.text : view.slab.floor >= 1 && view.slab.floor <= view.floors ? `SLAB: LEVEL ${view.slab.floor}` : `LIFT RISES IN ${secs(view.phaseEndsAt, now)}`}
+      <div className="absolute inset-x-0 top-0 flex justify-center px-14 pt-3 text-center sm:pt-4">
+        <div className="flex w-full max-w-sm flex-col bg-pit-void/85 sm:w-auto sm:min-w-80">
+          <div
+            className={`px-3 py-1 font-display text-xl uppercase leading-tight tracking-wide tabular-nums sm:text-3xl ${
+              phrase.tone === "HERE" ? "bg-pit-signal text-pit-void" : "text-pit-bone"
+            }`}
+          >
+            {me.alive ? phrase.text : view.slab.floor >= 1 && view.slab.floor <= view.floors ? `SLAB: LEVEL ${view.slab.floor}` : `LIFT RISES IN ${secs(view.phaseEndsAt, now)}`}
+          </div>
+          <div className="flex items-center justify-center gap-3 px-3 py-1.5">
+            <span className="whitespace-nowrap font-mono text-xs font-bold text-pit-bone">
+              DAY {view.day}/{view.maxDays}
+            </span>
+            <ClimbGauge height={view.height} surface={view.surface} />
+          </div>
+          {me.alive && view.day === 1 && (
+            <p className="px-3 pb-2 font-mono text-[13px] leading-snug text-pit-bone">
+              {coachLine(view, ctx, phrase.tone)}
+            </p>
+          )}
         </div>
-        <div className="flex items-center gap-3 bg-pit-void/85 px-2 py-0.5">
-          <span className="whitespace-nowrap font-mono text-xs font-bold text-pit-bone">
-            DAY {view.day}/{view.maxDays}
-          </span>
-          <ClimbGauge height={view.height} surface={view.surface} />
-        </div>
-        {me.alive && view.day === 1 && (
-          <p className="mt-1 max-w-md bg-pit-void/85 px-2.5 py-1 font-mono text-[13px] text-pit-amber">
-            {coachLine(view, ctx, phrase.tone)}
-          </p>
-        )}
       </div>
 
       <ShaftStrip view={view} now={now} />
@@ -286,11 +289,14 @@ export function FeedHud({
   );
 }
 
+/** Sits under the scale on a phone lift, where the top of the screen is taken. */
 export function DeadBanner({ view }: { view: PitView }) {
   const death = view.players.find((p) => p.id === view.me.id)?.death;
   const cause = { THROWN: "THROWN OFF THE LIFT", FELL: "FELL INTO THE PIT", STARVED: "STARVED IN THE NIGHT" } as const;
   return (
-    <div className="absolute left-3 top-20 flex items-center gap-2 bg-pit-blood px-2.5 py-1.5 text-pit-bone sm:left-5 sm:top-5">
+    <div className={`absolute left-3 flex items-center gap-2 bg-pit-blood px-2.5 py-1.5 text-pit-bone sm:left-5 sm:top-4 ${
+        view.phase === "LIFT" ? "top-48" : "top-20"
+      }`}>
       <SkullIcon className="h-6 w-6" />
       <div>
         <div className="font-display text-base leading-none">YOU ARE DEAD</div>

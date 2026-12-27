@@ -13,16 +13,6 @@ function Svg({ className = "h-5 w-5", children }: PrisonIconProps & { children: 
   );
 }
 
-export function PlateIcon({ className }: PrisonIconProps) {
-  return (
-    <Svg className={className}>
-      <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 2a7 7 0 1 1 0 14 7 7 0 0 1 0-14Z" />
-      <circle cx="12" cy="12" r="4.4" />
-    </Svg>
-  );
-}
-
-/** An eaten plate. */
 export function BoneIcon({ className }: PrisonIconProps) {
   return (
     <Svg className={className}>

@@ -33,6 +33,7 @@ import {
   drawEdgeVignette,
   drawLift,
   drawTags,
+  type Placed,
   font,
   holeRing,
   type Actor,
@@ -812,7 +813,8 @@ function createPitScreen(
     };
   };
 
-  const drawBubbles = (view: PitView, list: Actor[], now: number) => {
+  const drawBubbles = (view: PitView, list: Actor[], now: number, placed: Placed[]) => {
+    const minY = view.phase === "LIFT" ? (width < 640 && !view.me.alive ? 244 : 180) : view.phase === "FEED" ? 130 : 60;
     const latest = new Map<string, (typeof view.chat)[number]>();
     for (const line of view.chat)
       if (now - line.at < BUBBLE_MS && line.floor >= 0) latest.set(line.fromId, line);
@@ -822,13 +824,13 @@ function createPitScreen(
       const a = list.find((p) => p.id === line.fromId);
       if (a) {
         const at = worldToScreen(a.x, a.y, proj, a.z + 100 * a.look.heightScale);
-        drawBubble(ctx, at.x, at.y, line.text, alpha, width);
+        drawBubble(ctx, at.x, at.y, line.text, alpha, width, undefined, placed, minY);
       } else if (view.phase === "FEED" && line.floor > 0 && line.floor !== myFloor) {
         // A voice from another cell travels through the shaft
         const above = line.floor < myFloor;
         const at = worldToScreen(0, above ? -120 : 30, proj, above ? 170 : 0);
         const text = `${above ? "▲" : "▼"} ${line.fromName}: ${line.text}`;
-        drawBubble(ctx, at.x, at.y, text, alpha, width, "#4d4a3f");
+        drawBubble(ctx, at.x, at.y, text, alpha, width, "#4d4a3f", placed, minY);
       }
     }
   };
@@ -908,8 +910,8 @@ function createPitScreen(
       drawBlackout(ctx, width, height, at.x, at.y, 175 * at.scale);
       named = named.filter((a) => a.isSelf || Math.hypot(a.x - self.x, a.y - self.y) < 105);
     } else drawTags(ctx, belowTags);
-    drawTags(ctx, named.map((a) => headTag(proj, a)));
-    drawBubbles(view, named, now);
+    if (view.phase === "WAKE") return;
+    drawBubbles(view, named, now, drawTags(ctx, named.map((a) => headTag(proj, a))));
   };
 
   /** Thrown inmate: shoved to the edge, over it, and down. */
@@ -1001,10 +1003,10 @@ function createPitScreen(
     });
 
     const size = width < 500 ? 12 : 13;
-    if (view.phase === "LIFT" || (reckoning && since < PUSH_AT)) drawPointing(view, size);
-    else drawTags(ctx, actors.map((a) => headTag(proj, a, size)));
+    // Once the verdict card is up, names behind it are only noise
+    const placed = view.phase === "LIFT" || (reckoning && since < PUSH_AT) ? drawPointing(view, size) : [];
     drawParticles(perf);
-    drawBubbles(view, actors, now);
+    if (view.phase === "LIFT") drawBubbles(view, actors, now, placed);
     ctx.restore();
 
     const left = view.phaseEndsAt - now;
@@ -1027,7 +1029,7 @@ function createPitScreen(
         drawAccusingArm(ctx, proj, from, to, from.isSelf ? "MINE" : to.id === doomed ? "DOOMED" : "NORMAL");
     }
     const selected = getProps().selectedId;
-    drawTags(
+    return drawTags(
       ctx,
       actors.map((a) => ({
         ...headTag(proj, a, size),

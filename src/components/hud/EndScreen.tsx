@@ -23,13 +23,13 @@ export function EndScreen({ view, act, leave }: { view: PitView; act: PitSession
   );
 
   return (
-    <div className="pit-scroll pointer-events-auto absolute inset-0 overflow-y-auto bg-pit-void/90">
-      <div className="mx-auto flex min-h-full max-w-5xl flex-col justify-center gap-6 px-4 py-14 sm:px-8">
+    <div className="pit-scroll pointer-events-auto absolute inset-0 overflow-y-auto bg-pit-void/95">
+      <div className="mx-auto flex min-h-full max-w-5xl flex-col justify-center gap-6 px-4 pt-14 sm:px-8 short:gap-4 short:pt-6">
         <header className="pit-slam">
           <div className={`font-mono text-sm font-bold ${iWon ? "text-pit-signal" : "text-pit-alarm"}`}>
             {iWon ? "YOU WON" : "YOU LOST"}
           </div>
-          <h1 className="font-display text-5xl uppercase leading-none text-pit-bone sm:text-8xl">
+          <h1 className="font-display text-5xl uppercase leading-none text-pit-bone sm:text-8xl short:text-6xl">
             {view.winner === "INMATES" ? "THE INMATES GOT OUT" : gluttons.length === 1 ? "THE GLUTTON WON" : "THE GLUTTONS WON"}
           </h1>
           <p className="mt-2 font-mono text-sm text-pit-bone/90 sm:text-base">{view.winReason}</p>
@@ -90,7 +90,7 @@ export function EndScreen({ view, act, leave }: { view: PitView; act: PitSession
           </ol>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="sticky bottom-0 flex flex-wrap items-center gap-3 bg-pit-void py-4">
           {isHost ? (
             <button
               type="button"

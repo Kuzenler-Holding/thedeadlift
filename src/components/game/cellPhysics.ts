@@ -78,9 +78,9 @@ export function cellProjection(w: number, h: number, cam: CameraState): RoomProj
 export function liftProjection(w: number, h: number, cam: CameraState): RoomProjection {
   return {
     cx: w * 0.5 - (w >= 900 ? 14 : 0) + cam.shakeX,
-    cy: h * (w < h ? 0.56 : 0.61) + cam.shakeY,
+    cy: h * (w < h ? 0.44 : h < 760 ? 0.64 : 0.61) + cam.shakeY,
     // Desktop panels sit on both sides; nobody may stand behind them
-    baseScale: Math.min((w >= 900 ? w - 430 : w) / 610, h / 530),
+    baseScale: Math.min((w >= 900 ? w - 430 : w) / 610, h / (h < 760 ? 570 : 530)),
     camX: 0,
     camY: 0,
   };

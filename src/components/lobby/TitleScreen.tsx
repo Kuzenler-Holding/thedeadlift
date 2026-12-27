@@ -78,7 +78,7 @@ export function TitleScreen({ mode, busy, error, create, join }: Pick<PitSession
 
   return (
     <>
-      <main className="pointer-events-none fixed inset-0 z-[56] flex items-center bg-gradient-to-r from-pit-void/90 via-pit-void/45 to-transparent p-6 sm:p-16">
+      <main className="pointer-events-none fixed inset-0 z-[56] flex items-end bg-gradient-to-t from-pit-void via-pit-void/85 via-60% to-transparent p-6 pb-10 sm:items-center sm:bg-gradient-to-r sm:from-pit-void/90 sm:via-pit-void/45 sm:via-50% sm:p-16">
         <div className="pointer-events-auto flex max-w-md flex-col gap-5">
           <div>
             <p className="font-mono text-xs uppercase tracking-[0.18em] text-pit-signal">{GAME_SUBTITLE}</p>
