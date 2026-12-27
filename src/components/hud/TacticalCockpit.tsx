@@ -9,6 +9,7 @@ import {
   type PactKind,
   type QuickPingText,
   type RepTier,
+  getHostileTargets,
 } from "@/config/game";
 import type {
   ClientPactView,
@@ -753,7 +754,7 @@ export function TacticalCockpit({
               <>
                 <span className="text-pit-border hidden xl:inline">·</span>
                 <span className="hidden xl:inline text-pit-bone">
-                  HOSTILE {room.totalHostileActs ?? 0}/{Math.ceil(room.totalCount * 1.25)}
+                  HOSTILE {room.totalHostileActs ?? 0}/{getHostileTargets(room.totalCount, room.maxDays).dominance}
                 </span>
               </>
             )}
@@ -1187,7 +1188,7 @@ export function TacticalCockpit({
               )}
               {selfAlignment === "RAVAGERS" && (
                 <span className="border border-pit-blood/70 px-1 py-0.5 text-pit-bone sm:hidden">
-                  {room.totalHostileActs ?? 0}/{Math.ceil(room.totalCount * 1.25)}
+                  {room.totalHostileActs ?? 0}/{getHostileTargets(room.totalCount, room.maxDays).dominance}
                 </span>
               )}
               {room.self.hasGrudgeOnCellmate && (

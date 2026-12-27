@@ -1113,6 +1113,8 @@ export function ConcreteCellCanvas({
 
       // Collect characters to Y-sort around the table
       const drawEntities: { sortY: number; draw: () => void }[] = [];
+      const labelSpots: { x: number; y: number }[] = [];
+      const selfIsGlutton = r?.self.subRole === "GLUTTON" || r?.self.role === "GLUTTON";
 
       // Collect active dishes for table
       const dishesToDraw: ClientSlabDishView[] =
@@ -1145,7 +1147,16 @@ export function ConcreteCellCanvas({
           perfNow,
           r?.self.role === "SMUGGLER" || r?.self.subRole === "SMUGGLER",
           Boolean(r?.slab.scrapedThisDrop),
-          rationsRemaining
+          rationsRemaining,
+          {
+            energyGain:
+              (r?.self.alignment === "RAVAGERS"
+                ? GAME_CONFIG.OVEREAT_RAVAGER_ENERGY
+                : GAME_CONFIG.OVEREAT_ORDER_ENERGY) + (selfIsGlutton ? 15 : 0),
+            trustLoss: selfIsGlutton
+              ? GAME_CONFIG.TRUST_GLUTTON_STEAL_PENALTY
+              : GAME_CONFIG.TRUST_STEAL_PENALTY,
+          }
         );
       };
 
@@ -1440,12 +1451,19 @@ export function ConcreteCellCanvas({
             }
           }
 
+          // Inmates standing on the same spot get stacked name tags
+          const labelLift = labelSpots.filter(
+            (spot) => Math.abs(spot.x - drawX) < 44 && Math.abs(spot.y - drawY) < 16
+          ).length;
+          labelSpots.push({ x: drawX, y: drawY });
+
           drawEntities.push({
             sortY: drawY,
             draw: () =>
               drawInmateCharacter(ctx, proj, {
                 x: drawX,
                 y: drawY,
+                labelLift,
                 facing: drawFacing,
                 pose: effectivePose,
                 nickname: p.nickname,
@@ -2517,7 +2535,7 @@ function drawCentralShaftAbyss(
   // Diegetic central shaft [G] PASS DOWN prompt during LOCKDOWN
   if (opts.showPassDownPrompt) {
     const mid = worldToScreen(0, 12, proj, 16);
-    const label = "[G] PASS DOWN";
+    const label = keyHint("[G] PASS DOWN", "PASS DOWN");
     const sub = `CLICK HOLE · +${GAME_CONFIG.TRUST_PASS_DOWN} TRST`;
     ctx.save();
     ctx.font = "700 11px var(--font-mono), monospace";
@@ -2548,6 +2566,14 @@ function drawCentralShaftAbyss(
 /*                 CIRCULAR ELEVATOR SLAB & BANQUET PLATTERS                  */
 /* -------------------------------------------------------------------------- */
 
+let coarsePointer: boolean | null = null;
+
+/** Keyboard hint on desktop, touch wording on phones and tablets. */
+function keyHint(keyboard: string, touch: string): string {
+  coarsePointer ??= window.matchMedia("(pointer: coarse)").matches;
+  return coarsePointer ? touch : keyboard;
+}
+
 function drawBanquetSlab(
   ctx: CanvasRenderingContext2D,
   proj: RoomProjection,
@@ -2563,7 +2589,8 @@ function drawBanquetSlab(
   perfNow: number,
   isSmuggler: boolean,
   scrapedThisDrop: boolean,
-  rationsRemaining: number
+  rationsRemaining: number,
+  theft: { energyGain: number; trustLoss: number }
 ): void {
   const slabRx = CELL_WORLD.SHAFT_RADIUS_X;
   const slabRy = CELL_WORLD.SHAFT_RADIUS_Y;
@@ -2749,10 +2776,15 @@ function drawBanquetSlab(
           perkParts.push(`${dish.effectivePotencyPct}% POT`);
         }
       } else {
+        // The dish carries its owner's values; a rival's plate pays out differently
+        const rival = !dish.isOwnDish && Boolean(dish.ownerLabel);
+        const energyGain = rival ? theft.energyGain : (dish.energyGain ?? 0);
+        const hpGain = rival ? GAME_CONFIG.OVEREAT_HP_GAIN : dish.hpGain;
+        const trustDelta = rival ? -theft.trustLoss : dish.isOwnDish ? (dish.trustDelta ?? 0) : 0;
         perkParts.push(`+${dish.hungerGain} HGR`);
-        if ((dish.energyGain ?? 0) > 0) perkParts.push(`+${dish.energyGain} ENR`);
-        if (dish.hpGain > 0) perkParts.push(`+${dish.hpGain} HP`);
-        if ((dish.trustDelta ?? 0) > 0) perkParts.push(`+${dish.trustDelta} TRST`);
+        if (energyGain > 0) perkParts.push(`+${energyGain} ENR`);
+        if (hpGain > 0) perkParts.push(`+${hpGain} HP`);
+        if (trustDelta !== 0) perkParts.push(`${trustDelta > 0 ? "+" : ""}${trustDelta} TRST`);
       }
 
       const badge = drink
@@ -2779,10 +2811,10 @@ function drawBanquetSlab(
         perks: perkParts.join(" · "),
         sub: drink
           ? reachable
-            ? "[E] DRINK"
+            ? keyHint("[E] DRINK", "TAP TO DRINK")
             : "CLICK TO WALK & DRINK"
           : reachable
-            ? "[E] EAT · [R] POCKET"
+            ? keyHint("[E] EAT · [R] POCKET", "TAP TO EAT")
             : "CLICK TO WALK & EAT",
         color: hovered ? "#b8c94a" : dish.isOwnDish ? "#b8c94a" : "#e4e0d3",
         poisonedBySelf: Boolean(dish.poisonedBySelf),
@@ -2809,7 +2841,7 @@ function drawBanquetSlab(
       x: clochePt.x,
       y: clochePt.y - 32 * clochePt.scale,
       text: isSmuggler ? "YOUR CONTRABAND CLOCHE" : "SEALED CLOCHE (+25 HP)",
-      sub: isSmuggler ? "LEAVE SEALED!" : "[G] CRACK OPEN",
+      sub: isSmuggler ? "LEAVE SEALED!" : keyHint("[G] CRACK OPEN", "TAP TO CRACK OPEN"),
       color: "#d4a72c",
     };
   } else if (
@@ -2821,7 +2853,7 @@ function drawBanquetSlab(
     promptToDraw = {
       x: clochePt.x,
       y: clochePt.y - 28 * clochePt.scale,
-      text: "[E] SCRAPE TRAY",
+      text: keyHint("[E] SCRAPE TRAY", "TAP TO SCRAPE"),
       perks: `+${GAME_CONFIG.SCRAPE_HUNGER_GAIN} HGR SCRAP`,
       sub: "CLICK EMPTY SLAB",
       color: "#d4a72c",
@@ -3344,6 +3376,7 @@ function drawInmateCharacter(
     facing: PlayerFacing;
     pose: "IDLE" | "WALK" | "EAT" | "STRIKE" | "RESTRAINED" | "DEAD";
     nickname: string;
+    labelLift?: number;
     appearance: InmateAppearance;
     walkCycle: number;
     isSelf: boolean;
@@ -3866,7 +3899,7 @@ function drawInmateCharacter(
     const displayTag = `${opts.nickname}${repSuffix}`;
     ctx.textAlign = "center";
     ctx.font = `700 ${Math.max(9, Math.round(10 * s))}px var(--font-mono), monospace`;
-    const tagY = headY - 18.5 * s;
+    const tagY = headY - (18.5 + 13 * (opts.labelLift ?? 0)) * s;
     ctx.fillStyle = "rgba(8, 10, 9, 0.72)";
     ctx.fillText(displayTag, 1, tagY + 1);
     ctx.fillStyle = opts.isSelf

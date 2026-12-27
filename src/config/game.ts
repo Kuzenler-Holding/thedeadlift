@@ -650,3 +650,70 @@ export function getTablePerimeterSpot(
 
   return { x: clamped.x, y: clamped.y, facing };
 }
+
+// ---------------------------------------------------------------------------
+// Hostile-act targets (RAVAGERS win condition, DEC-020)
+// ---------------------------------------------------------------------------
+
+// Calibrated against 5-day bot matches (`npm run sim`).
+/** Team hostile acts per starting RAVAGER needed to win while they hold parity. */
+export const HOSTILE_PARITY_PER_RAVAGER = 6;
+/** Team hostile acts per starting RAVAGER that wins even without parity. */
+export const HOSTILE_DOMINANCE_PER_RAVAGER = 8;
+/** Subtracted from the RAVAGER head count: small cells steal less per head. */
+export const HOSTILE_RAVAGER_OFFSET = 0.5;
+/** Match length the rates are written for. */
+export const HOSTILE_BASE_DAYS = 5;
+/**
+ * Share of `maxDays / HOSTILE_BASE_DAYS - 1` added to the targets. Below 1
+ * because deaths leave fewer thieves on the later days of long matches.
+ */
+export const HOSTILE_DAY_SCALING = 0.1;
+
+export function getHostileTargets(
+  totalPlayers: number,
+  maxDays: number
+): { parity: number; dominance: number } {
+  const ravagers = Math.floor(totalPlayers / 2) - HOSTILE_RAVAGER_OFFSET;
+  const days = 1 + (maxDays / HOSTILE_BASE_DAYS - 1) * HOSTILE_DAY_SCALING;
+  const target = (perRavager: number) =>
+    Math.max(1, Math.ceil(ravagers * perRavager * days - 1e-9));
+  return {
+    parity: target(HOSTILE_PARITY_PER_RAVAGER),
+    dominance: target(HOSTILE_DOMINANCE_PER_RAVAGER),
+  };
+}
+
+/** Only RAVAGERS' acts feed the team total: ORDER theft never helps them win. */
+export function teamHostileGain(alignment: AlignmentId | undefined): 0 | 1 {
+  return alignment === "RAVAGERS" ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Secret isolation
+// ---------------------------------------------------------------------------
+
+// What OTHER inmates may read in `lastAction`: covert acts, theft, poison state
+// and attack motive are replaced with wording shared by innocent acts.
+export function projectPublicLastAction(
+  lastAction: string,
+  brawlUsedThisLockdown: boolean
+): string {
+  if (/^ATE (OWN|RIVAL|EMPTY SEAT) DISH$/.test(lastAction)) return "ATE PLATE";
+  if (lastAction.startsWith("AMBUSHED ")) {
+    const verb = brawlUsedThisLockdown ? "BRAWLED" : "SHOVED";
+    return `${verb} ${lastAction.slice("AMBUSHED ".length)}`;
+  }
+  if (lastAction === "AMBUSH STRIKE") return "CROWBAR STRIKE";
+  if (lastAction === "TOOK PILLS (CURED)") return "TOOK PILLS";
+  if (
+    /^(LACED |PACT -> |CCTV PEEK |SNAGGED |POISONED \()/.test(lastAction) ||
+    lastAction === "TENDED PLATES" ||
+    lastAction === "STASHED UNSEALED PLATE" ||
+    lastAction === "FORCE-ATE PLATE" ||
+    lastAction === "RESTED AT BUNK"
+  ) {
+    return "WAITING";
+  }
+  return lastAction;
+}

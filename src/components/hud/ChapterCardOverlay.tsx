@@ -8,6 +8,7 @@ import {
   formatDayCode,
   type AlignmentId,
   type SubRoleId,
+  getHostileTargets,
 } from "@/config/game";
 import type { ClientRoomState, GameActions, RoleId } from "@/types/game";
 import {
@@ -169,7 +170,7 @@ export function ChapterCardOverlay({
               </p>
               {alignment === "RAVAGERS" && (
                 <div className="text-[10px] uppercase tracking-wider text-pit-amber tabular-nums pt-0.5">
-                  QUOTA: {room.totalHostileActs ?? 0}/{Math.ceil(room.totalCount * 1.25)} TEAM · {room.self.hostileActs ?? 0}/2 SELF
+                  QUOTA: {room.totalHostileActs ?? 0}/{getHostileTargets(room.totalCount, room.maxDays).dominance} TEAM · {room.self.hostileActs ?? 0}/2 SELF
                 </div>
               )}
             </div>

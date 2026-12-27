@@ -36,6 +36,16 @@ npm run dev
 
 ---
 
+### 3. Checks
+
+```bash
+npm test           # full simulated matches, scheduler, items, secret isolation
+npm run typecheck
+npm run sim        # bot balance report (win rates, survivors, causes of death)
+```
+
+---
+
 ## Free Production Deployment (Convex + Vercel)
 
 1. **Deploy Convex backend:**
@@ -45,7 +55,7 @@ npm run dev
    Copy the generated production deployment URL (`https://<your-deployment>.convex.cloud`).
 
 2. **Deploy Next.js frontend to Vercel:**
-   - Import `Kuzenler-Holding/cakma_platform` into Vercel (zero-config Next.js App Router).
+   - Import `Kuzenler-Holding/thedeadlift` into Vercel (zero-config Next.js App Router).
    - Add environment variables (see [`.env.example`](./.env.example)):
      - `NEXT_PUBLIC_CONVEX_URL` = your production Convex URL *(optional for solo bot preview; required for live multiplayer rooms)*.
      - `CONVEX_DEPLOY_KEY` = Convex deploy key *(optional, for automated `npx convex deploy --cmd 'npm run build'` builds in Vercel/CI)*.
@@ -57,7 +67,7 @@ npm run dev
 ## Repository Docs & Shared Contracts
 - [`AGENTS.md`](./AGENTS.md) — Root rules auto-discovered by every teammate's Antigravity agent.
 - [`specs/DESIGN_SPEC.md`](./specs/DESIGN_SPEC.md) — Authoritative UI tokens, state machine diagram, and balance math.
-- [`specs/DECISIONS_LOG.md`](./specs/DECISIONS_LOG.md) — Locked decisions (`DEC-001`–`DEC-009`).
+- [`specs/DECISIONS_LOG.md`](./specs/DECISIONS_LOG.md) — Locked decisions (`DEC-001`–`DEC-022`).
 - [`specs/ROADMAP.md`](./specs/ROADMAP.md) — Phased milestones and parallel track ownership.
 - [`src/config/game.ts`](./src/config/game.ts) — Single source of truth for `GAME_TITLE` and balance constants.
 - [`convex/schema.ts`](./convex/schema.ts) — Authoritative Convex schema contract.

@@ -87,33 +87,38 @@ Phased delivery plan from Decision Gate to free serverless production deployment
 
 ---
 
-## Phase 3B — Visual 2D Game World, Character Movement & Daily Food Table Overhaul *(In Progress — `feat/visual-2d-cell-game`)*
-- [ ] Replace text/chip dashboard with full-viewport `100dvh` **2D Concrete Cell Canvas** (`src/components/game/ConcreteCellCanvas.tsx`) matching Screenshot 2's symmetrical high-angle 3/4 perspective (converging wet concrete walls, back bunk bed, right-wall sink/mirror/toilet, warm upper-right grate light, cold overhead shaft beam, dust motes, CCTV `REC` LED).
-- [ ] Build **Smart Room-Anchored Dead-Zone Camera** (`src/components/game/cellPhysics.ts`) that stays centered on the table by default and smoothly pans to reveal corners/walls when moving near edges.
-- [ ] Animate **physically descending/ascending Banquet Slab** through the central rectangular shaft cutout (with hydraulic lock shake, dust puff, and abyss clipping).
-- [ ] Implement **Daily Generated Food Table** (`tableDishes` in `src/config/game.ts`, `convex/schema.ts`, `convex/game.ts`, `src/lib/localEngine.ts`): distinct 2D dishes per Day + sealed silver Cloche (`CONTRABAND TRAY`); eaten dishes turn into scraped dirty plates/gnawed bones for lower floors.
-- [ ] Add **2D Character Movement & Direct In-Room Interaction** (`WASD`/Arrows/Click-to-walk, walk around table perimeter, press `E`/Left-Click directly on dishes to eat, `R`/Right-Click to pocket/hoard, `G`/Click Cloche to breach — zero zoom modal).
-- [ ] Upgrade **Bot Spatial AI** (`convex/bots.ts` + `src/lib/localEngine.ts`) so bots walk to specific dishes, hunch over eating, and approach cellmates for melee/restraint actions.
-- [ ] Strip AI-slop cards/chips from **Title Screen** (animated cell backdrop + *L4D2* campaign menu), **Pre-Match Holding Cell** (walkable 2D holding room + **`5 / 7 / 10` Fixed Days selector** + 5-icon weapon belt), **Minimal L4D2 Corner HUD**, **diegetic world speech bubbles**, **`[C]` CCTV PiP**, and **visible sedation gas blackout (`PURGE`)**.
+## Phase 3B — Visual 2D Game World, Character Movement & Daily Food Table Overhaul *(Completed 2026-12-27)*
+- [x] Replace text/chip dashboard with full-viewport `100dvh` **2D Concrete Cell Canvas** (`src/components/game/ConcreteCellCanvas.tsx`) matching Screenshot 2's symmetrical high-angle 3/4 perspective (converging wet concrete walls, back bunk bed, right-wall sink/mirror/toilet, warm upper-right grate light, cold overhead shaft beam, dust motes, CCTV `REC` LED).
+- [x] Build **Smart Room-Anchored Dead-Zone Camera** (`src/components/game/cellPhysics.ts`) that stays centered on the table by default and smoothly pans to reveal corners/walls when moving near edges.
+- [x] Animate **physically descending/ascending Banquet Slab** through the central rectangular shaft cutout (with hydraulic lock shake, dust puff, and abyss clipping).
+- [x] Implement **Daily Generated Food Table** (`tableDishes` in `src/config/game.ts`, `convex/schema.ts`, `convex/game.ts`, `src/lib/localEngine.ts`): distinct 2D dishes per Day + sealed silver Cloche (`CONTRABAND TRAY`); eaten dishes turn into scraped dirty plates/gnawed bones for lower floors.
+- [x] Add **2D Character Movement & Direct In-Room Interaction** (`WASD`/Arrows/Click-to-walk, walk around table perimeter, press `E`/Left-Click directly on dishes to eat, `R`/Right-Click to pocket/hoard, `G`/Click Cloche to breach — zero zoom modal).
+- [x] Upgrade **Bot Spatial AI** (`convex/bots.ts` + `src/lib/localEngine.ts`) so bots walk to specific dishes, hunch over eating, and approach cellmates for melee/restraint actions.
+- [x] Strip AI-slop cards/chips from **Title Screen** (animated cell backdrop + *L4D2* campaign menu), **Pre-Match Holding Cell** (walkable 2D holding room + **`5 / 7 / 10` Fixed Days selector** + 5-icon weapon belt), **Minimal L4D2 Corner HUD**, **diegetic world speech bubbles**, **`[C]` CCTV PiP**, and **visible sedation gas blackout (`PURGE`)**.
 
 ---
 
-## Phase 4 — Playtesting, Hardening & Balance *(Track D)*
-- [ ] Multi-tab / same-LAN human + bot playtest across 4, 5, 8, and 12 inmate configurations (verify even & odd Solo Cell rounds).
-- [ ] Convex scheduler idempotency & race-condition audit (guard every scheduled tick with `phaseToken` / `expectedVersion`).
-- [ ] Verify `WINCH CABLE` floor-swap invariants, `TAINTED CAN` delayed damage timing, `ZIP-TIES` / `CROWBAR` intimidate lockouts, and Smuggler death handling.
-- [ ] Verify zero-leak client queries (inmates cannot inspect hidden Smuggler role, poisoned ration flags, or non-adjacent intercom feeds via network tab).
-- [ ] Anti-slop UI audit, theme-separation audit (zero zombie/quarantine lore), keyboard/focus usability, and mute toggle check.
+## Phase 4 — Playtesting, Hardening & Balance *(Track D — automated part completed 2026-12-27)*
+- [x] Simulated full matches for 4, 5, 8 and 12 inmates, even and odd Solo Cell rounds (`npm test`).
+- [ ] Human playtest: 2+ people on separate devices play one match from lobby to dossier.
+- [x] Convex scheduler idempotency & race-condition audit (`tests/convex/scheduler.test.ts`).
+- [x] `WINCH CABLE`, `TAINTED CAN`, `ZIP-TIES`, `CROWBAR` and Smuggler death rules (`tests/convex/items.test.ts`).
+- [x] Zero-leak client queries (`tests/convex/secrets.test.ts`).
+- [x] Anti-slop UI audit, theme audit, keyboard/focus usability, mute toggle.
+- [x] Balance: `RAVAGERS` win 43-46% of 5-day bot matches at 5, 8 and 12 inmates (`npm run sim`, `DEC-022`).
+
+**Known gaps:** 10-day matches lean to `ORDER` (28% `RAVAGERS` wins at 8 inmates). Targets are calibrated on bots, so revisit them after the human playtest.
 
 **Exit Criteria:** Zero P0/P1 bugs, verified secret-info isolation, balanced 5-day tension curve.
 
 ---
 
-## Phase 5 — Free Production Deployment *(Track D)*
-- [ ] Run `npx convex deploy` for production Convex backend.
-- [ ] Deploy Next.js frontend to Vercel with `NEXT_PUBLIC_CONVEX_URL` configured.
-- [ ] Attach custom domain (optional once title/domain locked).
-- [ ] Finalize `README.md` with exact local dev (`npx convex dev` + `npm run dev`) and prod deploy commands.
+## Phase 5 — Free Production Deployment *(Track D — live at https://thedeadlift.vercel.app)*
+- [x] Production Convex backend exists and the live frontend points at it (checked 2026-12-27).
+- [x] Next.js frontend on Vercel with `NEXT_PUBLIC_CONVEX_URL` configured.
+- [ ] Confirm the Convex functions redeploy together with the frontend after the Phase 4 merge.
+- [ ] Attach custom domain (optional).
+- [x] `README.md` covers local dev, checks and production deploy.
 
 **Exit Criteria:** Live public/shared URL running real-time multiplayer matches smoothly on free tiers.
 

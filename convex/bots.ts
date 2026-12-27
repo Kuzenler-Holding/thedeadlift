@@ -13,6 +13,7 @@ import {
   GAME_CONFIG,
   type PactKind,
   type QuickPingText,
+  teamHostileGain,
 } from "../src/config/game";
 import {
   addBloodyFloor,
@@ -683,7 +684,8 @@ export const runBotTick = internalMutation({
             }
             if (gate.isAmbush) {
               bot.hostileActs = (bot.hostileActs ?? 0) + 1;
-              room.totalHostileActs = (room.totalHostileActs ?? 0) + 1;
+              room.totalHostileActs =
+                (room.totalHostileActs ?? 0) + teamHostileGain(bot.alignment);
               bot.bloodStained = true;
               bot.repTier = "FLAGGED";
               bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
@@ -945,7 +947,8 @@ export const runBotTick = internalMutation({
                 : -GAME_CONFIG.TRUST_STEAL_PENALTY;
               bot.codeBroken = true;
               bot.hostileActs = (bot.hostileActs ?? 0) + 1;
-              room.totalHostileActs = (room.totalHostileActs ?? 0) + 1;
+              room.totalHostileActs =
+                (room.totalHostileActs ?? 0) + teamHostileGain(bot.alignment);
               if (isGlutton) bot.gluttonQuota = (bot.gluttonQuota ?? 0) + 1;
               bot.lastAction = "ATE RIVAL DISH";
             } else {
@@ -1551,7 +1554,8 @@ export const runBotTick = internalMutation({
             }
             if (crowbarGate.isAmbush) {
               bot.hostileActs = (bot.hostileActs ?? 0) + 1;
-              room.totalHostileActs = (room.totalHostileActs ?? 0) + 1;
+              room.totalHostileActs =
+                (room.totalHostileActs ?? 0) + teamHostileGain(bot.alignment);
             }
             if (markBlood) {
               bot.bloodStained = true;
@@ -1698,7 +1702,8 @@ export const runBotTick = internalMutation({
             }
             if (brawlGate.isAmbush) {
               bot.hostileActs = (bot.hostileActs ?? 0) + 1;
-              room.totalHostileActs = (room.totalHostileActs ?? 0) + 1;
+              room.totalHostileActs =
+                (room.totalHostileActs ?? 0) + teamHostileGain(bot.alignment);
             }
             if (markBlood) {
               bot.bloodStained = true;

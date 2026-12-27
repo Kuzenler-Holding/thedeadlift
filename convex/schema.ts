@@ -184,6 +184,7 @@ export default defineSchema({
     winnerTags: v.optional(v.array(v.string())),
     // Additive V3 optional fields
     totalHostileActs: v.optional(v.number()),
+    publicHostileActs: v.optional(v.number()),
     smugglerEnabled: v.optional(v.boolean()),
     activePacts: v.optional(v.array(pactValidator)),
   }).index("by_code", ["code"]),

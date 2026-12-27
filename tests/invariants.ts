@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import { getHostileTargets } from "../src/config/game";
 import type { Match } from "./helpers";
 
 const within = (v: number, lo: number, hi: number, what: string) =>
@@ -81,7 +82,8 @@ export function checkOutcome(room: any, players: any[]) {
   const order = alive.filter((p) => p.alignment === "ORDER").length;
   const ravagers = alive.length - order;
   const acts = room.totalHostileActs;
-  const n = players.length;
+  const { parity, dominance } = getHostileTargets(players.length, room.maxDays);
+  const ravagersWin = ravagers > 0 && acts >= parity && (ravagers >= order || acts >= dominance);
   switch (room.winnerType) {
     case "SMUGGLER":
       expect(players.find((p) => p.role === "SMUGGLER")?.alive).toBe(true);
@@ -96,13 +98,13 @@ export function checkOutcome(room: any, players: any[]) {
       if (order === 0) expect(room.day).toBeGreaterThanOrEqual(3);
       else {
         expect(room.day).toBe(room.maxDays);
-        expect(ravagers > 0 && acts >= n && (ravagers >= order || acts >= Math.ceil(n * 1.25))).toBe(true);
+        expect(ravagersWin).toBe(true);
       }
       break;
     case "ORDER_WIN":
       expect(room.day).toBe(room.maxDays);
       expect(alive.length).toBeGreaterThan(1);
-      expect(ravagers > 0 && acts >= n && (ravagers >= order || acts >= Math.ceil(n * 1.25))).toBe(false);
+      expect(ravagersWin).toBe(false);
       break;
     default:
       throw new Error(`unexpected winnerType ${room.winnerType}`);

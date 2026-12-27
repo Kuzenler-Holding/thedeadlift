@@ -47,6 +47,9 @@ import {
   type TableItemKind,
   type ThermalMode,
   MAX_DAYS_OPTIONS,
+  getHostileTargets,
+  projectPublicLastAction,
+  teamHostileGain,
 } from "../src/config/game";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
@@ -1289,6 +1292,7 @@ function evaluateEndOutcomes(
   const aliveOrder = alivePlayers.filter((p) => (p.alignment ?? "ORDER") === "ORDER").length;
   const aliveRavagers = alivePlayers.filter((p) => p.alignment === "RAVAGERS").length;
   const totalHostileActs = room.totalHostileActs ?? 0;
+  const targets = getHostileTargets(totalPlayers, getEffectiveMaxDays(room));
   const winnerTags: string[] = [];
   let finalWinnerType: WinnerType = winnerType;
 
@@ -1297,8 +1301,8 @@ function evaluateEndOutcomes(
       finalWinnerType = "ALL_DEAD";
     } else if (
       aliveRavagers > 0 &&
-      totalHostileActs >= totalPlayers &&
-      (aliveRavagers >= aliveOrder || totalHostileActs >= Math.ceil(totalPlayers * 1.25))
+      totalHostileActs >= targets.parity &&
+      (aliveRavagers >= aliveOrder || totalHostileActs >= targets.dominance)
     ) {
       finalWinnerType = "RAVAGERS_WIN";
     } else {
@@ -1431,9 +1435,9 @@ function evaluateEndOutcomes(
     const lone = alivePlayers[0];
     summary = `${lone?.nickname ?? "UNKNOWN"} IS THE LAST INMATE BREATHING IN THE CONCRETE PIT.`;
   } else if (finalWinnerType === "RAVAGERS_WIN") {
-    summary = `RAVAGERS TAKE THE PIT // ${aliveRavagers}V${aliveOrder} ALIVE, ${totalHostileActs}/${totalPlayers} HOSTILE ACTS (${formatDayCode(room.day)}).`;
+    summary = `RAVAGERS TAKE THE PIT // ${aliveRavagers}V${aliveOrder} ALIVE, ${totalHostileActs}/${targets.parity} HOSTILE ACTS (${formatDayCode(room.day)}).`;
   } else {
-    summary = `THE ORDER HOLDS THE PIT // ${aliveOrder}V${aliveRavagers} ALIVE, ${totalHostileActs}/${totalPlayers} HOSTILE ACTS (${formatDayCode(room.day)}).`;
+    summary = `THE ORDER HOLDS THE PIT // ${aliveOrder}V${aliveRavagers} ALIVE, ${totalHostileActs}/${targets.parity} HOSTILE ACTS (${formatDayCode(room.day)}).`;
   }
 
   return {
@@ -1716,7 +1720,7 @@ export async function executeQuickPingCore(
     throw new ConvexError("INMATE CANNOT PING");
   }
 
-  const text = `[PING] ${ping}`;
+  const text: string = ping;
   if (player.floor > 1) {
     await ctx.db.insert("messages", {
       roomId: room._id,
@@ -2036,7 +2040,8 @@ export async function executeFrameDishesCore(
     GAME_CONFIG.MAX_ENERGY
   );
   const nextHostile = (player.hostileActs ?? 0) + 1;
-  const nextRoomHostile = (room.totalHostileActs ?? 0) + 1;
+  const nextRoomHostile =
+      (room.totalHostileActs ?? 0) + teamHostileGain(player.alignment);
 
   room.tableDishes = nextDishes;
   room.manifest = manifest;
@@ -2268,7 +2273,7 @@ async function evaluateActivePactsAtPurge(
       }
     } else {
       nextPacts.push({ ...pact, status: "BROKEN" });
-      addedHostileActs += 1;
+      addedHostileActs += teamHostileGain(toP.alignment);
       const nextTrust = clamp(
         (toP.trust ?? GAME_CONFIG.START_TRUST) - GAME_CONFIG.TRUST_BREAK_PACT,
         0,
@@ -2423,7 +2428,8 @@ export async function resolveThermalForPlayer(
       (player.gluttonQuota ?? 0) +
       (player.subRole === "GLUTTON" || player.role === "GLUTTON" ? 1 : 0);
     const nextHostile = (player.hostileActs ?? 0) + 1;
-    const nextRoomHostile = (room.totalHostileActs ?? 0) + 1;
+    const nextRoomHostile =
+      (room.totalHostileActs ?? 0) + teamHostileGain(player.alignment);
     room.totalHostileActs = nextRoomHostile;
 
     await ctx.db.patch(room._id, {
@@ -2654,6 +2660,7 @@ export const createRoom = mutation({
       manifest: [],
       readyPlayerIds: [],
       totalHostileActs: 0,
+      publicHostileActs: 0,
       smugglerEnabled: false,
       activePacts: [],
     })) as RoomId;
@@ -3040,6 +3047,7 @@ export const startMatch = mutation({
       manifest,
       readyPlayerIds: [],
       totalHostileActs: 0,
+      publicHostileActs: 0,
       activePacts: [],
     });
 
@@ -3647,6 +3655,7 @@ export const advancePhase = internalMutation({
         manifest,
         activePacts: nextPacts,
         totalHostileActs: nextRoomHostile,
+        publicHostileActs: nextRoomHostile,
         thermalEndsAt: undefined,
         lockdownOriginalEndsAt: undefined,
         readyPlayerIds: [],
@@ -3927,7 +3936,7 @@ export const takeRation = mutation({
           : -GAME_CONFIG.TRUST_STEAL_PENALTY;
         nextCodeBroken = true;
         nextHostile += 1;
-        nextRoomHostile += 1;
+        nextRoomHostile += teamHostileGain(player.alignment);
         if (isGlutton) nextQuota += 1;
         actionText = "ATE RIVAL DISH";
       } else {
@@ -4426,7 +4435,9 @@ export const shoveCellmate = mutation({
     const nextUnprovoked =
       (player.unprovokedStrikes ?? 0) + (gate.isUnprovoked ? 1 : 0);
     const nextHostile = (player.hostileActs ?? 0) + (gate.isAmbush ? 1 : 0);
-    const nextRoomHostile = (room.totalHostileActs ?? 0) + (gate.isAmbush ? 1 : 0);
+    const nextRoomHostile =
+      (room.totalHostileActs ?? 0) +
+      (gate.isAmbush ? teamHostileGain(player.alignment) : 0);
     const st = getStats(player);
     const melee = computeMeleeSpot(cellmate);
 
@@ -4637,7 +4648,9 @@ export const brawlCellmate = mutation({
     const nextUnprovoked =
       (player.unprovokedStrikes ?? 0) + (gate.isUnprovoked ? 1 : 0);
     const nextHostile = (player.hostileActs ?? 0) + (gate.isAmbush ? 1 : 0);
-    const nextRoomHostile = (room.totalHostileActs ?? 0) + (gate.isAmbush ? 1 : 0);
+    const nextRoomHostile =
+      (room.totalHostileActs ?? 0) +
+      (gate.isAmbush ? teamHostileGain(player.alignment) : 0);
     const markBlood = gate.isAmbush || gate.isUnprovoked;
     const st = getStats(player);
     const melee = computeMeleeSpot(cellmate);
@@ -5209,7 +5222,9 @@ export const useItem = mutation({
       const nextUnprovoked =
         (player.unprovokedStrikes ?? 0) + (gate.isUnprovoked ? 1 : 0);
       const nextHostile = (player.hostileActs ?? 0) + (gate.isAmbush ? 1 : 0);
-      const nextRoomHostile = (room.totalHostileActs ?? 0) + (gate.isAmbush ? 1 : 0);
+      const nextRoomHostile =
+      (room.totalHostileActs ?? 0) +
+      (gate.isAmbush ? teamHostileGain(player.alignment) : 0);
       const markBlood = gate.isAmbush || gate.isUnprovoked;
       const usedWarrant = gate.reason === "JUSTICE WARRANT";
       const st = getStats(player);
@@ -5702,37 +5717,13 @@ export const resetMatch = mutation({
       manifest: [],
       readyPlayerIds: [],
       totalHostileActs: 0,
+      publicHostileActs: 0,
       activePacts: [],
     });
 
     return null;
   },
 });
-
-// What OTHER inmates may read in `lastAction`: covert acts, theft, poison state
-// and attack motive are replaced with wording shared by innocent acts.
-export function projectPublicLastAction(
-  lastAction: string,
-  brawlUsedThisLockdown: boolean
-): string {
-  if (/^ATE (OWN|RIVAL|EMPTY SEAT) DISH$/.test(lastAction)) return "ATE PLATE";
-  if (lastAction.startsWith("AMBUSHED ")) {
-    const verb = brawlUsedThisLockdown ? "BRAWLED" : "SHOVED";
-    return `${verb} ${lastAction.slice("AMBUSHED ".length)}`;
-  }
-  if (lastAction === "AMBUSH STRIKE") return "CROWBAR STRIKE";
-  if (lastAction === "TOOK PILLS (CURED)") return "TOOK PILLS";
-  if (
-    /^(LACED |PACT -> |CCTV PEEK |SNAGGED |POISONED \()/.test(lastAction) ||
-    lastAction === "TENDED PLATES" ||
-    lastAction === "STASHED UNSEALED PLATE" ||
-    lastAction === "FORCE-ATE PLATE" ||
-    lastAction === "RESTED AT BUNK"
-  ) {
-    return "WAITING";
-  }
-  return lastAction;
-}
 
 export const getRoomState = query({
   args: {
@@ -6284,7 +6275,9 @@ export const getRoomState = query({
       thermalMode: getThermalMode(room.day || 1),
       winnerTags: revealAllRoles ? (room.winnerTags ?? []) : undefined,
       dossier,
-      totalHostileActs: room.totalHostileActs ?? 0,
+      totalHostileActs: revealAllRoles
+        ? (room.totalHostileActs ?? 0)
+        : (room.publicHostileActs ?? 0),
       activePacts: visiblePacts,
       smugglerEnabled: Boolean(room.smugglerEnabled),
       thermalEndsAt: room.thermalEndsAt ?? null,
