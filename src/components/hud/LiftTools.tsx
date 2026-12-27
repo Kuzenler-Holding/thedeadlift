@@ -116,7 +116,7 @@ export function SwearForm({ view, act, big }: { view: PitView; act: Act; big: bo
         tone="go"
         className={big ? "h-16 px-9 text-4xl" : "h-14 w-full text-3xl"}
         onClick={() => {
-          pitAudio.playStamp();
+          pitAudio.playClick();
           setSworn(true);
           act({ type: "SWEAR", came, left });
         }}

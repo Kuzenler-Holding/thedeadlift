@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { DownIcon, JobIcon, PlateIcon, SkullIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { JOBS, RULES, TWISTS } from "@/game/rules";
 import type { PitView } from "@/game/types";
+import { pitAudio } from "@/lib/audio";
 import { NoteScrap } from "./FeedHud";
 import { Portrait } from "./Portrait";
 import { ReadyKey } from "./LiftTools";
@@ -37,7 +38,12 @@ export function WakeCard({ view, act }: { view: PitView; act: Act }) {
           {step === last ? (
             <ReadyKey view={view} act={act} className="min-h-14 min-w-44 px-8 text-3xl land:min-h-12 land:text-2xl" />
           ) : (
-            <Key className="min-h-14 min-w-44 px-8 text-2xl land:min-h-12" onClick={() => setPushed(step + 1)}>
+            <Key className="min-h-14 min-w-44 px-8 text-2xl land:min-h-12" onClick={() => {
+                // The roster gives way to your own card early
+                if (day === 1 && step === 0) pitAudio.playCard();
+                else pitAudio.playClick();
+                setPushed(step + 1);
+              }}>
               NEXT
             </Key>
           )}

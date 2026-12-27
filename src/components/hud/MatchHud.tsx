@@ -35,7 +35,10 @@ export interface MatchHudProps {
 
 export function MatchHud(props: MatchHudProps) {
   const { view, act, leave, voice, error, ctx, controls, selectedId, onSelect, onTyping, onInsets, onHelp } = props;
-  usePitAudio(view);
+  usePitAudio(view, voice.speaking.length > 0);
+  useEffect(() => {
+    if (error) pitAudio.playRefuse();
+  }, [error]);
   const layout = useLayout();
   const [page, setPage] = useState<"NONE" | "MENU" | "NOTES" | "ROSTER">("NONE");
   const [read, setRead] = useState(0);
