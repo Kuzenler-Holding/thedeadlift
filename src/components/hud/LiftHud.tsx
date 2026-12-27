@@ -7,7 +7,7 @@ import type { ClaimKind, NightReport, PitView } from "@/game/types";
 import { Chat, ClimbGauge, Stick, nameOf, secs, useNow, type Act } from "./parts";
 
 function Scale({ report }: { report: NightReport }) {
-  const over = report.loadKg - report.limitKg;
+  const over = report.load === "HOLDS" ? -30 : report.load === "HEAVY" ? 20 : 60;
   // The danger zone starts at 60% of the dial
   const span = Math.max(80, Math.abs(over) * 1.6);
   const pos = Math.min(100, Math.max(0, 60 + (over / span) * 40));
@@ -18,7 +18,7 @@ function Scale({ report }: { report: NightReport }) {
           over > 0 ? "pit-strain text-pit-alarm" : "text-pit-signal"
         }`}
       >
-        {over > 0 ? `${over} KG TOO HEAVY` : "LIGHT ENOUGH"}
+        {over > 0 ? report.load === "HEAVY" ? "TOO HEAVY" : "CRUSHING" : "LIGHT ENOUGH"}
       </div>
       <div className="relative mt-2 h-3 border border-pit-stencil/60 sm:h-4" aria-hidden="true">
         <span className="absolute inset-y-0 right-0 w-[40%] bg-pit-blood/70" />
@@ -26,14 +26,6 @@ function Scale({ report }: { report: NightReport }) {
           className="absolute -inset-y-1 w-1 bg-pit-bone transition-[left] duration-700"
           style={{ left: `calc(${pos}% - 2px)` }}
         />
-      </div>
-      <div className="mt-1.5 flex justify-between font-mono text-xs tabular-nums text-pit-bone sm:text-sm">
-        <span>
-          LOAD <b>{report.loadKg}</b> KG
-        </span>
-        <span>
-          HOLDS <b>{report.limitKg}</b> KG
-        </span>
       </div>
       <p className="mt-1 font-mono text-xs text-pit-bone/90 sm:text-[13px] short:hidden">
         {over > 0 ? "Someone comes off, or the lift does not move." : "It will climb. You can still throw someone."}

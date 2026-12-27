@@ -71,13 +71,13 @@ export function EndScreen({ view, act, leave }: { view: PitView; act: PitSession
 
           <ol className="space-y-1.5 font-mono text-[13px] text-pit-bone" aria-label="Night by night">
             {view.reports.map((r) => {
-              const over = r.loadKg - r.limitKg;
+              const over = r.load === "HOLDS" ? 0 : 1;
               return (
                 <li key={r.day} className="grid grid-cols-[2.5rem_1fr] items-center gap-2 border-b border-pit-border pb-1.5">
                   <span className="font-display text-3xl leading-none text-pit-stencil">{r.day}</span>
                   <span>
                     <b className={over > 0 ? "text-pit-alarm" : "text-pit-signal"}>
-                      {over > 0 ? `${over} KG OVER` : "LIGHT"}
+                      {over > 0 ? "TOO HEAVY" : "LIGHT"}
                     </b>
                     {" · "}
                     {r.thrownId ? `${nameOf(view, r.thrownId)} THROWN` : "NOBODY THROWN"}
