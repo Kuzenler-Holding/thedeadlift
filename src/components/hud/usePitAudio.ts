@@ -278,8 +278,9 @@ export function usePitAudio(view: PitView, speaking = false): void {
     before.current = phase;
     if (phase !== "ENDED" || from === "ENDED" || !view.winner) return;
     const { winner } = view;
-    // If a fall in the shaft ended it, let them land first
-    const id = window.setTimeout(() => pitAudio.playWin(winner), from === "FEED" && (me.alive || me.death?.day === day) ? 2600 : 250);
+    // If a fall in the shaft ended it, let them land first; the dead who skipped ahead have heard it all
+    const died = view.players.find((p) => p.id === me.id)?.death?.day;
+    const id = window.setTimeout(() => pitAudio.playWin(winner), from === "FEED" && (died ?? day) === day ? 2600 : 250);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
