@@ -1,9 +1,9 @@
 import {
   alive, applyAction, byId, claim, fullCount, plateUnits, rand, say, slabAt, slabFloor, stopOrder, walkTo,
-  whereIs, winchDone, winchState,
+  whereIs,
 } from "./engine";
 import { asideText, crackText } from "./lines";
-import { INMATE_JOBS, ROOM, RULES, atEdge, atWinch, fingersNeeded, inHole } from "./rules";
+import { INMATE_JOBS, ROOM, RULES, atEdge, fingersNeeded, inHole } from "./rules";
 import type { BotBrain, ChatLine, Claim, ClaimKind, GameState, NightReport, PlayerState } from "./types";
 
 /* ---------- belief: log-odds per person, scaled so they add up to the gluttons still aboard ---------- */
@@ -12,7 +12,7 @@ export function newBrain(s: GameState): BotBrain {
   return {
     nextAt: 0, greed: rand(s), nerve: rand(s), chatty: rand(s), voice: Math.floor(rand(s) * 5),
     odds: {}, reasons: {}, said: [], spoke: 0, heard: 0, asked: false,
-    plan: "NONE", jamToday: false, forgeToday: false, targetPlates: 1, sawTwoBelow: false,
+    plan: "NONE", forgeToday: false, targetPlates: 1, sawTwoBelow: false,
   };
 }
 
@@ -55,11 +55,9 @@ export function prepareBotDay(s: GameState, p: PlayerState): void {
   b.sawTwoBelow = false;
   const last = s.day >= RULES.MAX_DAYS;
   const survive = last ? 0 : Math.ceil((RULES.LIFE_NIGHT + 1 - p.life) / RULES.LIFE_PER_PLATE);
-  b.jamToday = false;
   b.forgeToday = false;
   if (p.role === "GLUTTON") {
     b.targetPlates = Math.max(survive, roll(s, 0.3 + b.greed * 0.4) ? 2 : 1);
-    b.jamToday = p.jamsLeft > 0 && roll(s, 0.45);
     b.forgeToday = p.job === "FORGER" && (b.targetPlates > 1 || roll(s, 0.5));
   } else {
     const hungry = p.life <= RULES.LIFE_NIGHT + 10;
@@ -130,7 +128,7 @@ function forgetPartners(s: GameState, w: PlayerState): void {
 }
 
 const ASKING = /\?|\b(who|what|why|how many|kim|kac|neden|niye)\b/i;
-const ACCUSING = /\b(ate|eat|fat|heavy|jam|jammed|broke|lie|lied|liar|lying|glutton|throw|him|her|them|sus|yedi|attı|at|itti|yalan|obur)\b/i;
+const ACCUSING = /\b(ate|eat|fat|heavy|lie|lied|liar|lying|glutton|throw|him|her|them|sus|yedi|attı|at|itti|yalan|obur)\b/i;
 
 /** Something was said that this bot should not sleep through. */
 function wake(s: GameState, b: PlayerState, now: number): void {
@@ -173,7 +171,7 @@ export function botHear(s: GameState, b: PlayerState, from: PlayerState, line: C
   }
   if (b.role === "GLUTTON" && target.role === "GLUTTON") return suspect(b, from.id, 0.4);
   const weight: Partial<Record<ClaimKind, number>> = {
-    ATE_EXTRA: 0.8, JAMMED: 0.8, SHOVED_ME: 0.6, LIED: 0.5, WEIGHED_HEAVY: 1.3, OATH_FALSE: 1.2,
+    ATE_EXTRA: 0.8, SHOVED_ME: 0.6, LIED: 0.5, WEIGHED_HEAVY: 1.3, OATH_FALSE: 1.2,
     TRUST: -0.5, WEIGHED_LIGHT: -1, OATH_TRUE: -0.6,
   };
   suspect(b, target.id, (weight[kind] ?? 0) * trust);
@@ -210,13 +208,12 @@ function thinkInCell(s: GameState, p: PlayerState, now: number): void {
           applyAction(s, p.id, { type: "FORGE" }, now);
           return;
         }
-        const knowsFakes = p.role === "GLUTTON";
-        const full = s.plates.filter((x) => x.state === "FULL" && !(knowsFakes && x.fake));
+        const full = s.plates.filter(
+          (x) => x.state === "FULL" && !(x.fake && (p.role === "GLUTTON" || p.job === "COOK")) && !(x.rotten && p.job === "COOK"));
         if (!full.length) return;
         applyAction(s, p.id, { type: "EAT", plateId: full[Math.floor(rand(s) * full.length)].id }, now);
         b.nextAt = now + RULES.EAT_MS + 200 + rand(s) * 700;
       } else if (b.plan !== "SLAB") {
-        p.cranking = null;
         b.plan = "SLAB";
         const side = at.x < 0 ? -1 : 1;
         walkApart(s, p, now, false, () => ({ x: (rand(s) < 0.75 ? side : -side) * (70 + rand(s) * 90), y: rand(s) < 0.6 ? 104 : -98 }));
@@ -224,27 +221,6 @@ function thinkInCell(s: GameState, p: PlayerState, now: number): void {
       return;
     }
   } else if (b.plan === "SLAB") b.plan = "NONE";
-
-  const w = s.winches[p.floor - 1];
-  if (p.cranking) {
-    if (p.cranking === "JAM" && w.jam >= RULES.JAM_WORK_MS) p.cranking = "RAISE";
-    if (rand(s) < 0.05) p.cranking = null;
-    return;
-  }
-  const broken = p.job === "MECHANIC" && winchState(w) === "JAMMED";
-  const lazy = obeys(p, "IDLE");
-  if ((broken || !winchDone(w)) && b.plan !== "PEEK" && !lazy) {
-    if (atWinch(at.x, at.y)) {
-      const jam = b.jamToday && !p.jammedToday && p.jamsLeft > 0 && w.jam < RULES.JAM_WORK_MS && mates.length > 0;
-      applyAction(s, p.id, { type: "CRANK", jam }, now);
-      return;
-    }
-    if (b.plan !== "WINCH" || p.path.length === 0 || now > p.path[p.path.length - 1].t) {
-      b.plan = "WINCH";
-      walkTo(p, ROOM.WINCH.x + 8 - rand(s) * 30, ROOM.WINCH.y - 34 + rand(s) * 68, now, false);
-    }
-    return;
-  }
 
   // Free time: look down the hole when the slab is about to be below, else pace
   if (p.path.length && now < p.path[p.path.length - 1].t) return;
@@ -316,7 +292,6 @@ function tryShove(s: GameState, p: PlayerState, mates: PlayerState[], here: bool
       return true;
     }
     if (d < 190) {
-      p.cranking = null;
       p.peeking = false;
       // Come at them from the wall side, so they go toward the hole
       walkTo(p, to.x * 1.25, to.y * 1.25, now, false);
@@ -458,7 +433,6 @@ function answer(s: GameState, p: PlayerState, speak: (c: Claim) => void): void {
   if (job && job !== "NONE" && INMATE_JOBS.some((j) => j === job)) options.push({ kind: "I_AM", job });
   if (p.noteDone) options.push({ kind: "I_HAD_A_NOTE" });
   options.push({ kind: p.ateToday === 0 ? "I_ATE_NOTHING" : "I_ATE_ONE" }, { kind: "NOT_ME" });
-  if (p.crankedToday) options.push({ kind: "I_CRANKED" });
   const fresh = options.filter((o) => !used(o.kind));
   if (fresh.length) speak(fresh[Math.floor(rand(s) * fresh.length)]);
 }

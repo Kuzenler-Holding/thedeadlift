@@ -5,13 +5,12 @@ export type Phase = "LOBBY" | "WAKE" | "FEED" | "LIFT" | "RECKONING" | "ENDED";
 export type LiftStage = "SWEAR" | "TALK" | "POINT" | "LAST_WORDS";
 /** Which side you are on. What you can do is `Job`. */
 export type Role = "INMATE" | "GLUTTON";
-export type WinchState = "IDLE" | "RAISED" | "JAMMED";
 export type Winner = "INMATES" | "GLUTTONS";
 export type DeathCause = "THROWN" | "FELL" | "STARVED";
 /** Is the table on a call together, or typing? Changes the screen, never the rules. */
 export type Comms = "VOICE" | "TEXT";
-/** What a body is visibly doing. A glutton jamming the winch looks exactly like CRANK. */
-export type Doing = "IDLE" | "EAT" | "CRANK" | "PEEK" | "RIDE" | "STUNNED";
+/** What a body is visibly doing. */
+export type Doing = "IDLE" | "EAT" | "PEEK" | "RIDE" | "STUNNED";
 /** What the MEDIC reads off a body. */
 export type Condition = "STARVING" | "THIN" | "FULL";
 
@@ -35,9 +34,9 @@ export interface Plate {
 /** Structured things you can say on the lift with one click; bots speak and understand these too. */
 export const CLAIM_KINDS = [
   // About somebody
-  "ATE_EXTRA", "JAMMED", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "OATH_FALSE", "OATH_TRUE",
+  "ATE_EXTRA", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "OATH_FALSE", "OATH_TRUE",
   // About yourself
-  "I_ATE_ONE", "I_ATE_NOTHING", "I_CRANKED", "I_AM", "I_HAD_A_NOTE", "SAW_TWO_BELOW", "NOT_ME",
+  "I_ATE_ONE", "I_ATE_NOTHING", "I_AM", "I_HAD_A_NOTE", "SAW_TWO_BELOW", "NOT_ME",
 ] as const;
 export type ClaimKind = (typeof CLAIM_KINDS)[number];
 
@@ -68,7 +67,7 @@ export interface PitEvent {
   id: number;
   at: number;
   kind:
-    | "SHOVE" | "FALL" | "DEATH" | "ATE" | "WINCH" | "SLAB_ARRIVE" | "SLAB_LEAVE" | "THROWN"
+    | "SHOVE" | "FALL" | "DEATH" | "ATE" | "SLAB_ARRIVE" | "SLAB_LEAVE" | "THROWN"
     /** A killing fall, heard by everyone, with no name on it. */
     | "SCREAM"
     /** Somebody ate a rotten plate. */
@@ -112,8 +111,6 @@ export interface NightReport {
   plates: number;
   loadKg: number;
   limitKg: number;
-  /** How much the winches cost the lift tonight. Not which winch. */
-  weakKg: number;
   /** In the order the slab visited. */
   board: BoardRow[];
   thrownId?: string;
@@ -126,11 +123,10 @@ export interface NightReport {
 /** What really happened on one day. Leaves the server only once the match is over. */
 export interface DayTruth {
   day: number;
-  levels: { floor: number; slept: string[]; came: number; left: number; winch: WinchState }[];
+  levels: { floor: number; slept: string[]; came: number; left: number }[];
   people: {
     id: string;
     ate: number;
-    jammed: boolean;
     forged: boolean;
     shoved: number;
     note: NoteId | null;
@@ -154,11 +150,8 @@ export interface Intel {
   kind:
     | "WEIGHED_HEAVY" | "WEIGHED_LIGHT" // WEIGHER, targetId
     | "OATH_FALSE" | "OATH_TRUE" // CLERK, targetId
-    | "WINCH_JAMMED" | "WINCH_FIXED" // MECHANIC
-    | "JAMS_HEARD" // EAR, n
     | "FAKE_PLATE" | "ROTTEN_PLATE" // whoever ate it
     | "NOTE_PAID"
-    | "JAM_DONE" // the glutton who did it
     | "FORGED";
   targetId?: string;
   n?: number;
@@ -185,7 +178,6 @@ export interface PlayerState {
   y: number;
   path: PathPoint[];
   eating: { plateId: number; endsAt: number } | null;
-  cranking: "RAISE" | "JAM" | "REPAIR" | null;
   peeking: boolean;
   riding: boolean;
   /** Rode the slab today: one level, and no eating after. */
@@ -193,11 +185,8 @@ export interface PlayerState {
   stunUntil: number;
   shoveReadyAt: number;
   ateToday: number;
-  crankedToday: boolean;
-  jammedToday: boolean;
   forgedToday: boolean;
   shovedToday: number;
-  jamsLeft: number;
   /** What they really saw at the slab today; also what the oath form is pre-filled with. */
   saw: Oath | null;
   oath: Oath | null;
@@ -210,7 +199,7 @@ export interface PlayerState {
   /** Player id, "NOBODY", or null while undecided. */
   point: string | null;
   death: { cause: DeathCause; day: number; by?: string } | null;
-  stats: { plates: number; cranked: number; jams: number; shoves: number; falls: number; kills: number };
+  stats: { plates: number; shoves: number; falls: number; kills: number };
   /** Set for bots and for bodies whose human is away. */
   brain: BotBrain | null;
 }
@@ -234,8 +223,7 @@ export interface BotBrain {
   heard: number;
   /** A person asked the lift something and this one feels like answering. */
   asked: boolean;
-  plan: "NONE" | "WINCH" | "SLAB" | "PEEK" | "WANDER";
-  jamToday: boolean;
+  plan: "NONE" | "SLAB" | "PEEK" | "WANDER";
   forgeToday: boolean;
   targetPlates: number;
   /** Saw a shadow below eat twice today. */
@@ -247,6 +235,8 @@ export interface GameState {
   hostId: string;
   comms: Comms;
   phase: Phase;
+  /** How far this match has been played. */
+  clock: number;
   phaseStartedAt: number;
   /** End of the phase, or of the current stage while on the lift. */
   phaseEndsAt: number;
@@ -268,14 +258,11 @@ export interface GameState {
   slabStop: number;
   slabHere: boolean;
   slabNextAt: number;
-  /** Per floor (index = floor - 1). */
-  winches: { work: number; jam: number; state: WinchState }[];
   residents: string[][];
   /** Full-looking plates when the slab arrived and left, per floor. */
   counts: { came: number; left: number }[];
   /** Who is going over, while they say their last words. */
   doomed: string | null;
-  accruedAt: number;
   reports: NightReport[];
   history: DayTruth[];
   chat: ChatLine[];
@@ -295,9 +282,6 @@ export type Action =
   | { type: "START" }
   | { type: "MOVE"; x: number; y: number }
   | { type: "EAT"; plateId?: number }
-  | { type: "STOP" }
-  /** jam = sabotage it (gluttons). A MECHANIC cranking a jammed winch repairs it. */
-  | { type: "CRANK"; jam: boolean }
   | { type: "PEEK"; on: boolean }
   | { type: "RIDE"; on: boolean }
   | { type: "SHOVE"; targetId: string; x: number; y: number; tx: number; ty: number }
@@ -405,8 +389,6 @@ export interface PitView {
     /** Contents, only while you can see them. */
     plates: Plate[] | null;
   };
-  /** Your cell's winch. `jammed` is only ever true for the MECHANIC and for whoever did it. */
-  winch: { progress: number; done: boolean; jammed: boolean };
   me: {
     id: string;
     role: Role;
@@ -420,10 +402,8 @@ export interface PitView {
     riding: boolean;
     rode: boolean;
     eatEndsAt: number;
-    cranking: "RAISE" | "JAM" | "REPAIR" | null;
-    stunUntil: number;
+      stunUntil: number;
     shoveReadyAt: number;
-    jamsLeft: number;
     /** FORGER with the trick still unused today. */
     canForge: boolean;
     /** Dead, and there is still a plate to spoil today. */

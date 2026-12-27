@@ -10,14 +10,13 @@ Five playtests and 4,500 simulated matches said the same thing. The nightly ledg
 
 **Food goes down. People go up. Nobody knows what happened on the other levels.** The game never tells you who did what. People tell you, and some of them lie. What the game does show is where two stories do not meet.
 
-It must not become a copy of Among Us or Town of Salem: no kill button, no night kills, no body reports, no task list.
+It must not become a copy of Among Us or Town of Salem: no kill button, no night kills, no body reports, no tasks. The V4 winch was cut for that reason: it was a chore that blurred the one clear rule.
 
 ## One day (about 3 minutes, a match is 12 to 15)
 
 1. **Wake (8 s).** A random level, up to 3 per cell. You learn your level and how many plates went down: as many as there are mouths.
 2. **Feed (about 50 s).** You know only your own cell. The slab is ABOVE you, COMING, HERE or BELOW, by sound.
    - **Eat** one plate or more. If somebody eats two, somebody below eats none.
-   - **Chain.** Every cell has one hoist chain; pulling it raises the lift. A glutton can jam it, which looks almost the same. (In code it is still called `winch` and `CRANK`. Players only read CHAIN, PULL, JAM, FIX.)
    - **Look down.** Shadows and plates, no faces: "one of them ate two". You can never look up.
    - **Shove.** The hole is open whenever the slab is elsewhere. From the bottom level a fall kills, from day 2. The pit hears a scream without a name.
    - **Ride** the slab, one level, once a day. Riders do not eat.
@@ -39,7 +38,7 @@ It must not become a copy of Among Us or Town of Salem: no kill button, no night
 | Nobody thrown, light enough | +2 |
 | Nobody thrown, too heavy | +1, everyone loses 15 life |
 
-The surface is 10 levels up. The fifth and last night climbs double. The lift holds 80 kg per rider plus 10 kg per glutton dealt, minus 10 per idle chain and 30 per jammed one, so a day where everybody eats one plate and pulls climbs. Gluttons have to do something.
+The surface is 10 levels up. The fifth and last night climbs double. **The lift holds everyone plus one plate each.** A glutton's plate weighs double, so every living glutton makes it too heavy unless somebody goes hungry for them.
 
 **Inmates** win at the surface or when the last glutton is gone. **Gluttons** win if the cables go, if the fifth night falls short, or if they match the inmates in number.
 
@@ -51,21 +50,21 @@ Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told whi
 | --- | --- |
 | Weigher | Once a night, next to somebody: heavy (two plates' worth or more) or not. A glutton's single plate reads heavy |
 | Lookout | Sees faces down the hole |
-| Mechanic | Feels a jammed chain in their own cell and can fix it |
-| Ear | Knows every voice, and hears how many chains were jammed |
+| Cook | Sees which plates are forged or rotten |
+| Ear | Knows every voice in the shaft |
 | Medic | Sees who is starving and who is full on the lift, and what the dead really were |
 | Clerk | Once a night, learns whether one oath was true |
 | Forger (glutton) | Once a day, makes an empty plate look full. Whoever grabs it goes hungry and is told so privately |
 
 ## What keeps it uncertain
 
-- **Dirty notes.** From day 2 one inmate a day finds one: eat two, leave the chain, swear false, shove somebody. Doing it pays 20 life. So honest people look guilty, and "I had a note" is a story anyone can tell.
+- **Dirty notes.** From day 2 one inmate a day finds one: eat two, swear false, shove somebody. Doing it pays 20 life. So honest people look guilty, and "I had a note" is a story anyone can tell.
 - **The dead** may spoil one plate a day (two above 6 living). Whoever eats it is sick in front of their cell and gets nothing.
 - **Twists** on days 3 and 4: lean day, feast, blackout, hold your tongues (no talking tonight), upside down.
 
 ## After the match
 
-Every night side by side: what each person swore, what was really on the table, who jammed, who had a note. Plus up to five awards.
+Every night side by side: what each person swore, what was really on the table, who forged, who had a note. Plus up to five awards.
 
 ## Tables
 

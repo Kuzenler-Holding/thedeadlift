@@ -22,7 +22,7 @@ export const RULES = {
 
   WAKE_FIRST_MS: 13000,
   WAKE_MS: 8000,
-  SLAB_LEAD_MS: 10000,
+  SLAB_LEAD_MS: 6000,
   SLAB_STOP_MS: 11000,
   /** You only hear the slab coming once it has left the level before yours. */
   SLAB_TRAVEL_MS: 3500,
@@ -46,9 +46,6 @@ export const RULES = {
   LIFE_NOTE: 20,
 
   EAT_MS: 1700,
-  WINCH_WORK_MS: 14000,
-  JAM_WORK_MS: 4000,
-  REPAIR_WORK_MS: 5000,
   SHOVE_COOLDOWN_MS: 7000,
   /** After a killing shove, so one pair of hands cannot empty a cell. */
   SHOVE_KILL_COOLDOWN_MS: 30000,
@@ -63,10 +60,6 @@ export const RULES = {
   KG_PLATE: 10,
   /** Every plate a glutton eats counts this many times. */
   GLUTTON_WEIGHT: 2,
-  /** Slack per glutton dealt: a day where everybody eats one plate and cranks still climbs. */
-  KG_GRACE_PER_GLUTTON: 10,
-  KG_WINCH_IDLE: 10,
-  KG_WINCH_JAM: 30,
 
   /** Dirty notes start on this day, one a day. */
   NOTES_FROM_DAY: 2,
@@ -86,8 +79,6 @@ export const ROOM = {
   HOLE_RX: 128,
   HOLE_RY: 98,
   EDGE: 46,
-  WINCH: { x: -232, y: 30 },
-  WINCH_REACH: 62,
   SLAB_REACH: 62,
   /** Standing area on the lift. */
   LIFT_RX: 235,
@@ -116,15 +107,15 @@ export const TWIST_DAYS: readonly number[] = [3, 4];
 /* ---------- jobs, covers and notes ---------- */
 
 /** Inmate jobs plus the one glutton job. NONE = plain inmate or plain glutton. */
-export type Job = "NONE" | "WEIGHER" | "LOOKOUT" | "MECHANIC" | "EAR" | "MEDIC" | "CLERK" | "FORGER";
-export const INMATE_JOBS = ["WEIGHER", "LOOKOUT", "MECHANIC", "EAR", "MEDIC", "CLERK"] as const satisfies readonly Job[];
+export type Job = "NONE" | "WEIGHER" | "LOOKOUT" | "COOK" | "EAR" | "MEDIC" | "CLERK" | "FORGER";
+export const INMATE_JOBS = ["WEIGHER", "LOOKOUT", "COOK", "EAR", "MEDIC", "CLERK"] as const satisfies readonly Job[];
 
 export const JOBS: Record<Job, { title: string; line: string }> = {
   NONE: { title: "NO JOB", line: "Watch. Talk. Survive." },
   WEIGHER: { title: "THE WEIGHER", line: "Weigh one person a night." },
   LOOKOUT: { title: "THE LOOKOUT", line: "Look down. You see faces." },
-  MECHANIC: { title: "THE MECHANIC", line: "Spot a jammed chain. Fix it." },
-  EAR: { title: "THE EAR", line: "Know every voice. Count the jams." },
+  COOK: { title: "THE COOK", line: "Spot bad plates." },
+  EAR: { title: "THE EAR", line: "Know every voice." },
   MEDIC: { title: "THE MEDIC", line: "See who is full, and what the dead were." },
   CLERK: { title: "THE CLERK", line: "Check one oath a night." },
   FORGER: { title: "THE FORGER", line: "Make an empty plate look full." },
@@ -135,19 +126,13 @@ export function jobCount(players: number): number {
   return players <= 5 ? 1 : players <= 9 ? 2 : 3;
 }
 
-export type NoteId = "TWO" | "IDLE" | "LIE" | "PUSH";
+export type NoteId = "TWO" | "LIE" | "PUSH";
 /** A dirty note: do it and somebody pays you in life. It makes honest people look guilty. */
 export const NOTES: Record<NoteId, { order: string }> = {
   TWO: { order: "Eat two plates." },
-  IDLE: { order: "Leave the chain alone." },
   LIE: { order: "Swear a lie." },
   PUSH: { order: "Shove somebody." },
 };
-
-/** Jams a glutton gets for the whole match. */
-export function jamLimit(players: number): number {
-  return players <= 8 ? 99 : 2;
-}
 
 /** Plates the dead may spoil per day, all of them together. */
 export function rotLimit(living: number): number {
@@ -180,10 +165,6 @@ export function inHole(x: number, y: number, pad = 0): boolean {
 
 export function atEdge(x: number, y: number): boolean {
   return inHole(x, y, ROOM.EDGE);
-}
-
-export function atWinch(x: number, y: number): boolean {
-  return Math.hypot(x - ROOM.WINCH.x, y - ROOM.WINCH.y) < ROOM.WINCH_REACH;
 }
 
 /** Keeps a walker inside the cell and out of the hole (or on the lift platform). */

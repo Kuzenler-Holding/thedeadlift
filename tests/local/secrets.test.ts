@@ -21,8 +21,9 @@ describe("secrets", () => {
         me.peeking = s.phase === "FEED" && !s.slabHere;
         const v = viewFor(s, me.id, now(s), "r")!;
         const raw = JSON.stringify(v);
-        expect(raw).not.toMatch(/"session"|"brain"|"odds"|"s\d+-|rotten/);
-        if (me.role === "INMATE") expect(raw).not.toMatch(/"fake"/);
+        expect(raw).not.toMatch(/"session"|"brain"|"odds"|"s\d+-/);
+        if (me.role === "INMATE" && me.job !== "COOK") expect(raw).not.toMatch(/"fake"/);
+        if (me.job !== "COOK") expect(raw).not.toMatch(/rotten/);
         expect([v.truths, v.awards]).toEqual([null, null]);
         const cells = s.phase === "FEED" || s.phase === "WAKE";
         const below = cells && me.peeking && s.twist !== "BLACKOUT" && s.phase === "FEED";
