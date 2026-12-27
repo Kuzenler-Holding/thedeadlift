@@ -30,11 +30,17 @@ Do **NOT** mix the lore/theme with the visual reference:
 - **Realtime Backend & DB:** **Convex** (`useQuery`, `useMutation`, `ctx.scheduler.runAfter`). No Socket.io, no external always-on Node server.
 - **Audio:** Zero-asset procedural **Web Audio API** synthesizer (`src/lib/audio.ts`) with an accessible mute toggle.
 
-## 6. Strict Anti-AI-Slop UI Rules
-**Visual Aesthetic:** *Left 4 Dead 2* Grindhouse Survival HUD meets 2D Tactical Surveillance Cutaway (*Buckshot Roulette*, *Darkwood*).
+## 6. Modern Game UI Mindset & Strict Anti-AI-Slop Rules (`DEC-021`)
+**Visual Aesthetic:** *Left 4 Dead 2* Grindhouse Survival HUD meets 2D Tactical Surveillance Cutaway (*Buckshot Roulette*, *Darkwood*, *Signalis*, *Inscryption*, *Lethal Company*).
 
+- **Modern Game Studio Mindset (Not Web/SaaS):** Build every screen (Title, Holding Cell Lobby, How-to-Play Codex, Match HUD, Chapter Cards, Endgame Dossier) with the craft, restraint, and visual hierarchy of modern indie/AA games. Never build SaaS dashboards, web admin modals, marketing hero copy blocks, or documentation accordions.
+- **Title Screen Sacred Rule:** Keep the Title Screen as a clean playable poster — full-viewport live 2D concrete cell world + stark left-aligned campaign menu only. Never pin rule panels, changelogs, version tags, or multi-line mechanics dumps over the live canvas. Rules belong behind an explicit `HOW TO PLAY` trigger opening a dedicated full-screen Game Codex overlay.
+- **Show, Don't Wall-of-Text:** Teach rules visually through bespoke schematic SVGs, real HUD bar legends, styled `<kbd>` keycaps, item silhouettes, and scannable 1-line player verbs (`12px–14px` readable body text, bold display headers, generous negative space). Avoid nested bordered boxes (`border` inside `border` + `divide-y`) and `9px` pill soup.
+- **Zero Developer/Spec Leakage in Player UI:** Never render internal version tags (`V2`, `V3`, `4 @ 8P`), design-doc buzzwords (`ZERO DOWNTIME`, `THE SCARCITY TRAP`), balance formulas (`≥1.25×N`, `-2 ENR/day deficit`), or raw Markdown syntax (backticks like `` `WASD` ``) in visible UI. Write punchy, diegetic, player-facing copy.
+- **Contrast Discipline:** Never use dim dark-red `#C62828` for small body text on dark backgrounds; reserve `#C62828` for display headers, borders, accent bars, or solid blood badges with bone ink (`bg-pit-blood text-pit-bone`), and keep readable body prose in `#E4E0D3` (`text-pit-bone/85–95`).
+- **Mandatory Visual Verification:** For any UI feature or layout change, capture and inspect desktop + overlay/mobile screenshots before committing and pushing to `main`. Never rely on TSX inspection alone.
 - **Surfaces:** `#0C0D0B`, `#161814` (grimy wet concrete / weathered steel).
-- **Grid:** Hard `1px solid #2C3028` hairline borders inside a locked `100dvh` zero-scroll 3-column cockpit.
+- **Grid:** Hard `1px solid #2C3028` hairline borders inside a locked `100dvh` zero-scroll viewport.
 - **Ink:** `#E4E0D3` (dirty bone off-white), `#858479` (weathered stencil gray).
 - **Signal Accents ONLY:** `#B8C94A` / `#D4A72C` (fluorescent green-yellow for active slab lock & countdowns); `#C62828` (dried blood / emergency red for damage, Weight-Sensor alarms, Gas Blackout sirens).
 - **Typography:** `Anton` or `Oswald` (uppercase display, chapter cards, level codes) + `IBM Plex Mono` or `JetBrains Mono` with `font-variant-numeric: tabular-nums` on every timer, stat, and intercom line.

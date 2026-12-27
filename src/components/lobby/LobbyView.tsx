@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   BOT_CALLSIGNS,
   GAME_CONFIG,
+  GAME_SUBTITLE,
   GAME_TITLE,
   LOADOUT_ITEMS,
   MAX_DAYS_OPTIONS,
@@ -67,9 +68,20 @@ export function LobbyView({
   }, []);
 
   useEffect(() => {
-    if (!showBriefing) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowBriefing(false);
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
+      if (e.key === "Escape" && showBriefing) {
+        setShowBriefing(false);
+        return;
+      }
+      if (inInput) return;
+      if (e.key === "?" || e.key.toLowerCase() === "h") {
+        e.preventDefault();
+        pitAudio.playClick();
+        setShowBriefing((prev) => !prev);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -206,17 +218,17 @@ export function LobbyView({
 
       {/* ------------------------- TITLE SCREEN OVERLAY ------------------------ */}
       {!room ? (
-        <main className="pointer-events-none fixed inset-0 z-20 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 justify-end sm:justify-center p-6 sm:p-12 lg:p-14">
+        <main className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-end sm:justify-center p-6 sm:p-12 lg:p-16">
           {/* Dark left-edge campaign poster wash for razor-sharp stencil contrast */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#080a09]/90 via-[#080a09]/45 to-transparent"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#080a09]/90 via-[#080a09]/50 to-transparent"
           />
 
           <div className="pointer-events-auto relative z-10 max-w-md space-y-6">
-            <div className="space-y-2">
-              <div className="inline-block border border-pit-signal/70 bg-pit-void/80 px-2 py-0.5 text-[10px] font-mono uppercase tracking-[0.22em] text-pit-signal">
-                V3 · 4v4 SECRET ALIGNMENTS
+            <div className="space-y-2.5">
+              <div className="text-[11px] font-mono uppercase tracking-[0.26em] text-pit-signal/90">
+                {GAME_SUBTITLE}
               </div>
               <h1
                 className="font-display text-6xl sm:text-7xl lg:text-8xl uppercase tracking-wide text-pit-bone leading-[0.9] select-none"
@@ -224,11 +236,6 @@ export function LobbyView({
               >
                 {GAME_TITLE}
               </h1>
-              <p className="max-w-sm text-xs font-mono leading-relaxed text-pit-bone/80">
-                Concrete pit, 2 inmates per cell. A circular slab drops floor by floor:
-                eat your own plate, ration the drinks, watch HP · HGR · ENR · TRST.
-                Secretly ORDER or RAVAGERS. Hunger turns the pit against itself.
-              </p>
             </div>
 
             {error && (
@@ -335,10 +342,16 @@ export function LobbyView({
               )}
               <button
                 type="button"
-                onClick={() => { pitAudio.playClick(); setShowBriefing(true); }}
-                className="lg:hidden group font-display text-xl uppercase tracking-wider text-pit-amber hover:text-pit-bone flex items-center gap-2"
+                onClick={() => {
+                  pitAudio.playClick();
+                  setShowBriefing(true);
+                }}
+                className="group mt-2 pt-2.5 border-t border-pit-bone/15 w-52 font-display text-xl sm:text-2xl uppercase tracking-wider text-pit-bone/75 hover:text-pit-amber flex items-center gap-2 transition-colors"
               >
-                <span>▸</span><span>RULES &amp; ECONOMY</span>
+                <span className="text-pit-stencil group-hover:text-pit-amber transition-transform group-hover:translate-x-1">
+                  ▸
+                </span>
+                <span>HOW TO PLAY</span>
               </button>
             </nav>
 
@@ -350,9 +363,6 @@ export function LobbyView({
               />
               <span>{mode === "CONVEX" ? "LIVE SERVERS" : "LOCAL SIM"}</span>
             </div>
-          </div>
-          <div className="hidden lg:flex pointer-events-auto relative z-10 items-center justify-end pr-6">
-            <PitBriefingPanel compact />
           </div>
         </main>
       ) : (
@@ -423,10 +433,6 @@ export function LobbyView({
               BOTS {room.fillWithBots ? "ON" : "OFF"} · {totalProjected}
             </button>
 
-            <span className="border border-pit-signal/60 bg-pit-void/80 px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-pit-signal">
-              V3 · 4v4 SECRET ALIGNMENTS
-            </span>
-
             {/* Optional Smuggler Toggle (10-12p veteran toggle or host override) */}
             <button
               type="button"
@@ -479,9 +485,9 @@ export function LobbyView({
                 pitAudio.playClick();
                 setShowBriefing(true);
               }}
-              className="border border-pit-amber/70 bg-pit-void/80 px-2 py-0.5 text-[11px] font-mono uppercase text-pit-amber hover:border-pit-bone hover:text-pit-bone transition-colors"
+              className="border border-pit-bone/35 bg-pit-void/90 px-2.5 py-0.5 text-[11px] font-mono uppercase tracking-wider text-pit-bone hover:border-pit-signal hover:text-pit-signal transition-colors"
             >
-              [?] RULES
+              HOW TO PLAY
             </button>
 
             <button
@@ -560,7 +566,7 @@ export function LobbyView({
                     className="h-full px-3 flex flex-col items-start justify-center min-w-[144px] sm:min-w-[158px] text-left hover:bg-pit-slab/60 transition-colors"
                   >
                     <span className="text-[9px] font-mono uppercase tracking-[0.15em] text-pit-signal leading-none">
-                      ★ YOUR BIG PLATE ON THE CIRCULAR SLAB
+                      ★ PERSONAL PLATE
                     </span>
                     <span className="font-display text-sm sm:text-base uppercase tracking-wide text-pit-bone leading-tight mt-0.5">
                       {selectedDishDef.label}
@@ -666,8 +672,11 @@ export function LobbyView({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Rules and pit economy manual"
-          className="fixed inset-0 z-50 bg-pit-void/90 flex items-center justify-center p-4"
+          aria-label={`How to play ${GAME_TITLE}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowBriefing(false);
+          }}
+          className="fixed inset-0 z-50 bg-[#070806]/90 flex items-center justify-center p-3 sm:p-6"
         >
           <PitBriefingPanel onClose={() => setShowBriefing(false)} />
         </div>

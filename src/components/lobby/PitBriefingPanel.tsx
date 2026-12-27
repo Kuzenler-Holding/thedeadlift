@@ -1,274 +1,764 @@
 "use client";
 
-import React, { useState } from "react";
-import { DRINK_CATALOG, GAME_CONFIG } from "@/config/game";
+import React, { useEffect, useState } from "react";
+import {
+  DRINK_CATALOG,
+  GAME_CONFIG,
+  GAME_TITLE,
+  LOADOUT_ITEMS,
+  type ItemId,
+} from "@/config/game";
+import {
+  GluttonIcon,
+  ItemIcon,
+  KeeperIcon,
+  ScorchedIcon,
+} from "@/components/icons/PrisonIcons";
 import { pitAudio } from "@/lib/audio";
 
-type BriefingTab = "LOOP" | "ECONOMY" | "ROLES";
+type ChapterId = "PIT" | "SURVIVE" | "FACTIONS" | "KEYS";
+
+interface ChapterDef {
+  id: ChapterId;
+  num: string;
+  title: string;
+  subtitle: string;
+}
+
+const CHAPTERS: readonly ChapterDef[] = [
+  { id: "PIT", num: "01", title: "THE PIT", subtitle: "Slab & Daily Cycle" },
+  { id: "SURVIVE", num: "02", title: "SURVIVE", subtitle: "Vitals, Food & Drinks" },
+  { id: "FACTIONS", num: "03", title: "FACTIONS", subtitle: "Order vs. Ravagers" },
+  { id: "KEYS", num: "04", title: "FORCE & KEYS", subtitle: "Combat, Gear & Controls" },
+] as const;
+
+const GEAR_BLURB: Record<ItemId, string> = {
+  CROWBAR: "Strike or block cellmate",
+  PILLS: "Heal +15 HP & cure poison",
+  TAINTED_CAN: "Secretly lace a plate",
+  ZIP_TIES: "Restrain cellmate at slab",
+  WINCH_CABLE: "Raid, snag, or lock shaft",
+};
+
+const CONTROL_BINDINGS: readonly { key: string; label: string }[] = [
+  { key: "WASD", label: "Move" },
+  { key: "E", label: "Eat / Drink" },
+  { key: "R", label: "Pocket-Hoard" },
+  { key: "B", label: "Bunk Rest" },
+  { key: "C", label: "CCTV Spy" },
+  { key: "P", label: "Shaft Pacts" },
+  { key: "X", label: "Shove / Brawl" },
+  { key: "Q", label: "Use Gear" },
+  { key: "F", label: "Eat Pocket" },
+  { key: "G", label: "Pass Down" },
+  { key: "SPACE", label: "Ready Skip" },
+  { key: "ENTER", label: "Shaft Shout" },
+] as const;
 
 export interface PitBriefingPanelProps {
   onClose?: () => void;
-  compact?: boolean;
 }
 
-export function PitBriefingPanel({
-  onClose,
-  compact = false,
-}: PitBriefingPanelProps) {
-  const [tab, setTab] = useState<BriefingTab>("LOOP");
+function KeyCap({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd className="inline-flex items-center justify-center min-w-[24px] h-[22px] px-1.5 bg-[#1B1E18] border border-pit-bone/40 border-b-2 border-b-pit-bone/60 font-mono text-[10px] font-bold uppercase text-pit-bone leading-none align-middle">
+      {children}
+    </kbd>
+  );
+}
 
-  const handleTab = (next: BriefingTab) => {
+function CircularSlabDiagram() {
+  const cx = 110;
+  const cy = 110;
+  const plateRingR = 68;
+  const drinkRingR = 26;
+
+  const plates = Array.from({ length: 8 }, (_, i) => {
+    const angle = (-90 + i * 45) * (Math.PI / 180);
+    return {
+      x: cx + Math.cos(angle) * plateRingR,
+      y: cy + Math.sin(angle) * plateRingR,
+      isSelf: i === 4,
+    };
+  });
+
+  const drinks = [
+    { x: cx + Math.cos(-Math.PI / 2) * drinkRingR, y: cy + Math.sin(-Math.PI / 2) * drinkRingR },
+    { x: cx + Math.cos(Math.PI / 6) * drinkRingR, y: cy + Math.sin(Math.PI / 6) * drinkRingR },
+    { x: cx + Math.cos((5 * Math.PI) / 6) * drinkRingR, y: cy + Math.sin((5 * Math.PI) / 6) * drinkRingR },
+  ];
+
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <svg
+        viewBox="0 0 220 220"
+        className="w-48 h-48 sm:w-[216px] sm:h-[216px] select-none"
+        role="img"
+        aria-label="Top-down schematic of the circular ration slab with personal plates on the outer ring and scarce drinks at the center"
+      >
+        {/* Outer concrete shaft housing */}
+        <circle cx={cx} cy={cy} r="102" fill="#0B0D0A" stroke="#2C3028" strokeWidth="1.5" />
+        {/* Guide cable ticks */}
+        <line x1={cx} y1="6" x2={cx} y2="18" stroke="#5A5E52" strokeWidth="1.5" />
+        <line x1={cx} y1="202" x2={cx} y2="214" stroke="#5A5E52" strokeWidth="1.5" />
+        <line x1="6" y1={cy} x2="18" y2={cy} stroke="#5A5E52" strokeWidth="1.5" />
+        <line x1="202" y1={cy} x2="214" y2={cy} stroke="#5A5E52" strokeWidth="1.5" />
+
+        {/* Circular steel ration platform */}
+        <circle cx={cx} cy={cy} r="90" fill="#171A15" stroke="#3D4338" strokeWidth="2" />
+        {/* Outer plate track ring */}
+        <circle
+          cx={cx}
+          cy={cy}
+          r={plateRingR}
+          fill="none"
+          stroke="#2C3028"
+          strokeWidth="1"
+          strokeDasharray="3 5"
+        />
+        {/* Inner drinks hub */}
+        <circle cx={cx} cy={cy} r="41" fill="#121410" stroke="#3D3828" strokeWidth="1" />
+
+        {/* Outer plates */}
+        {plates.map((p, idx) => (
+          <g key={idx}>
+            {p.isSelf && (
+              <circle
+                cx={p.x}
+                cy={p.y}
+                r="17"
+                fill="none"
+                stroke="#B8C94A"
+                strokeWidth="1"
+                strokeOpacity="0.65"
+                strokeDasharray="3 2"
+              />
+            )}
+            <circle
+              cx={p.x}
+              cy={p.y}
+              r="12"
+              fill={p.isSelf ? "#262D16" : "#252922"}
+              stroke={p.isSelf ? "#B8C94A" : "#858479"}
+              strokeWidth={p.isSelf ? "2" : "1.25"}
+            />
+            <circle
+              cx={p.x}
+              cy={p.y}
+              r={p.isSelf ? "4" : "3"}
+              fill={p.isSelf ? "#B8C94A" : "#5D6158"}
+            />
+          </g>
+        ))}
+
+        {/* Center scarce drinks */}
+        {drinks.map((d, idx) => (
+          <g key={idx}>
+            <circle
+              cx={d.x}
+              cy={d.y}
+              r="7.5"
+              fill="#2B2412"
+              stroke="#D4A72C"
+              strokeWidth="1.5"
+            />
+            <circle cx={d.x} cy={d.y} r="2.2" fill="#D4A72C" />
+          </g>
+        ))}
+
+        {/* Center shaft bolt */}
+        <circle cx={cx} cy={cy} r="3" fill="#0B0D0A" stroke="#5A5E52" strokeWidth="1" />
+      </svg>
+
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[10px] font-mono uppercase tracking-wider text-pit-bone/80">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2 h-2 bg-pit-signal" />
+          <span>Your Plate</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2 h-2 bg-pit-stencil" />
+          <span>Rival Plates</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2 h-2 bg-pit-amber" />
+          <span>3–4 Drinks</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
+  const [activeIdx, setActiveIdx] = useState(0);
+  const active = CHAPTERS[activeIdx];
+
+  const selectChapter = (idx: number) => {
+    const wrapped = (idx + CHAPTERS.length) % CHAPTERS.length;
+    if (wrapped === activeIdx) return;
     pitAudio.playClick();
-    setTab(next);
+    setActiveIdx(wrapped);
   };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        pitAudio.playClick();
+        setActiveIdx((prev) => (prev + 1) % CHAPTERS.length);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        pitAudio.playClick();
+        setActiveIdx((prev) => (prev - 1 + CHAPTERS.length) % CHAPTERS.length);
+      } else if (e.key === "1" || e.key === "2" || e.key === "3" || e.key === "4") {
+        e.preventDefault();
+        const next = Number(e.key) - 1;
+        pitAudio.playClick();
+        setActiveIdx(next);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <section
-      aria-label="Inmate orientation rules and economy guide"
-      className={`border border-pit-border bg-pit-void/90 text-pit-bone font-mono flex flex-col overflow-hidden ${
-        compact ? "w-full max-w-[460px] max-h-[78dvh]" : "w-full max-w-2xl max-h-[86dvh]"
-      }`}
+      aria-label={`How to play ${GAME_TITLE}`}
+      className="w-full max-w-5xl max-h-[90dvh] md:h-[640px] flex flex-col border border-pit-border bg-[#0E100D] text-pit-bone overflow-hidden"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-pit-border bg-pit-steel px-3.5 py-2.5 shrink-0">
-        <div>
-          <div className="text-[9px] uppercase tracking-[0.24em] text-pit-signal">
-            INMATE ORIENTATION // READ BEFORE DROP
-          </div>
-          <h2 className="font-display text-lg sm:text-xl uppercase tracking-wider text-pit-bone leading-none mt-0.5">
-            RULES &amp; PIT ECONOMY
+      {/* Top Bar */}
+      <header className="px-5 sm:px-6 py-3.5 border-b border-pit-border bg-[#0A0C09] flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-baseline gap-3 min-w-0">
+          <h2 className="font-display text-2xl sm:text-3xl uppercase tracking-wider text-pit-bone leading-none">
+            HOW TO PLAY
           </h2>
+          <span className="hidden sm:inline font-mono text-[11px] uppercase tracking-[0.22em] text-pit-stencil truncate">
+            {"// "}
+            {GAME_TITLE}
+          </span>
         </div>
-        {onClose && (
-          <button
-            type="button"
-            onClick={() => {
-              pitAudio.playClick();
-              onClose();
-            }}
-            className="border border-pit-border px-2 py-1 text-[10px] uppercase text-pit-stencil hover:border-pit-signal hover:text-pit-bone transition-colors"
-          >
-            CLOSE [ESC]
-          </button>
-        )}
-      </div>
 
-      {/* 3-Tab Switcher */}
-      <div className="grid grid-cols-3 border-b border-pit-border bg-pit-void text-[10px] uppercase tracking-wider shrink-0">
-        {(
-          [
-            { id: "LOOP", label: "01 · DAY LOOP" },
-            { id: "ECONOMY", label: "02 · ECONOMY" },
-            { id: "ROLES", label: "03 · ROLES & WIN" },
-          ] as const
-        ).map((t) => {
-          const active = tab === t.id;
-          return (
+        <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+          <span className="hidden md:inline font-mono text-[10px] uppercase tracking-wider text-pit-stencil">
+            ← → Flip
+          </span>
+          <span className="font-mono text-xs font-bold tabular-nums text-pit-signal">
+            {active.num} / 0{CHAPTERS.length}
+          </span>
+          {onClose && (
             <button
-              key={t.id}
               type="button"
-              onClick={() => handleTab(t.id)}
-              className={`py-2 px-2 border-r last:border-r-0 border-pit-border font-bold transition-colors ${
-                active
-                  ? "bg-pit-slab text-pit-signal border-b-2 border-b-pit-signal"
-                  : "text-pit-stencil hover:text-pit-bone hover:bg-pit-steel/60"
-              }`}
+              onClick={() => {
+                pitAudio.playClick();
+                onClose();
+              }}
+              className="border border-pit-bone/30 bg-[#141713] hover:border-pit-signal hover:text-pit-signal px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-pit-bone transition-colors"
             >
-              {t.label}
+              [ESC] Close
             </button>
-          );
-        })}
-      </div>
+          )}
+        </div>
+      </header>
 
-      {/* Tab Body */}
-      <div className="p-3.5 sm:p-4 overflow-y-auto pit-scroll space-y-3 text-[11px] leading-relaxed">
-        {tab === "LOOP" && (
-          <>
-            <p className="text-pit-bone/95">
-              Two inmates wake up per concrete cell. Each day, the{" "}
-              <strong className="text-pit-signal">circular ration slab</strong>{" "}
-              descends from <span className="tabular-nums text-pit-bone">LVL 01</span>{" "}
-              to the bottom—carrying{" "}
-              <strong className="text-pit-bone">every inmate&apos;s personal big plate</strong>{" "}
-              on the outer ring and{" "}
-              <strong className="text-pit-amber">3–4 scarce Drinks</strong> at the center.
-            </p>
+      {/* Two-Column Codex Body */}
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+        {/* Left Chapter Rail */}
+        <nav
+          aria-label="Field guide chapters"
+          className="md:w-56 shrink-0 border-b md:border-b-0 md:border-r border-pit-border bg-[#0A0C09] flex flex-col justify-between"
+        >
+          <div className="grid grid-cols-4 md:grid-cols-1">
+            {CHAPTERS.map((ch, idx) => {
+              const isActive = idx === activeIdx;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={() => selectChapter(idx)}
+                  className={`px-2 py-2.5 sm:px-5 sm:py-4 text-center md:text-left transition-colors border-r last:border-r-0 md:border-r-0 md:border-b border-pit-border/70 ${
+                    isActive
+                      ? "bg-[#151813] text-pit-bone border-b-2 md:border-b border-b-pit-signal md:border-b-pit-border/70 md:border-l-[3px] md:border-l-pit-signal"
+                      : "text-pit-stencil hover:text-pit-bone hover:bg-[#121410] border-b-2 border-b-transparent md:border-b md:border-b-pit-border/70 md:border-l-[3px] md:border-l-transparent"
+                  }`}
+                >
+                  <div
+                    className={`font-mono text-[10px] font-bold tracking-[0.2em] tabular-nums ${
+                      isActive ? "text-pit-signal" : "text-pit-stencil"
+                    }`}
+                  >
+                    {ch.num}
+                  </div>
+                  <div className="font-display text-sm sm:text-xl uppercase tracking-wide leading-tight mt-0.5 truncate">
+                    {ch.title}
+                  </div>
+                  <div className="hidden md:block font-mono text-[11px] text-pit-stencil mt-0.5">
+                    {ch.subtitle}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
 
-            <div className="border border-pit-border bg-pit-steel/70 divide-y divide-pit-border/70">
-              <div className="p-2.5 flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-pit-signal font-bold uppercase text-[10px]">
-                    1 · PRE-DROP ({GAME_CONFIG.PRE_DROP_MS / 1000}s)
-                  </div>
-                  <div className="text-pit-stencil text-[10px]">
-                    Check your floor, cellmate, and propose vertical Pacts before the slab leaves LVL 01.
-                  </div>
-                </div>
-              </div>
-              <div className="p-2.5 flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-pit-signal font-bold uppercase text-[10px]">
-                    2 · THE DROP ({GAME_CONFIG.DROP_FLOOR_MS / 1000}s / FLOOR · {GAME_CONFIG.DROP_EMPTY_FLOOR_MS / 1000}s IF EMPTY)
-                  </div>
-                  <div className="text-pit-stencil text-[10px]">
-                    Walk around the round slab (`WASD`/Click). Press <strong className="text-pit-bone">[E]/LMB</strong> to eat/drink or <strong className="text-pit-bone">[R]/RMB</strong> to pocket-hoard.
-                  </div>
-                </div>
-              </div>
-              <div className="p-2.5 flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-pit-amber font-bold uppercase text-[10px]">
-                    3 · WHILE WAITING (ZERO DOWNTIME)
-                  </div>
-                  <div className="text-pit-stencil text-[10px]">
-                    Use <strong className="text-pit-bone">[P] PACTS</strong> to ally with ABOVE/BELOW floors,{" "}
-                    <strong className="text-pit-bone">[B] REST</strong> at the bunk (+{GAME_CONFIG.BUNK_REST_ENERGY} ENR, 1×/day), or{" "}
-                    <strong className="text-pit-bone">[C] CCTV</strong> to catch thieves live.
-                  </div>
-                </div>
-              </div>
-              <div className="p-2.5 flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-pit-blood font-bold uppercase text-[10px]">
-                    4 · LOCKDOWN ({GAME_CONFIG.LOCKDOWN_MS / 1000}s) &amp; GAS BLACKOUT
-                  </div>
-                  <div className="text-pit-stencil text-[10px]">
-                    Trade down the shaft (<strong className="text-pit-bone">[G] PASS</strong>), resolve Thermal Override if hoarding, press <strong className="text-pit-bone">[SPACE]</strong> to skip ahead. Night drains{" "}
-                    <span className="text-pit-blood font-bold tabular-nums">
-                      -{GAME_CONFIG.PURGE_HUNGER_DRAIN} HGR / -{GAME_CONFIG.PURGE_ENERGY_DRAIN} ENR
-                    </span>{" "}
-                    and reshuffles all survivors to new floors.
-                  </div>
-                </div>
-              </div>
-            </div>
-          </>
-        )}
+          {/* Desktop Prev / Next Controls */}
+          <div className="hidden md:grid grid-cols-2 border-t border-pit-border font-mono text-[11px] uppercase tracking-wider">
+            <button
+              type="button"
+              onClick={() => selectChapter(activeIdx - 1)}
+              className="py-3 border-r border-pit-border text-pit-bone/75 hover:text-pit-signal hover:bg-[#151813] transition-colors"
+            >
+              ◂ Prev
+            </button>
+            <button
+              type="button"
+              onClick={() => selectChapter(activeIdx + 1)}
+              className="py-3 text-pit-bone/75 hover:text-pit-signal hover:bg-[#151813] transition-colors"
+            >
+              Next ▸
+            </button>
+          </div>
+        </nav>
 
-        {tab === "ECONOMY" && (
-          <>
-            {/* 4-Stat Grid */}
-            <div className="grid grid-cols-2 gap-1.5 tabular-nums">
-              <div className="border border-pit-border bg-pit-steel/75 p-2">
-                <div className="text-[10px] font-bold text-pit-bone">
-                  HP · {GAME_CONFIG.START_HP} START
-                </div>
-                <div className="text-[10px] text-pit-stencil">
-                  0 HGR at night deals <span className="text-pit-blood">-{GAME_CONFIG.STARVATION_HP_DAMAGE} HP</span>. Below 30 HP = bleeding.
-                </div>
-              </div>
-              <div className="border border-pit-border bg-pit-steel/75 p-2">
-                <div className="text-[10px] font-bold text-pit-amber">
-                  HGR · {GAME_CONFIG.START_HUNGER} START
-                </div>
-                <div className="text-[10px] text-pit-stencil">
-                  -{GAME_CONFIG.PURGE_HUNGER_DRAIN}/night. Below <span className="text-pit-blood">{GAME_CONFIG.HUNGER_RAGE_THRESHOLD}</span> unlocks Starvation Rage.
-                </div>
-              </div>
-              <div className="border border-pit-border bg-pit-steel/75 p-2">
-                <div className="text-[10px] font-bold text-pit-amber">
-                  ENR · {GAME_CONFIG.START_ENERGY} START
-                </div>
-                <div className="text-[10px] text-pit-stencil">
-                  -{GAME_CONFIG.PURGE_ENERGY_DRAIN}/night. Fuel for Pacts, CCTV, Shove, Brawl &amp; Ambush.
-                </div>
-              </div>
-              <div className="border border-pit-border bg-pit-steel/75 p-2">
-                <div className="text-[10px] font-bold text-pit-signal">
-                  TRST · {GAME_CONFIG.START_TRUST} PRIVATE
-                </div>
-                <div className="text-[10px] text-pit-stencil">
-                  ≥{GAME_CONFIG.TRUST_HIGH_THRESHOLD} = CCTV discount + upper bias. &lt;{GAME_CONFIG.TRUST_FLAGGED_THRESHOLD} = CRT static.
-                </div>
-              </div>
-            </div>
+        {/* Right Visual Stage */}
+        <div className="flex-1 min-h-0 overflow-y-auto pit-scroll p-5 sm:p-8 flex flex-col justify-between gap-6">
+          {/* -------------------- 01: THE PIT -------------------- */}
+          {active.id === "PIT" && (
+            <>
+              <div className="grid grid-cols-1 lg:grid-cols-[230px_1fr] gap-6 lg:gap-8 items-center">
+                <CircularSlabDiagram />
 
-            {/* Plates vs Drinks Scarcity */}
-            <div className="border border-pit-border bg-pit-steel/60 p-2.5 space-y-1.5 tabular-nums">
-              <div className="text-[10px] font-bold uppercase text-pit-signal">
-                PLATES VS. SCARCE DRINKS (THE SCARCITY TRAP)
-              </div>
-              <div className="text-[10px] text-pit-bone/90">
-                • <strong className="text-pit-signal">YOUR OWN PLATE (★):</strong> +{GAME_CONFIG.OWN_PLATE_HUNGER_GAIN} HGR · +{GAME_CONFIG.OWN_PLATE_ENERGY_GAIN} ENR · +{GAME_CONFIG.OWN_PLATE_HP_GAIN} HP · +{GAME_CONFIG.OWN_PLATE_TRUST_GAIN} TRST. Safe, but leaves a <span className="text-pit-amber">-2 ENR/day</span> deficit even after bunk rest!
-              </div>
-              <div className="text-[10px] text-pit-bone/90">
-                • <strong className="text-pit-blood">STEAL RIVAL PLATE (OVEREAT):</strong> +{GAME_CONFIG.OWN_PLATE_HUNGER_GAIN} HGR · +{GAME_CONFIG.OVEREAT_HP_GAIN} HP · +{GAME_CONFIG.OVEREAT_RAVAGER_ENERGY} ENR (Ravager) / +{GAME_CONFIG.OVEREAT_ORDER_ENERGY} ENR (Order),{" "}
-                <span className="text-pit-blood">-{GAME_CONFIG.TRUST_STEAL_PENALTY} TRST</span> (Glutton -{GAME_CONFIG.TRUST_GLUTTON_STEAL_PENALTY}), and grants the owner a <strong className="text-pit-amber">GRUDGE TOKEN</strong>!
-              </div>
-              <div className="text-[10px] text-pit-bone/90">
-                • <strong className="text-pit-amber">INNER DRINKS (0 TRST LOSS):</strong>{" "}
-                {DRINK_CATALOG.map((d) => `${d.label} (+${d.energyGain} ENR${d.hpGain ? `/+${d.hpGain} HP` : ""}${d.trustDelta ? `/+${d.trustDelta} TRST` : ""})`).join(" · ")}. Potency decays -20%/floor past mid-pit.
-              </div>
-              <div className="text-[10px] text-pit-stencil">
-                • <strong className="text-pit-bone">POCKET HOARDING [R]:</strong> Triggers a 10s Thermal Override in Lockdown (<strong className="text-pit-bone">[1] DUMP</strong>, <strong className="text-pit-bone">[2] FORCE-EAT</strong>, or <strong className="text-pit-blood">[3] SEAL</strong> -{GAME_CONFIG.THERMAL_SEAL_HP} HP + visible scar).
-              </div>
-            </div>
+                <div className="space-y-4">
+                  <h3 className="font-display text-2xl sm:text-4xl uppercase tracking-wide text-pit-bone leading-[0.98]">
+                    Two inmates. One descending slab.
+                  </h3>
+                  <p className="font-mono text-[13px] leading-relaxed text-pit-bone/85 max-w-xl">
+                    Every day, a circular feast descends floor by floor from Level 01 to
+                    the bottom. Your personal plate rides the outer ring; scarce drinks
+                    sit in the center.
+                  </p>
 
-            {/* Action Energy Cost Strip */}
-            <div className="flex flex-wrap gap-1.5 text-[9px] uppercase tabular-nums text-pit-stencil">
-              <span className="border border-pit-border px-1.5 py-0.5">PACT -{GAME_CONFIG.ENERGY_COST_PACT} ENR</span>
-              <span className="border border-pit-border px-1.5 py-0.5">CCTV -{GAME_CONFIG.ENERGY_COST_CCTV} ENR</span>
-              <span className="border border-pit-border px-1.5 py-0.5">SHOVE -{GAME_CONFIG.ENERGY_COST_SHOVE} ENR</span>
-              <span className="border border-pit-border px-1.5 py-0.5">LACE/FRAME -{GAME_CONFIG.ENERGY_COST_LACE} ENR</span>
-              <span className="border border-pit-border px-1.5 py-0.5">BRAWL/WINCH/AMBUSH -{GAME_CONFIG.ENERGY_COST_BRAWL} ENR</span>
-            </div>
-          </>
-        )}
-
-        {tab === "ROLES" && (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div className="border border-pit-signal/60 bg-pit-steel/70 p-2.5 space-y-1">
-                <div className="text-[10px] font-bold uppercase text-pit-signal">
-                  THE ORDER (FAIR · 4 @ 8P)
+                  <div className="space-y-2.5 pt-1 font-mono text-[12px] leading-snug">
+                    <div className="border-l-2 border-pit-signal pl-3">
+                      <span className="font-bold uppercase text-pit-bone mr-2">
+                        Respect your plate
+                      </span>
+                      <span className="text-pit-bone/80">
+                        Clean food, safe trust, no enemies made.
+                      </span>
+                    </div>
+                    <div className="border-l-2 border-pit-amber pl-3">
+                      <span className="font-bold uppercase text-pit-bone mr-2">
+                        Race for the drinks
+                      </span>
+                      <span className="text-pit-bone/80">
+                        Scarce energy and healing; drinks weaken on lower floors.
+                      </span>
+                    </div>
+                    <div className="border-l-2 border-pit-blood pl-3">
+                      <span className="font-bold uppercase text-pit-bone mr-2">
+                        Survive the blackout
+                      </span>
+                      <span className="text-pit-bone/80">
+                        Nightly sedation gas drains Hunger &amp; Energy and reshuffles every floor.
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <p className="text-[10px] text-pit-stencil">
-                  Respect personal plates, honor Pacts, catch thieves via CCTV, and punish only proven culprits.
+              </div>
+
+              {/* 4-Beat Day Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 pt-5 border-t border-pit-border">
+                <div className="border-t-2 border-pit-signal pt-2.5 space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2 font-mono text-[11px] uppercase tabular-nums">
+                    <span className="font-bold text-pit-signal">01 Pre-Drop</span>
+                    <span className="text-pit-stencil">{GAME_CONFIG.PRE_DROP_MS / 1000}s</span>
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80">
+                    Check your floor &amp; propose a vertical Pact <KeyCap>P</KeyCap> before descent.
+                  </p>
+                </div>
+
+                <div className="border-t-2 border-pit-signal pt-2.5 space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2 font-mono text-[11px] uppercase tabular-nums">
+                    <span className="font-bold text-pit-signal">02 The Drop</span>
+                    <span className="text-pit-stencil">{GAME_CONFIG.DROP_FLOOR_MS / 1000}s</span>
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80">
+                    Walk to the slab. <KeyCap>E</KeyCap> eats or drinks; <KeyCap>R</KeyCap> pocket-hoards.
+                  </p>
+                </div>
+
+                <div className="border-t-2 border-pit-amber pt-2.5 space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2 font-mono text-[11px] uppercase">
+                    <span className="font-bold text-pit-amber">03 Waiting</span>
+                    <span className="text-pit-stencil">Live</span>
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80">
+                    Rest on the bunk <KeyCap>B</KeyCap>, spy via CCTV <KeyCap>C</KeyCap>, or forge Pacts <KeyCap>P</KeyCap>.
+                  </p>
+                </div>
+
+                <div className="border-t-2 border-pit-blood pt-2.5 space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2 font-mono text-[11px] uppercase tabular-nums">
+                    <span className="font-bold text-[#E5534B]">04 Blackout</span>
+                    <span className="text-pit-stencil">{GAME_CONFIG.LOCKDOWN_MS / 1000}s</span>
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80">
+                    Pass food down <KeyCap>G</KeyCap> or press <KeyCap>SPACE</KeyCap> to skip ahead.
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* -------------------- 02: SURVIVE -------------------- */}
+          {active.id === "SURVIVE" && (
+            <>
+              <div className="space-y-2">
+                <h3 className="font-display text-2xl sm:text-3xl uppercase tracking-wide text-pit-bone leading-none">
+                  Four vitals decide every floor.
+                </h3>
+                <p className="font-mono text-[13px] text-pit-bone/80">
+                  Your own plate feeds your stomach, never your whole night. Manage energy and trust carefully.
                 </p>
-                <div className="text-[9px] text-pit-bone/90 space-y-0.5 pt-0.5">
-                  <div>• <strong>WITNESS:</strong> CCTV reveals stolen plate count.</div>
-                  <div>• <strong>ENFORCER:</strong> 1×/day legal Warrant strike on FLAGGED.</div>
-                  <div>• <strong>HONEST HAND:</strong> Bonus TRST &amp; ENR on own plate/Pacts.</div>
+              </div>
+
+              {/* Real HUD Bar Legend */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 tabular-nums">
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between font-mono text-[11px] uppercase">
+                    <span className="font-bold text-pit-bone">Health</span>
+                    <span className="text-pit-bone/75">{GAME_CONFIG.START_HP}</span>
+                  </div>
+                  <div className="h-2 w-full bg-pit-steel overflow-hidden">
+                    <div className="h-full w-full bg-pit-bone" />
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80 pt-0.5">
+                    Starving at blackout deals -{GAME_CONFIG.STARVATION_HP_DAMAGE} HP. Below 30 triggers bleed-out.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between font-mono text-[11px] uppercase">
+                    <span className="font-bold text-pit-amber">Hunger</span>
+                    <span className="text-pit-bone/75">{GAME_CONFIG.START_HUNGER}</span>
+                  </div>
+                  <div className="h-2 w-full bg-pit-steel overflow-hidden">
+                    <div className="h-full w-[70%] bg-pit-amber" />
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80 pt-0.5">
+                    Drops -{GAME_CONFIG.PURGE_HUNGER_DRAIN} each night. Below {GAME_CONFIG.HUNGER_RAGE_THRESHOLD} unlocks desperate force.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between font-mono text-[11px] uppercase">
+                    <span className="font-bold text-pit-amber">Energy</span>
+                    <span className="text-pit-bone/75">{GAME_CONFIG.START_ENERGY}</span>
+                  </div>
+                  <div className="h-2 w-full bg-pit-steel overflow-hidden">
+                    <div className="h-full w-[60%] bg-pit-amber" />
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80 pt-0.5">
+                    Drops -{GAME_CONFIG.PURGE_ENERGY_DRAIN} each night. Fuels Pacts, CCTV, Shoves, and Brawls.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between font-mono text-[11px] uppercase">
+                    <span className="font-bold text-pit-signal">
+                      Trust{" "}
+                      <span className="ml-1 text-[9px] font-normal text-pit-stencil">
+                        Private
+                      </span>
+                    </span>
+                    <span className="text-pit-bone/75">{GAME_CONFIG.START_TRUST}</span>
+                  </div>
+                  <div className="h-2 w-full bg-pit-steel overflow-hidden">
+                    <div className="h-full w-[50%] bg-pit-signal" />
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80 pt-0.5">
+                    {GAME_CONFIG.TRUST_HIGH_THRESHOLD}+ discounts CCTV. Only caught proof flags you publicly.
+                  </p>
                 </div>
               </div>
 
-              <div className="border border-pit-blood/60 bg-pit-steel/70 p-2.5 space-y-1">
-                <div className="text-[10px] font-bold uppercase text-pit-blood">
-                  RAVAGERS (BLIND · 4 @ 8P)
+              {/* 3-Column Scarcity Choice */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5 border-t border-pit-border tabular-nums">
+                <div className="border-t-2 border-pit-signal pt-3 space-y-2">
+                  <h4 className="font-display text-xl uppercase tracking-wide text-pit-signal leading-none">
+                    Your Plate
+                  </h4>
+                  <div className="font-mono text-[11px] font-bold text-pit-bone leading-relaxed">
+                    +{GAME_CONFIG.OWN_PLATE_HUNGER_GAIN} HGR · +{GAME_CONFIG.OWN_PLATE_ENERGY_GAIN} ENR · +{GAME_CONFIG.OWN_PLATE_HP_GAIN} HP · +{GAME_CONFIG.OWN_PLATE_TRUST_GAIN} TRST
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80">
+                    Safe and clean, but bunk rest (+{GAME_CONFIG.BUNK_REST_ENERGY} ENR) alone barely keeps your energy afloat.
+                  </p>
                 </div>
-                <p className="text-[10px] text-pit-stencil">
-                  You start <strong className="text-pit-bone">blind</strong>—spot allies via theft trails &amp; Pacts. Steal, sabotage, and break the pit.
+
+                <div className="border-t-2 border-pit-amber pt-3 space-y-2">
+                  <h4 className="font-display text-xl uppercase tracking-wide text-pit-amber leading-none">
+                    Center Drinks
+                  </h4>
+                  <div className="space-y-1 font-mono text-[11px]">
+                    {DRINK_CATALOG.map((d) => {
+                      const stats = [
+                        d.energyGain ? `+${d.energyGain} ENR` : null,
+                        d.hpGain ? `+${d.hpGain} HP` : null,
+                        d.trustDelta ? `+${d.trustDelta} TRST` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" / ");
+                      return (
+                        <div key={d.kind} className="flex items-center justify-between gap-2">
+                          <span className="text-pit-bone uppercase">{d.label}</span>
+                          <span className="text-pit-amber font-bold">{stats}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80">
+                    Zero trust loss; potency drops past mid-pit.
+                  </p>
+                </div>
+
+                <div className="border-t-2 border-pit-blood pt-3 space-y-2">
+                  <h4 className="font-display text-xl uppercase tracking-wide text-[#E5534B] leading-none">
+                    Steal a Plate
+                  </h4>
+                  <div className="font-mono text-[11px] font-bold text-pit-bone leading-relaxed">
+                    +{GAME_CONFIG.OWN_PLATE_HUNGER_GAIN} HGR · +{GAME_CONFIG.OVEREAT_HP_GAIN} HP · +{GAME_CONFIG.OVEREAT_ORDER_ENERGY}/+{GAME_CONFIG.OVEREAT_RAVAGER_ENERGY} ENR
+                  </div>
+                  <p className="font-mono text-[12px] leading-snug text-pit-bone/80">
+                    Big energy surge, costs -{GAME_CONFIG.TRUST_STEAL_PENALTY} TRST, and hands the owner a <strong className="text-pit-bone">Grudge</strong> to strike you.
+                  </p>
+                </div>
+              </div>
+
+              {/* Pocket Hoarding Strip */}
+              <div className="pt-4 border-t border-pit-border flex items-start gap-3">
+                <ScorchedIcon className="w-5 h-5 text-pit-amber shrink-0 mt-0.5" />
+                <p className="font-mono text-[12px] leading-relaxed text-pit-bone/85">
+                  <strong className="uppercase text-pit-bone mr-2">Pocket Hoarding</strong>
+                  <KeyCap>R</KeyCap>
+                  <span className="ml-2">
+                    Tucking food away triggers a 10s Thermal Override in Lockdown:{" "}
+                    <strong className="text-pit-bone">Dump</strong> (0 HP),{" "}
+                    <strong className="text-pit-bone">Force-Eat</strong> (-{GAME_CONFIG.THERMAL_FORCE_EAT_HP} HP), or{" "}
+                    <strong className="text-pit-bone">Seal &amp; Keep</strong> (-{GAME_CONFIG.THERMAL_SEAL_HP} HP + visible scar).
+                  </span>
                 </p>
-                <div className="text-[9px] text-pit-bone/90 space-y-0.5 pt-0.5">
-                  <div>• <strong>GLUTTON:</strong> +15 ENR &amp; halved TRST loss on steals.</div>
-                  <div>• <strong>SABOTEUR:</strong> 1×/match Frame (swap 2 plate owners).</div>
-                  <div>• <strong>SCAVENGER:</strong> Hit ≥2 hostile acts for full payout.</div>
+              </div>
+            </>
+          )}
+
+          {/* -------------------- 03: FACTIONS -------------------- */}
+          {active.id === "FACTIONS" && (
+            <>
+              <div className="space-y-1.5">
+                <h3 className="font-display text-2xl sm:text-3xl uppercase tracking-wide text-pit-bone leading-none">
+                  Secret alignments. Trust no one.
+                </h3>
+                <p className="font-mono text-[13px] text-pit-bone/80">
+                  Every match splits the pit evenly between two hidden sides. Your allegiance stays classified until the end.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 flex-1">
+                {/* THE ORDER */}
+                <div className="border-t-2 border-pit-signal bg-[#121510] p-5 flex flex-col justify-between gap-5">
+                  <div className="space-y-4">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2.5">
+                        <KeeperIcon className="w-6 h-6 text-pit-signal shrink-0" />
+                        <h4 className="font-display text-2xl sm:text-3xl uppercase tracking-wide text-pit-signal leading-none">
+                          The Order
+                        </h4>
+                      </div>
+                      <p className="font-mono text-[12px] text-pit-bone/85">
+                        Keep the code, honor Pacts, and expose thieves with proof.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3 pt-2 border-t border-pit-border/60 font-mono text-[12px] leading-snug">
+                      <div>
+                        <div className="font-bold uppercase text-pit-bone">Witness</div>
+                        <div className="text-pit-bone/80 mt-0.5">
+                          CCTV also reports how many plates were stolen.
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-bold uppercase text-pit-bone">Enforcer</div>
+                        <div className="text-pit-bone/80 mt-0.5">
+                          Once per day, strike a <span className="bg-pit-blood text-pit-bone px-1 py-0.5 text-[10px] font-bold uppercase">FLAGGED</span> suspect legally with a Warrant.
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-bold uppercase text-pit-bone">Honest Hand</div>
+                        <div className="text-pit-bone/80 mt-0.5">
+                          Extra Trust &amp; Energy from eating your own plate and keeping Pacts.
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-pit-signal/35 pt-3 font-mono text-[12px] leading-snug text-pit-bone/90">
+                    <span className="bg-pit-signal text-pit-void font-bold px-1.5 py-0.5 mr-2 uppercase text-[10px]">
+                      Win
+                    </span>
+                    Survive to the final blackout and deny the Ravagers their sabotage quota.
+                  </div>
+                </div>
+
+                {/* THE RAVAGERS */}
+                <div className="border-t-2 border-pit-blood bg-[#161110] p-5 flex flex-col justify-between gap-5">
+                  <div className="space-y-4">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2.5">
+                        <GluttonIcon className="w-6 h-6 text-[#E5534B] shrink-0" />
+                        <h4 className="font-display text-2xl sm:text-3xl uppercase tracking-wide text-[#E5534B] leading-none">
+                          The Ravagers
+                        </h4>
+                      </div>
+                      <p className="font-mono text-[12px] text-pit-bone/85">
+                        You start blind — read stolen plates and Pacts to spot allies, then break the pit.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3 pt-2 border-t border-pit-border/60 font-mono text-[12px] leading-snug">
+                      <div>
+                        <div className="font-bold uppercase text-pit-bone">Glutton</div>
+                        <div className="text-pit-bone/80 mt-0.5">
+                          Stealing rival plates gives extra Energy and half Trust loss.
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-bold uppercase text-pit-bone">Saboteur</div>
+                        <div className="text-pit-bone/80 mt-0.5">
+                          Once per match, swap two plate labels to frame another inmate.
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-bold uppercase text-pit-bone">Scavenger</div>
+                        <div className="text-pit-bone/80 mt-0.5">
+                          Commit at least 2 hostile acts (thefts, frames, broken Pacts, ambushes) for full win credit.
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-pit-blood/45 pt-3 font-mono text-[12px] leading-snug text-pit-bone/90">
+                    <span className="bg-pit-blood text-pit-bone font-bold px-1.5 py-0.5 mr-2 uppercase text-[10px]">
+                      Win
+                    </span>
+                    Wipe out the Order from Day 3 onward, or reach the final day with heavy sabotage and numbers.
+                  </div>
                 </div>
               </div>
-            </div>
+            </>
+          )}
 
-            <div className="border border-pit-border bg-pit-steel/60 p-2.5 space-y-1">
-              <div className="text-[10px] font-bold uppercase text-pit-amber">
-                RESTRAINED VIOLENCE (DAY 1 = FORCE LOCKED)
-              </div>
-              <div className="text-[10px] text-pit-stencil">
-                No mindless Day-1 brawls. Attacking (<strong className="text-pit-bone">[X]</strong> / Click cellmate) unlocks ONLY via: (1) <strong className="text-pit-bone">HGR &lt; {GAME_CONFIG.HUNGER_RAGE_THRESHOLD}</strong> Starvation Rage, (2) <strong className="text-pit-bone">GRUDGE TOKEN</strong> (stolen plate or broken Pact), (3) <strong className="text-pit-signal">PROVEN JUSTICE</strong> (Order vs. FLAGGED/bloody), or (4) <strong className="text-pit-blood">RAVAGER AMBUSH</strong> (Day {GAME_CONFIG.AMBUSH_MIN_DAY}+, ≥{GAME_CONFIG.AMBUSH_MIN_ENERGY} ENR).
-              </div>
-            </div>
+          {/* -------------------- 04: FORCE & KEYS -------------------- */}
+          {active.id === "KEYS" && (
+            <>
+              {/* Earned Violence Gates */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h3 className="font-display text-2xl uppercase tracking-wide text-pit-bone leading-none">
+                    Earned Violence
+                  </h3>
+                  <span className="bg-pit-amber/20 border border-pit-amber/60 text-pit-amber font-mono text-[10px] font-bold uppercase tracking-wider px-2 py-0.5">
+                    Day 1 Force Locked
+                  </span>
+                </div>
+                <p className="font-mono text-[12px] text-pit-bone/80">
+                  Attacking your cellmate (<KeyCap>X</KeyCap> or click) unlocks only under four conditions:
+                </p>
 
-            <div className="border border-pit-border bg-pit-void/80 p-2.5 space-y-1 text-[10px]">
-              <div className="font-bold uppercase text-pit-bone">
-                HOW TO WIN (FINAL DAY PURGE)
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-1 font-mono text-[12px] leading-snug">
+                  <div className="border-l-2 border-pit-amber pl-3">
+                    <div className="text-[10px] font-bold uppercase text-pit-amber">
+                      01 Starvation
+                    </div>
+                    <div className="text-pit-bone/80 mt-0.5">
+                      Hunger falls below {GAME_CONFIG.HUNGER_RAGE_THRESHOLD}.
+                    </div>
+                  </div>
+                  <div className="border-l-2 border-pit-amber pl-3">
+                    <div className="text-[10px] font-bold uppercase text-pit-amber">
+                      02 Grudge
+                    </div>
+                    <div className="text-pit-bone/80 mt-0.5">
+                      They stole your plate or broke your Pact.
+                    </div>
+                  </div>
+                  <div className="border-l-2 border-pit-signal pl-3">
+                    <div className="text-[10px] font-bold uppercase text-pit-signal">
+                      03 Proof
+                    </div>
+                    <div className="text-pit-bone/80 mt-0.5">
+                      Order vs. a FLAGGED, bloody, or scarred suspect.
+                    </div>
+                  </div>
+                  <div className="border-l-2 border-pit-blood pl-3">
+                    <div className="text-[10px] font-bold uppercase text-[#E5534B]">
+                      04 Ambush
+                    </div>
+                    <div className="text-pit-bone/80 mt-0.5">
+                      Ravagers only, Day {GAME_CONFIG.AMBUSH_MIN_DAY}+ with {GAME_CONFIG.AMBUSH_MIN_ENERGY}+ Energy.
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div className="text-pit-blood">
-                • <strong>RAVAGERS WIN:</strong> Wipe all Order (Day 3+), OR survive Final Day with ≥N team hostile acts AND (Ravagers ≥ Order alive OR ≥1.25×N hostile acts).
+
+              {/* Keycap Grid */}
+              <div className="pt-5 border-t border-pit-border space-y-3">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-pit-stencil">
+                  Controls
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-3">
+                  {CONTROL_BINDINGS.map((b) => (
+                    <div key={b.key} className="flex items-center gap-2.5">
+                      <KeyCap>{b.key}</KeyCap>
+                      <span className="font-mono text-[12px] text-pit-bone/90 truncate">
+                        {b.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div className="text-pit-signal">
-                • <strong>THE ORDER WINS:</strong> Survive to Final Day and deny Ravagers their quota/majority!
+
+              {/* Starting Gear Lineup */}
+              <div className="pt-5 border-t border-pit-border space-y-3">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-pit-stencil">
+                  Starting Gear
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                  {LOADOUT_ITEMS.map((item) => (
+                    <div key={item.id} className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <ItemIcon item={item.id} className="w-5 h-5 text-pit-signal shrink-0" />
+                        <span className="font-display text-base uppercase tracking-wide text-pit-bone leading-none">
+                          {item.label}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[10px] uppercase text-pit-amber tabular-nums">
+                        {item.chargeText}
+                      </div>
+                      <p className="font-mono text-[11px] leading-snug text-pit-bone/80">
+                        {GEAR_BLURB[item.id]}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          </>
-        )}
+            </>
+          )}
+        </div>
       </div>
     </section>
   );

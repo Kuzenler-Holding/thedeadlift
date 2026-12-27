@@ -86,6 +86,9 @@ Copy this block into commit notes, GitHub Issue comments, or optional PR descrip
 ## 7. Anti-Slop, Theme & Correctness Review Checklist
 Before merging any UI or backend PR, verify:
 - [ ] **Theme vs. Visuals (`DEC-001`):** Theme & copy stay 100% vertical concrete prison / descending ration platform (copyright-safe — no literal "The Platform" / "El Hoyo"); zero zombie, virus, CEDA, or quarantine-biohazard lore. *L4D2* applies to visual HUD styling only.
+- [ ] **Modern Game UI Craft (`DEC-021`):** Feels like a modern indie/AA game (zero SaaS cards, nested `border`/`divide-y` box soup, or `9px` pill clutter); Title Screen remains clean and unobstructed; rules live behind `HOW TO PLAY` Codex with visual schematics, `<kbd>` keycaps, and icons.
+- [ ] **Player Copy Hygiene (`DEC-021`):** Zero developer/spec leakage (`V2`/`V3` badges, `4 @ 8P`, design buzzwords, algebra formulas like `≥1.25×N`, raw Markdown backticks) and zero dim `#C62828` micro-text on dark surfaces.
+- [ ] **Visual Verification (`DEC-021`):** Desktop (`1440×900`) and overlay/mobile (`390×844`) screenshots captured and visually inspected before pushing UI changes.
 - [ ] **UI:** Locked `100dvh` viewport (zero page scroll), `1px solid #2C3028` hairlines, strict L4D2 palette (`#0C0D0B`, `#161814`, `#E4E0D3`, `#858479`, `#B8C94A`/`#D4A72C`, `#C62828`), `tabular-nums` on every counter/timer.
 - [ ] **UI Ban List:** Zero purple/indigo/cyan/neon gradients, zero `backdrop-blur`/glassmorphism, zero soft drop-shadows, zero `rounded-xl`/`rounded-2xl`, zero emoji spam, zero SaaS card look.
 - [ ] **Backend:** Dynamic floor shrinking works for both even and odd surviving inmate counts (Solo Cell).
