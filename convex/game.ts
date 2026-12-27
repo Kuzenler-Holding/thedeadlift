@@ -582,7 +582,10 @@ function sanitizeNickname(raw: string): string {
     .replace(/[^A-Z0-9 _-]/g, "")
     .slice(0, 16)
     .trim();
-  return cleaned || "INMATE";
+  if (!cleaned) {
+    throw new ConvexError("ENTER YOUR NAME TO JOIN");
+  }
+  return cleaned;
 }
 
 function generateRoomCode(): string {

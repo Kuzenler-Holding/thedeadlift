@@ -614,7 +614,10 @@ function sanitizeNickname(raw: string): string {
     .replace(/[^A-Z0-9 _-]/g, "")
     .slice(0, 16)
     .trim();
-  return cleaned || "INMATE";
+  if (!cleaned) {
+    throw new Error("ENTER YOUR NAME TO JOIN");
+  }
+  return cleaned;
 }
 
 function generateRoomCode(): string {
@@ -4773,13 +4776,14 @@ export function useLocalGameSession(): UseGameSessionResult {
   const joinRoom = useCallback(
     async (code: string, nickname: string) => {
       await runAction(() => {
+        const validNickname = sanitizeNickname(nickname);
         const cleaned = code.trim().toUpperCase();
         if (roomRef.current && roomRef.current.code === cleaned) {
           const self = roomRef.current.players.find(
             (p) => p.id === roomRef.current?.selfId
           );
           if (self && roomRef.current.phase === "LOBBY") {
-            self.nickname = sanitizeNickname(nickname);
+            self.nickname = validNickname;
           }
           return;
         }

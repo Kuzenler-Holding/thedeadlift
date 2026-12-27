@@ -117,7 +117,7 @@ const TITLE_SHOWCASE_DISHES: ClientSlabDishView[] = generateCircularBanquet(
   1,
   Array.from({ length: 8 }, (_, idx) => ({
     id: `title-${idx}`,
-    label: idx === 0 ? "VANCE" : BOT_CALLSIGNS[idx % BOT_CALLSIGNS.length] ?? `INMATE-${idx}`,
+    label: BOT_CALLSIGNS[idx % BOT_CALLSIGNS.length] ?? `UNIT-${idx + 1}`,
     dishKind: SLAB_DISH_CATALOG[idx % SLAB_DISH_CATALOG.length].kind,
   })),
   3

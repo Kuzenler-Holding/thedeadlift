@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BOT_CALLSIGNS,
   GAME_CONFIG,
@@ -47,7 +47,9 @@ export function LobbyView({
   onJoinRoom,
   actions,
 }: LobbyViewProps) {
-  const [nickname, setNickname] = useState("VANCE");
+  const [nickname, setNickname] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
+  const nicknameInputRef = useRef<HTMLInputElement | null>(null);
   const [joinCode, setJoinCode] = useState("");
   const [showJoinInput, setShowJoinInput] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -64,7 +66,9 @@ export function LobbyView({
     const saved = getSavedSelfAppearanceIndex();
     if (saved !== null) setSelfLookIdx(saved);
     const id = window.setInterval(() => setNow(Date.now()), 250);
-    return () => window.clearInterval(id);
+    const displayError = nameError ?? error;
+
+  return () => window.clearInterval(id);
   }, []);
 
   useEffect(() => {
@@ -84,7 +88,9 @@ export function LobbyView({
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const displayError = nameError ?? error;
+
+  return () => window.removeEventListener("keydown", onKey);
   }, [showBriefing]);
 
   const handleCycleLook = (delta: 1 | -1) => {
@@ -103,12 +109,28 @@ export function LobbyView({
     if (!next) pitAudio.playClick();
   };
 
-  const cleanNickname = nickname.trim().toUpperCase().slice(0, 14) || "INMATE";
+  const cleanNickname = nickname
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9 _-]/g, "")
+    .slice(0, 14)
+    .trim();
+  const hasNickname = cleanNickname.length > 0;
   const cleanCode = joinCode
     .trim()
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "")
     .slice(0, 4);
+
+  const requireNickname = (): boolean => {
+    if (hasNickname) {
+      setNameError(null);
+      return true;
+    }
+    setNameError("ENTER YOUR NAME TO CONTINUE");
+    nicknameInputRef.current?.focus();
+    return false;
+  };
 
   const projectedBots = useMemo(() => {
     if (!room || !room.fillWithBots) return [];
@@ -125,17 +147,20 @@ export function LobbyView({
   }, [room]);
 
   const handlePlaySolo = async () => {
+    if (!requireNickname()) return;
     pitAudio.playSlabClank();
     await onCreateRoom(cleanNickname, true);
   };
 
   const handleHostMultiplayer = async () => {
+    if (!requireNickname()) return;
     pitAudio.playClick();
     await onCreateRoom(cleanNickname, false);
   };
 
   const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireNickname()) return;
     if (cleanCode.length < 4) return;
     pitAudio.playClick();
     await onJoinRoom(cleanCode, cleanNickname);
@@ -190,6 +215,8 @@ export function LobbyView({
     totalProjected >= GAME_CONFIG.MIN_PLAYERS &&
     totalProjected <= GAME_CONFIG.MAX_PLAYERS;
 
+  const displayError = nameError ?? error;
+
   return (
     <div className="relative h-[100dvh] w-screen overflow-hidden bg-pit-void text-pit-bone">
       {/* Full-Viewport Live 2D Concrete Cell World (Title Backdrop or Walkable Holding Cell) */}
@@ -238,17 +265,23 @@ export function LobbyView({
               </h1>
             </div>
 
-            {error && (
+            {displayError && (
               <div
                 role="alert"
                 className="border-l-2 border-pit-blood bg-pit-void/85 px-3 py-1.5 text-xs font-mono text-pit-bone"
               >
-                {error}
+                {displayError}
               </div>
             )}
 
             {/* Minimal Stencil Callsign Line */}
-            <div className="flex items-center gap-3 border-b border-pit-bone/35 pb-1.5 w-64">
+            <div
+              className={`flex items-center gap-3 border-b pb-1.5 w-64 transition-colors ${
+                nameError
+                  ? "border-pit-blood"
+                  : "border-pit-bone/35 focus-within:border-pit-signal"
+              }`}
+            >
               <label
                 htmlFor="inmate-callsign"
                 className="text-[11px] font-mono uppercase tracking-[0.2em] text-pit-stencil shrink-0"
@@ -256,10 +289,17 @@ export function LobbyView({
                 NAME
               </label>
               <input
+                ref={nicknameInputRef}
                 id="inmate-callsign"
                 type="text"
                 value={nickname}
-                onChange={(e) => setNickname(e.target.value.toUpperCase())}
+                placeholder="ENTER NAME"
+                required
+                aria-invalid={Boolean(nameError)}
+                onChange={(e) => {
+                  setNickname(e.target.value.toUpperCase());
+                  if (nameError) setNameError(null);
+                }}
                 maxLength={14}
                 spellCheck={false}
                 className="w-full bg-transparent focus:outline-none font-display text-2xl uppercase tracking-wider text-pit-signal placeholder:text-pit-stencil/40"
@@ -395,7 +435,9 @@ export function LobbyView({
               </span>
               {MAX_DAYS_OPTIONS.map((opt) => {
                 const active = room.maxDays === opt;
-                return (
+                const displayError = nameError ?? error;
+
+  return (
                   <button
                     key={opt}
                     type="button"
@@ -518,7 +560,9 @@ export function LobbyView({
                 <div className="flex items-center gap-1.5">
                   {LOADOUT_ITEMS.map((item) => {
                     const active = room.self.item === item.id;
-                    return (
+                    const displayError = nameError ?? error;
+
+  return (
                       <button
                         key={item.id}
                         type="button"
