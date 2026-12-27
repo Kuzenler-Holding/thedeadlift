@@ -849,7 +849,7 @@ export const TAKES = {
     make: (dice) => one(2.6, dice, (t) => {
       t.thump(0.004, 0.75, 0.9, 104, 35);
       t.hit(0.004, 1.3, BLOCK, 0.7);
-      t.hit(0.004, 0.8, resize(SLATE, 1.7, 1.2), 0.4);
+      t.hit(0.004, 0.8, resize(SLATE, dice.in(1.55, 1.9), 1.2), 0.4);
       t.burst(0.004, 0.14, 1.8, 2100, 260);
       t.hit(0.03, 0.3, pipe(D3, 2.2), 0.9);
       t.hit(0.03, 0.34, pipe(D3 * 2, 1.8), 0.7);
@@ -973,7 +973,7 @@ export const TAKES = {
     group: "HANDS", takes: 4, db: -32.5, room: 0.08, shaft: 0,
     make: (dice) => one(0.12, dice, (t) => {
       t.hit(0.002, 1, resize(SWITCH, dice.in(0.92, 1.08)), 0.35);
-      t.hit(0.002, 0.8, resize(KNUCKLE, 0.95, 0.7), 0.9);
+      t.hit(0.002, 0.8, resize(KNUCKLE, dice.in(0.82, 1.14), dice.in(0.5, 0.85)), dice.in(0.6, 1.3));
     }),
   }),
 
@@ -994,7 +994,7 @@ export const TAKES = {
     group: "HANDS", takes: 2, db: -28, room: 0.15, shaft: 0,
     make: (dice) => one(0.4, dice, (t) => {
       for (const [at, g] of [[0.003, 1], [0.095, 0.75]]) {
-        t.hit(at, g, resize(KNUCKLE, 1.2, 1.1), 0.7);
+        t.hit(at, g, resize(KNUCKLE, dice.in(1.08, 1.3), 1.1), 0.7);
         t.hit(at, g * 0.7, resize(FLESH, 1.8, 0.6), 2.5);
         t.hit(at, g * 0.25, resize(LOCK, dice.in(0.86, 0.94), 0.12), 1.8);
       }
@@ -1005,8 +1005,8 @@ export const TAKES = {
   tick: recipe({
     group: "HANDS", takes: 3, db: -34, room: 0.2, shaft: 0.06,
     make: (dice) => one(0.2, dice, (t) => {
-      t.hit(0.002, 0.8, resize(SWITCH, dice.in(0.76, 0.84), 1.3), 0.5);
-      t.hit(0.002, 0.4, resize(LOCK, 1.5, 0.08), 0.8);
+      t.hit(0.002, 0.8, resize(SWITCH, dice.in(0.7, 0.92), 1.3), 0.5);
+      t.hit(0.002, 0.4, resize(LOCK, dice.in(1.3, 1.7), 0.08), 0.8);
     }),
   }),
 
@@ -1088,7 +1088,7 @@ export const TAKES = {
       t.thump(0.004, 0.3, 0.8, 88, 45);
       t.hit(0.004, 0.55, resize(GIRDER, 1.2, 0.45), 1.6);
       t.hit(0.004, 0.3, resize(LOCK, 1.1, 0.2), 1.2);
-      t.hit(0.004, 0.45, KNUCKLE, 1.6);
+      t.hit(0.004, 0.45, resize(KNUCKLE, dice.in(0.86, 1.12)), 1.6);
     }),
   }),
 

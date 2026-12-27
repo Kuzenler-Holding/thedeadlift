@@ -130,7 +130,9 @@ export class PitAudio {
     this.warming = true;
     const names = Object.keys(TAKES) as SoundName[];
     const order = [...FIRST, ...names.filter((n) => !FIRST.includes(n))];
-    const jobs = [0, 1, 2, 3, 4, 5].flatMap((take) => order.filter((n) => take < TAKES[n].takes).map((n): [SoundName, number] => [n, take]));
+    // A phone keeps two of each: a third of the memory, and still never the same one twice
+    const most = window.matchMedia("(pointer: coarse)").matches ? 2 : 6;
+    const jobs = [0, 1, 2, 3, 4, 5].slice(0, most).flatMap((take) => order.filter((n) => take < TAKES[n].takes).map((n): [SoundName, number] => [n, take]));
     try {
       const worker = new Worker(new URL("./sound/worker.ts", import.meta.url));
       this.worker = worker;
@@ -187,9 +189,13 @@ export class PitAudio {
   private pick(name: SoundName): AudioBuffer | null {
     const list = this.built.get(name) ?? [];
     const last = this.lastTake[name];
-    const ready = Array.from({ length: TAKES[name].takes }, (_, i) => i).filter((i) => list[i]);
+    const every = Array.from({ length: TAKES[name].takes }, (_, i) => i);
+    const ready = every.filter((i) => list[i]);
     const fresh = ready.filter((i) => i !== last);
-    const from = fresh.length ? fresh : ready.length ? ready : [0];
+    // Before the worker is through: a short one is quicker to build than to hear twice
+    const missing = every.filter((i) => !list[i]).slice(0, 1);
+    const short = ready.every((i) => (list[i]?.duration ?? 0) < 0.7);
+    const from = fresh.length ? fresh : short && missing.length ? missing : ready;
     const take = from[Math.floor(Math.random() * from.length)];
     this.lastTake[name] = take;
     return this.build(name, take);

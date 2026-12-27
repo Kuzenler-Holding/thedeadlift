@@ -162,7 +162,7 @@ export class Tape {
       const f = dice.near(f0, 0.012);
       if (f > SR * 0.45) continue;
       // Nobody hits the same spot twice, so the balance of the modes moves
-      const a = (a0 * gain * dice.in(0.62, 1.2)) / (1 + (1.5 * f * touch) ** 2);
+      const a = (a0 * gain * dice.in(0.45, 1.35)) / (1 + (1.5 * f * touch) ** 2);
       const r = Math.pow(10, -3 / (ring * SR));
       const w = (TAU * f) / SR;
       const c = 2 * r * Math.cos(w);
