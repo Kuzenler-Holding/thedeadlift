@@ -4,6 +4,21 @@ export const GAME_SUBTITLE = "VERTICAL CONCRETE PIT // RATION SLAB SURVIVAL" as 
 export const MAX_DAYS_OPTIONS = [5, 7, 10] as const;
 export type MaxDaysOption = (typeof MAX_DAYS_OPTIONS)[number];
 
+export const ROOM_CODE_LENGTH = 6 as const;
+// Unambiguous uppercase alphanumeric (excludes 0/O and 1/I)
+export const ROOM_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ" as const;
+
+export function generateRoomCode(): string {
+  let code = "";
+  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
+    code +=
+      ROOM_CODE_ALPHABET[
+        Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)
+      ];
+  }
+  return code;
+}
+
 export const GAME_CONFIG = {
   MIN_PLAYERS: 4,
   MAX_PLAYERS: 12,

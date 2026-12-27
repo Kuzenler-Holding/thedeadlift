@@ -304,4 +304,19 @@ export default defineSchema({
     floor: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_player", ["targetPlayerId"]),
+
+  playerPositions: defineTable({
+    roomId: v.id("rooms"),
+    playerId: v.id("players"),
+    floor: v.number(),
+    x: v.number(),
+    y: v.number(),
+    vx: v.number(),
+    vy: v.number(),
+    facing: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_room_floor", ["roomId", "floor"])
+    .index("by_player", ["playerId"]),
 });
