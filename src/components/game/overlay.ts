@@ -52,6 +52,8 @@ export interface Tag {
   plates?: number;
   /** Their voice is heard right now. */
   voice?: boolean;
+  /** Written under the feet, so names give way downwards. */
+  under?: boolean;
 }
 
 /** Names that move over instead of lying on top of each other, and never leave the free area. */
@@ -76,7 +78,7 @@ export function drawTags(ctx: Ctx, tags: Tag[], area: Box, time = 0): Box[] {
     for (let guard = 0; guard < 8; guard++) {
       const hit = placed.find((p) => overlap(p, box) > 0);
       if (!hit) break;
-      box.y = hit.y - h - 0.5;
+      box.y = t.under ? hit.y + hit.h + 0.5 : hit.y - h - 0.5;
     }
     placed.push(box);
     const cx = box.x + (w + mark) / 2;

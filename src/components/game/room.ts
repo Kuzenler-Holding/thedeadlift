@@ -19,7 +19,9 @@ export const RIM_RY = ROOM.HOLE_RY + 4;
 /** How far the slab hangs above (or below) a cell before it lands. */
 export const SLAB_DROP = 330;
 /** The cell below, seen through the hole, is this much smaller. */
-export const BELOW_SCALE = 0.5;
+export const BELOW_SCALE = 0.47;
+/** The cell below hangs a little low in the opening, so whoever stands at its back wall keeps a head. */
+export const BELOW_SHIFT = 21;
 
 const COS = [0, 1, 2, 3, 4, 5].map((i) => Math.cos((i / 6) * TAU));
 const SIN = [0, 1, 2, 3, 4, 5].map((i) => Math.sin((i / 6) * TAU));
@@ -541,7 +543,7 @@ function paintSlab(base: number, dpr: number): NonNullable<typeof slabArt> {
 export function slabScale(z: number, lean: number): { s: number; dy: number } {
   if (z >= 0) return { s: 1 + (z / SLAB_DROP) * 0.16, dy: -z * 0.99 };
   const d = clamp01(-z / SLAB_DROP);
-  return { s: 1 - (1 - BELOW_SCALE) * d * (0.25 + 0.75 * lean), dy: -z * 0.99 * (1 - lean) };
+  return { s: 1 - (1 - BELOW_SCALE) * d * (0.25 + 0.75 * lean), dy: -z * 0.99 * (1 - lean) + BELOW_SHIFT * d * lean };
 }
 
 export function drawSlabDeck(ctx: Ctx, proj: RoomProjection, dpr: number, lock: string): void {

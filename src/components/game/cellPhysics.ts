@@ -104,7 +104,7 @@ export function cellProjection(w: number, h: number, cam: CameraState): RoomProj
   const f = freeRect(w, h, cam.inset);
   return {
     cx: f.x + f.w * 0.5 + cam.shakeX + cam.kickX,
-    cy: f.y + f.h * (w < h ? 0.5 : 0.56) + cam.shakeY + cam.kickY,
+    cy: f.y + f.h * (w < h ? 0.5 : 0.575) + cam.shakeY + cam.kickY,
     baseScale: cellBaseScale(w, h, cam.inset) * (1 + 0.34 * cam.zoom),
     camX: cam.x,
     camY: cam.y,

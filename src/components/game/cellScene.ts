@@ -6,7 +6,7 @@ import { drawDrip } from "./furniture";
 import { glowAt, quad, seg, trace, type Ctx } from "./paint";
 import { drawMotes } from "./particles";
 import {
-  BELOW_SCALE, RIM_RX, RIM_RY, SLAB_DROP, SLAB_TOP, drawBeam, drawCables, drawCandles, drawPit, drawRoom, drawSlabDeck,
+  BELOW_SCALE, BELOW_SHIFT, RIM_RX, RIM_RY, SLAB_DROP, SLAB_TOP, drawBeam, drawCables, drawCandles, drawPit, drawRoom, drawSlabDeck,
   hexRing, lightPast, roomFor, slabScale, strokeRim, type RoomSpec,
 } from "./room";
 import type { Table } from "./table";
@@ -64,7 +64,7 @@ export function slabProjection(proj: RoomProjection, z: number, lean: number): R
 
 export function belowProjection(proj: RoomProjection, lean: number): RoomProjection {
   const m = worldToScreen(0, 0, proj);
-  return { cx: m.x, cy: m.y + 6 * proj.baseScale, baseScale: proj.baseScale * BELOW_SCALE * (0.8 + 0.2 * lean), camX: 0, camY: 0 };
+  return { cx: m.x, cy: m.y + BELOW_SHIFT * lean * proj.baseScale, baseScale: proj.baseScale * BELOW_SCALE * (0.8 + 0.2 * lean), camX: 0, camY: 0 };
 }
 
 const RIM_LIGHT = "rgba(206,210,190,0.36)";
@@ -246,20 +246,28 @@ export function drawDive(ctx: Ctx, w: number, h: number, proj: RoomProjection, t
   if (t >= 1) return;
   const c = worldToScreen(0, 0, proj);
   const grow = 0.42 + 2.9 * t * t;
-  const p: RoomProjection = { cx: c.x, cy: c.y, baseScale: proj.baseScale * grow, camX: 0, camY: 0 };
-  const inner = hexRing(RIM_RX, RIM_RY, p);
-  const outer = hexRing(RIM_RX * 1.55, RIM_RY * 1.55, p);
+  const ring = (n: number) => {
+    const s = grow * 1.42 ** n;
+    return hexRing(RIM_RX, RIM_RY, { cx: c.x, cy: c.y, baseScale: proj.baseScale * s, camX: 0, camY: 0 });
+  };
+  const inner = ring(0);
   ctx.beginPath();
   ctx.rect(-10, -10, w + 20, h + 20);
   inner.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
   ctx.closePath();
   ctx.fillStyle = "#070807";
   ctx.fill("evenodd");
-  for (let i = 0; i < 6; i++) {
-    const j = (i + 1) % 6;
-    const v = 30 + 24 * Math.max(0, -Math.sin(((i + 0.5) / 6) * Math.PI * 2));
-    quad(ctx, [inner[i], inner[j], outer[j], outer[i]], `rgb(${v},${v + 4},${v})`, "#070807", 3 * p.baseScale);
-    seg(ctx, inner[i], inner[j], "rgba(200,206,186,0.5)", 2 * p.baseScale);
+  // Slabs of concrete rushing past on every side
+  for (let n = 0; n < 6; n++) {
+    const a = ring(n);
+    const b = ring(n + 1);
+    const lit = 0.95 * 0.72 ** n;
+    for (let i = 0; i < 6; i++) {
+      const j = (i + 1) % 6;
+      const v = (26 + 44 * Math.max(0, -Math.sin(((i + 0.5) / 6) * Math.PI * 2))) * lit;
+      quad(ctx, [a[i], a[j], b[j], b[i]], `rgb(${v},${v + 3},${v - 3})`, "#050605", 3 * proj.baseScale * grow);
+    }
+    quad(ctx, a, undefined, `rgba(206,202,170,${(n ? 0.2 : 0.6) * lit})`, 2 * proj.baseScale * grow);
   }
 }
 

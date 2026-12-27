@@ -50,6 +50,8 @@ export function newParticles() {
       }
     },
     say(clock: number, x: number, y: number, text: string, color: string) {
+      // Two people swallowing at once must not print over each other
+      while (words.some((w) => clock - w.born < 900 && Math.abs(w.x - x) < 40 && Math.abs(w.y - y) < 30)) x += 42;
       words.push({ x, y, text, color, born: clock });
     },
     draw(ctx: Ctx, proj: RoomProjection, clock: number) {

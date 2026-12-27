@@ -11,14 +11,14 @@ import {
   cellBaseScale, cellProjection, clamp01, ease, facingToward, freeRect, lerp, newCamera, ramp, reducedMotion, screenToWorld,
   stepCamera, stepInsets, stepShake, worldToScreen, type Insets, type RoomProjection,
 } from "./cellPhysics";
-import { drawCell, drawDive, drawFaller, drawRide, drawSlab, slabProjection, type BelowFrame, type CellFrame, type Stain } from "./cellScene";
+import { belowProjection, drawCell, drawDive, drawFaller, drawRide, drawSlab, slabProjection, type BelowFrame, type CellFrame, type Stain } from "./cellScene";
 import { alongPath, chase, clampRide, newBody, poseInCell, socialise, starve, unstack, type Body, type CellMood } from "./crowd";
 import { drawDish } from "./food";
 import type { Focus } from "./lift";
 import { newLiftShow } from "./liftScene";
 import { drawBlackout, drawBubbles, drawEdgeVignette, drawGas, drawTags, type Box, type Bubble, type Tag } from "./overlay";
 import { newParticles } from "./particles";
-import { BELOW_SCALE, RIM_RX, RIM_RY, SLAB_DROP, SLAB_TOP, drawRoom, roomFor, type RoomSpec } from "./room";
+import { BELOW_SCALE, RIM_RX, RIM_RY, SLAB_DROP, SLAB_TOP, drawRoom, hexRing, roomFor, type RoomSpec } from "./room";
 import { newTable, type Hungry } from "./table";
 
 /** What the player could do this instant. */
@@ -88,10 +88,20 @@ function shownFloor(view: PitView, watched: number | null): number {
   return Math.max(1, Math.min(view.floors, view.slab.floor ?? view.me.floor));
 }
 
+/** Is the point inside the (convex) ring? */
+function within(ring: { x: number; y: number }[], p: { x: number; y: number }): boolean {
+  return ring.every((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= 0;
+  });
+}
+
 function typingIn(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
 }
+
+type Place = { x: number; y: number };
 
 /** Input, simulation and drawing for one canvas. React only hands it fresh props. */
 export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, getProps: () => StageProps) {
@@ -121,14 +131,14 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     oy: 0,
     scene: "",
     route: [] as { x: number; y: number }[],
-    /** Plate to eat once the walk is over. */
-    goal: null as number | null,
+    /** Place on the table to eat from once the walk is over. A place, because ids trade places when others help themselves. */
+    goal: null as Place | null,
     stuckFor: 0,
     stepAt: 0,
   };
   /** One press of USE is one mouthful, however long it is held. */
   const press = { down: false, spent: true };
-  let bite: { plateId: number; until: number; sentAt: number; ate: number } | null = null;
+  let bite: { at: Place; until: number; sentAt: number; ate: number } | null = null;
 
   let seenView: PitView | null = null;
   let roomKey = "";
@@ -207,8 +217,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     cam.shake = Math.max(cam.shake, mine ? 0.75 : 0.4);
     if (!reducedMotion()) frozenUntil = last + 70;
     if (!to) return;
-    particles.puff(clock, to.x, to.y, 14, 90);
-    particles.say(clock, to.x, to.y, "SHOVED", BLOOD);
+    particles.puff(clock, to.x, to.y, 9, 80);
     if (!from) return;
     const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     cam.kickX = ((to.x - from.x) / d) * 17;
@@ -376,9 +385,11 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
 
   /* ---------------- intents ---------------- */
 
-  const eatPlate = (view: PitView, plateId: number) => {
+  const servedAt = (at: Place) => table.served.find((s) => Math.abs(s.x - at.x) + Math.abs(s.y - at.y) < 2);
+
+  const eatPlate = (view: PitView, at: Place) => {
     stopWalking();
-    bite = { plateId, until: last + 2600, sentAt: -1e9, ate: view.me.ateToday };
+    bite = { at: { x: at.x, y: at.y }, until: last + 2600, sentAt: -1e9, ate: view.me.ateToday };
   };
 
   const hold = (down: boolean) => {
@@ -460,13 +471,13 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     let best: { id: number; full: boolean; plain: boolean; x: number; y: number; d: number } | null = null;
     for (const s of table.served) {
       const q = worldToScreen(s.x, s.y, p, SLAB_TOP);
-      const d = Math.hypot(sx - q.x, (sy - q.y) * 1.15) / Math.max(22, table.layout.r * q.scale);
+      const d = Math.hypot(sx - q.x, (sy - q.y) * 1.15) / Math.max(24, table.layout.r * q.scale * 1.2);
       if (d < 1 && (!best || d < best.d)) best = { id: s.id, full: s.state === "FULL", plain: !s.secret, x: s.x, y: s.y, d };
     }
     return best;
   };
 
-  const walkToward = (view: PitView, x: number, y: number, goal: number | null) => {
+  const walkToward = (view: PitView, x: number, y: number, goal: Place | null) => {
     const lift = onLift(view);
     const to = view.me.riding ? clampRide(x, y) : clampWalk(x, y, lift);
     stopWalking();
@@ -498,7 +509,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     }
     if (!canControl(view, getServerNow())) return;
     if (plate && !view.me.riding) {
-      const wants = plate.full && !view.me.rode && view.me.doing !== "EAT" ? plate.id : null;
+      const wants = plate.full && !view.me.rode && view.me.doing !== "EAT" ? plate : null;
       if (wants !== null && inHole(me.x, me.y, ROOM.SLAB_REACH) && Math.hypot(plate.x - me.x, plate.y - me.y) < 118) {
         eatPlate(view, wants);
         return;
@@ -553,9 +564,9 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       self.route.shift();
     }
     if (self.goal !== null) {
-      const id = self.goal;
+      const at = self.goal;
       stopWalking();
-      if (view.phase === "FEED" && table.served.some((s) => s.id === id && s.state === "FULL")) eatPlate(view, id);
+      if (view.phase === "FEED" && servedAt(at)?.state === "FULL") eatPlate(view, at);
     }
     return { mx: 0, my: 0 };
   };
@@ -564,7 +575,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     if (press.down && !press.spent && context.eat && view.me.doing !== "EAT") {
       const plate = table.nearestFull(me.x, me.y);
       press.spent = true;
-      if (plate) eatPlate(view, plate.id);
+      if (plate) eatPlate(view, plate);
     }
     if (!bite) return;
     if (view.me.doing === "EAT" || view.me.ateToday > bite.ate || last > bite.until || !context.eat) {
@@ -573,13 +584,13 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     }
     if (last - bite.sentAt < 500) return;
     // Somebody was quicker: take the next one along
-    const wanted = table.served.find((s) => s.id === bite!.plateId);
+    const wanted = servedAt(bite.at);
     const plate = wanted?.state === "FULL" ? wanted : table.nearestFull(me.x, me.y);
     if (!plate) {
       bite = null;
       return;
     }
-    bite.plateId = plate.id;
+    bite.at = { x: plate.x, y: plate.y };
     bite.sentAt = last;
     getProps().act({ type: "EAT", plateId: plate.id });
   };
@@ -617,7 +628,11 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       sendPosition();
     } else {
       me.walk += dt * 1.6;
-      if (wasWalking) sendStandstill();
+      if (wasWalking) {
+        // Whoever stops at the hole looks at what is in it
+        if (!lift && inHole(me.x, me.y, ROOM.SLAB_REACH)) me.facing = facingToward(me.x, me.y, 0, 0);
+        sendStandstill();
+      }
     }
     const decay = Math.exp(-9 * dt);
     self.ox *= decay;
@@ -885,6 +900,15 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     };
   };
 
+  /** Names stand over heads. In front of the food they go under the feet instead. */
+  const cellTag = (a: Actor): Tag => {
+    const b = bodyFor(a);
+    if (b) b.low = a.y > (b.low ? 4 : 26);
+    if (!b?.low || a.z < 0 || a.act === "SIT") return headTag(proj, a);
+    const at = worldToScreen(a.x, a.y, proj);
+    return { x: at.x, y: at.y + 13 + 12 * at.scale, text: a.name, color: a.tagColor, voice: a.loud, under: true };
+  };
+
   const headTag = (p: RoomProjection, a: Actor, size = 13): Tag => {
     const at = worldToScreen(a.x, a.y, p, a.z + headHeight(a) + (a.act === "SWEAR" || a.act === "HANG" ? 14 : 4));
     return { x: at.x, y: at.y, text: a.name, color: a.tagColor, size, voice: a.loud };
@@ -970,7 +994,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     fallers = fallers.filter((f) => clock - f.at < 1250);
     for (const f of fallers) drawFaller(ctx, proj, f.actor, clock - f.at, clock);
     particles.draw(ctx, proj, clock);
-    drawDive(ctx, width, height, proj, (clock - dive) / DIVE_MS);
+    const diving = (clock - dive) / DIVE_MS;
+    drawDive(ctx, width, height, proj, diving);
 
     const area = freeRect(width, height, cam.inset);
     let named = actors;
@@ -979,13 +1004,17 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       drawBlackout(ctx, width, height, at.x, at.y, 175 * at.scale);
       named = named.filter((a) => a.isSelf || Math.hypot(a.x - me.x, a.y - me.y) < 105);
     }
+    if (view.phase === "WAKE" || diving < 0.75) return;
     particles.drawWords(ctx, proj, clock);
-    if (view.phase === "WAKE") return;
     if (below && peekAmount > 0.6) {
-      const b = { cx: worldToScreen(0, 0, proj).x, cy: worldToScreen(0, 0, proj).y + 6 * proj.baseScale, baseScale: proj.baseScale * BELOW_SCALE, camX: 0, camY: 0 };
-      drawTags(ctx, below.actors.map((a) => ({ ...headTag(b, a, a.shadow ? 15 : 12), color: AMBER, plates: a.shadow ? a.ate : undefined })), area, clock);
+      const b = belowProjection(proj, 1);
+      const mouth = hexRing(RIM_RX * 0.74, RIM_RY * 0.8, proj);
+      const seen = below.actors.filter((a) => within(mouth, worldToScreen(a.x, a.y, b, 52)));
+      drawTags(ctx, seen.map((a) => ({ ...headTag(b, a, a.shadow ? 15 : 12), color: AMBER, plates: a.shadow ? a.ate : undefined })), area, clock);
+      // Your own back is all you see of yourself up here
+      named = named.filter((a) => !a.isSelf);
     }
-    speech(view, named, now, drawTags(ctx, named.map((a) => headTag(proj, a)), area, clock));
+    speech(view, named, now, drawTags(ctx, named.map(cellTag), area, clock));
   };
 
   /** The winners at their table, with everybody else's plates. */
@@ -1126,7 +1155,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
 
     if (view.phase === "ENDED") return;
     const low = view.me.alive && view.phase !== "LOBBY" && view.me.life <= 30;
-    drawEdgeVignette(ctx, width, height, low ? 0.42 + (reducedMotion() ? 0 : Math.sin(clock * 0.005) * 0.16) : 0);
+    drawEdgeVignette(ctx, width, height, low ? 0.3 + (reducedMotion() ? 0 : Math.sin(clock * 0.005) * 0.12) : 0);
     // Coming round after the gas, or after your own death
     const veil = Math.max(view.phase === "WAKE" ? 1 - clamp01((now - view.phaseStartedAt) / 1600) : 0, 1 - clamp01((clock - blackFrom) / 1400));
     if (veil > 0) {

@@ -39,6 +39,8 @@ export interface Body {
   landAt: number;
   /** Caught on the lip of the hole at this moment. */
   hangAt: number;
+  /** Its name is written under the feet right now. */
+  low: boolean;
   seed: number;
 }
 
@@ -48,7 +50,7 @@ export function newBody(id: string, x: number, y: number, floor: number): Body {
   return {
     x, y, facing: facingToward(x, y, 0, 0), walk: seed % 6, walking: false, floor, rig: newRig(),
     sx: 0, sy: 0, px: 0, py: 0, stillSince: 0, stunFrom: 0, stunUntil: 0, tiredUntil: 0, eatFrom: 0,
-    play: null, landAt: -1e9, hangAt: -1e9, seed,
+    play: null, landAt: -1e9, low: false, hangAt: -1e9, seed,
   };
 }
 
