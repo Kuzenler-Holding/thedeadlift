@@ -49,5 +49,5 @@ export function Portrait({
     const id = window.setInterval(() => draw(performance.now() * 0.0017), 60);
     return () => window.clearInterval(id);
   }, [look, width, height, head, still]);
-  return <canvas ref={ref} aria-hidden="true" className={className} style={{ width, height }} />;
+  return <canvas ref={ref} aria-hidden="true" className={`object-cover object-bottom ${className}`} style={{ width, height }} />;
 }

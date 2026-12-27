@@ -97,8 +97,8 @@ function Who({ view }: { view: PitView }) {
             <div className="pit-rise flex items-end gap-3" style={{ animationDelay: "1.7s" }}>
               {partners.map((p) => (
                 <div key={p.id} className="flex flex-col items-center">
-                  <Portrait look={p.look} width={56} height={60} head />
-                  <span className="mt-1 font-mono text-sm font-bold text-pit-alarm">{p.name}</span>
+                  <Portrait look={p.look} width={72} height={76} head className="bg-pit-blood" />
+                  <span className="mt-1.5 font-display text-xl uppercase leading-none text-pit-alarm">{p.name} TOO</span>
                 </div>
               ))}
             </div>
@@ -136,13 +136,13 @@ function Where({ view }: { view: PitView }) {
             return (
               <div
                 key={f}
-                className={`relative flex h-20 w-44 items-end justify-end gap-0.5 overflow-hidden px-2 touch:h-16 touch:w-36 land:h-12 ${mine ? "bg-pit-bone" : "bg-[#262921]"}`}
+                className={`relative flex h-24 w-60 items-end justify-end gap-0.5 overflow-hidden px-2 touch:h-16 touch:w-36 land:h-12 ${mine ? "bg-pit-bone" : "bg-[#2c3028]"}`}
               >
-                <span className={`absolute left-3 top-1/2 -translate-y-1/2 font-display text-4xl leading-none land:text-2xl ${mine ? "text-pit-void" : "text-pit-bone/35"}`}>{f}</span>
+                <span className={`absolute left-3 top-1/2 -translate-y-1/2 font-display text-4xl leading-none land:text-2xl ${mine ? "text-pit-void" : "text-pit-bone/45"}`}>{f}</span>
                 {mine &&
                   view.players
                     .filter((p) => p.alive && (p.id === me.id || p.floor === f))
-                    .map((p) => <Portrait key={p.id} look={p.look} width={34} height={40} head />)}
+                    .map((p) => <Portrait key={p.id} look={p.look} width={48} height={56} head className="touch:w-8!" />)}
               </div>
             );
           })}
@@ -150,9 +150,9 @@ function Where({ view }: { view: PitView }) {
         {flipped && plates}
       </div>
       <div className="flex flex-col items-start gap-8 land:gap-4">
-        <div className="pit-slam pit-stencil font-display text-[min(15vw,24vh)] uppercase leading-[0.9] text-pit-bone touch:text-[17vw] land:text-[22vh]">
+        <div className="pit-slam pit-stencil font-display text-[min(8vw,13vh)] uppercase leading-[0.95] text-pit-bone touch:text-[13vw] land:text-[16vh]">
           LEVEL
-          <span className="block text-[1.7em] text-pit-signal">{me.floor}</span>
+          <span className="block text-[3em] leading-[0.95] text-pit-signal">{me.floor}</span>
         </div>
         <div className="pit-rise" style={{ animationDelay: "0.6s" }}>
           <NoteScrap view={view} className="text-lg touch:text-base" />

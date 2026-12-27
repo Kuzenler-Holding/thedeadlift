@@ -67,7 +67,7 @@ export function TitleScreen({ session }: { session: PitSession }) {
     <>
       <main className="pointer-events-none fixed inset-0 z-[56] flex items-center bg-gradient-to-r from-pit-void/95 via-pit-void/55 via-45% to-transparent to-75% p-20 max-sm:items-end max-sm:bg-gradient-to-t max-sm:from-pit-void max-sm:via-pit-void/85 max-sm:via-50% max-sm:to-transparent max-sm:p-7 max-sm:pb-12 land:px-10 land:py-3">
         <div className="pointer-events-auto">
-          <h1 className="pit-stencil select-none font-display text-[clamp(5rem,12.5vw,13rem)] uppercase leading-[0.86] text-pit-bone max-sm:text-[25vw] short:text-[17vh] land:text-[22vh]">
+          <h1 className="pit-stencil select-none font-display text-[clamp(5rem,12.5vw,13rem)] uppercase leading-[0.98] text-pit-bone max-sm:text-[25vw] short:text-[17vh] land:text-[22vh]">
             {GAME_TITLE.split(" ").slice(0, 2).join(" ")}
             <br />
             {GAME_TITLE.split(" ").slice(2).join(" ")}

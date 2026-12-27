@@ -150,7 +150,7 @@ export function LiftHud(props: LiftHudProps) {
         )}
         <Ladder height={view.height} surface={view.surface} className="absolute right-6 top-24 h-[46vh] max-h-96" />
 
-        <div ref={cover("bottom")} className="absolute bottom-0 left-[23rem] right-0 flex flex-col items-center px-6 pb-6 short:pb-3">
+        <div ref={cover("bottom")} className="absolute bottom-0 left-[23rem] right-0 flex flex-col items-center bg-gradient-to-t from-pit-void via-pit-void/70 to-transparent px-6 pb-6 pt-8 short:pb-3 short:pt-5">
           {stage === "POINT" && (
             <div className="mb-4 short:mb-2">
               <AtYou view={view} />
@@ -176,7 +176,8 @@ export function LiftHud(props: LiftHudProps) {
               </>
             ) : (
               <div className="min-w-0 max-w-4xl flex-1">
-                <div className="mb-2 flex justify-start">
+                <div className="pit-onscene mb-2.5 flex items-center gap-4">
+                  <span className="font-display text-4xl uppercase leading-none text-pit-bone">POINT</span>
                   <Needed view={view} />
                 </div>
                 <PointList view={view} act={act} className="grid grid-cols-[repeat(auto-fill,minmax(8.8rem,1fr))] gap-2" />

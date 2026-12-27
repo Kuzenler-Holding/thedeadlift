@@ -52,7 +52,8 @@ export function ChalkNumber({
       viewBox={`-1 0 ${text.length * 20 + 2} 30`}
       height={size}
       width={(size / 30) * (text.length * 20 + 2)}
-      className={`pit-chalk shrink-0 ${bad ? "text-pit-alarm" : "text-pit-bone"} ${className}`}
+      // Small digits have no chalk to lose
+      className={`${size < 28 ? "" : "pit-chalk"} shrink-0 ${bad ? "text-pit-alarm" : "text-pit-bone"} ${className}`}
       role="img"
       aria-label={value === null ? "did not see" : text}
       fill="none"

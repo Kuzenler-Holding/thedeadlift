@@ -25,8 +25,8 @@ export const SkullIcon = icon(
 
 export const FingerIcon = icon(
   "FingerIcon",
-  "M2 9.500 14.500 8c1.300-.100 1.300 2.400 0 2.500l-3 .400H19a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3h-7a3 3 0 0 1-3-3v-5.500l-7 .500Z",
-  { transform: "translate(0 -2)" }
+  "M0 8.500h3.200V21H0ZM4.200 9.200 8 3.600c1-1.400 3.200-.6 3 1.100L10.600 7.500H22a2 2 0 0 1 0 4.100h-7.200a1.900 1.900 0 0 1 .3 3.500 1.900 1.900 0 0 1-.9 3.300 1.800 1.800 0 0 1-1.700 2.600H8l-3.800-1.300Z",
+  { transform: "matrix(-1 0 0 1 24 0)" }
 );
 
 export const PlateIcon = icon(

@@ -202,7 +202,7 @@ function You({ view, act, onTyping, layout }: { view: PitView; act: PitSession["
     setDraft(null);
   };
 
-  const size = layout === "DESK" ? { w: 230, h: 300 } : layout === "PHONE" ? { w: 130, h: 168 } : { w: 116, h: 156 };
+  const size = layout === "DESK" ? { w: 176, h: 280 } : layout === "PHONE" ? { w: 190, h: 168 } : { w: 118, h: 150 };
   const arrow = "h-20 w-14 shrink-0 text-3xl touch:h-16";
   return (
     <section aria-label="You" className="flex flex-col items-center">
@@ -210,13 +210,13 @@ function You({ view, act, onTyping, layout }: { view: PitView; act: PitSession["
         <Key aria-label="Previous look" className={arrow} onClick={() => cycle(-1)}>
           ◂
         </Key>
-        <Portrait look={look} width={size.w} height={size.h} still={false} />
+        <Portrait look={look} width={size.w} height={size.h} still={false} className="pit-mugshot" />
         <Key aria-label="Next look" className={arrow} onClick={() => cycle(1)}>
           ▸
         </Key>
       </div>
       <label
-        className="relative mt-1 flex w-full cursor-text items-center gap-3 bg-pit-bone px-4 text-pit-void"
+        className="relative flex w-full cursor-text items-center gap-3 bg-pit-bone px-4 text-pit-void"
         style={{ boxShadow: "inset 0 3px 0 #fff8, inset 0 -5px 0 #0004, 0 3px 0 #000" }}
       >
         <span className="absolute left-1.5 top-1.5 h-1.5 w-1.5 bg-pit-void/60" aria-hidden="true" />
@@ -291,6 +291,7 @@ function Invite({ code }: { code: string }) {
 /** The real people. Everybody else standing around is a bot. */
 function People({ view }: { view: PitView }) {
   const people = view.players.filter((p) => !p.bot);
+  if (people.length < 2) return null;
   return (
     <ul aria-label="Players here" className="pit-onscene mt-3 flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-sm font-bold text-pit-bone touch:mt-2 touch:max-w-[17rem] touch:text-[13px]">
       {people.map((p) => (

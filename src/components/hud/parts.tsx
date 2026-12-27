@@ -155,10 +155,10 @@ export function Sign({ view, report, className = "" }: { view: PitView; report: 
   const last = view.day === view.maxDays;
   return (
     <div className={`relative ${className}`}>
-      <div className={cut ? "pit-hanging" : "pit-drop"}>
+      <div className={`relative pt-6 land:pt-3 ${cut ? "pit-hanging" : "pit-drop"}`}>
         <span aria-hidden="true" className="absolute left-[7%] top-0 h-6 w-1.5 land:h-3" style={{ background: CABLE }} />
         {!cut && <span aria-hidden="true" className="absolute right-[7%] top-0 h-6 w-1.5 land:h-3" style={{ background: CABLE }} />}
-        <div className="pit-slate mt-6 px-4 pb-3 pt-2 land:mt-3 land:px-3 land:pb-2 land:pt-1.5" style={{ boxShadow: "inset 0 2px 0 #4a4e43, inset 0 -3px 0 #000, 0 3px 0 #000" }}>
+        <div className="pit-slate px-4 pb-3 pt-2 land:px-3 land:pb-2 land:pt-1.5" style={{ boxShadow: "inset 0 2px 0 #4a4e43, inset 0 -3px 0 #000, 0 3px 0 #000" }}>
           <div className="font-mono text-[13px] font-bold tabular-nums text-pit-bone/80 land:text-xs">
             {last ? "LAST NIGHT" : `NIGHT ${view.day}/${view.maxDays}`}
           </div>
@@ -212,7 +212,7 @@ export function Ladder({
   const color = tone === "go" ? "bg-pit-signal text-pit-void" : tone === "blood" ? "bg-pit-blood text-pit-bone" : "bg-pit-bone text-pit-void";
   const move = { transition: ms ? `all ${ms}ms cubic-bezier(.45,0,.4,1)` : undefined };
   return (
-    <div className={`relative flex w-14 flex-col items-center ${className}`} role="img" aria-label={`${height} of ${surface} levels up`}>
+    <div className={`flex w-14 flex-col items-center ${className}`} role="img" aria-label={`${height} of ${surface} levels up`}>
       <span className="pit-onscene flex flex-col items-center font-display text-lg leading-none text-pit-bone">
         <UpIcon className="h-4 w-4" />
         OUT

@@ -202,7 +202,8 @@ export function SayBar({
         className="pointer-events-auto flex min-h-11 items-center gap-2 pr-1 font-display text-2xl uppercase leading-none text-pit-bone"
         aria-label={target ? `Stop talking about ${target.name}` : "About you"}
       >
-        {target ? target.name : "I"}
+        <Portrait look={(target ?? view.players.find((p) => p.id === me.id))?.look ?? 0} width={38} height={42} head className="pit-mugshot" />
+        {target?.name}
         {target && <span className="font-mono text-xl text-pit-bone/70">×</span>}
       </button>
       {jobs && !target
@@ -293,12 +294,12 @@ export function togglePoint(view: PitView, act: Act, target: string) {
 export function Needed({ view }: { view: PitView }) {
   const { most, all } = countFingers(view);
   if (all) {
-    return <span className="pit-stamp font-display text-2xl uppercase leading-none text-pit-alarm">LAST CHANCE</span>;
+    return <span className="pit-stamp font-display text-3xl uppercase leading-none text-pit-alarm land:text-xl touch:text-2xl">LAST CHANCE</span>;
   }
   return (
     <span className="flex items-center gap-1" role="img" aria-label={`${view.fingersNeeded} fingers throw somebody`}>
       {Array.from({ length: view.fingersNeeded }, (_, i) => (
-        <FingerIcon key={i} className={`h-6 w-6 ${i < most ? "text-pit-alarm" : "text-pit-bone/35"}`} />
+        <FingerIcon key={i} className={`h-8 w-8 touch:h-7 touch:w-7 ${i < most ? "text-pit-alarm" : "text-pit-bone/40"}`} />
       ))}
     </span>
   );
