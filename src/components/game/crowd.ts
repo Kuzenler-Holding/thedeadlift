@@ -1,8 +1,9 @@
-import { RULES, ROOM, clampWalk, inHole } from "@/game/rules";
-import type { PathPoint } from "@/game/types";
+import { RULES, clampWalk, inHole } from "@/game/rules";
+import type { Doing, PathPoint } from "@/game/types";
 import type { PlayerFacing } from "@/types/game";
 import { newRig, type Act, type Actor, type Rig } from "./body";
 import { clamp01, facingToward, lerp, ramp } from "./cellPhysics";
+import { besides, newHold, poseHold, type Grip, type Hold } from "./hang";
 import { CLAMPS, SLAB_TOP } from "./room";
 import type { Table } from "./table";
 
@@ -13,6 +14,9 @@ export interface Play {
   at: number;
   ms: number;
   aim: { x: number; y: number; z: number } | null;
+  aim2?: { x: number; y: number; z: number };
+  /** Kneeling at this stretch of the edge. */
+  grip?: Grip;
 }
 
 export interface Body {
@@ -37,8 +41,8 @@ export interface Body {
   play: Play | null;
   /** Dropped in through the ceiling at this moment. */
   landAt: number;
-  /** Caught on the lip of the hole at this moment. */
-  hangAt: number;
+  /** Holding on over the last edge, or climbing back from there. */
+  hold: Hold | null;
   /** Its name is written under the feet right now. */
   low: boolean;
   seed: number;
@@ -50,7 +54,7 @@ export function newBody(id: string, x: number, y: number, floor: number): Body {
   return {
     x, y, facing: facingToward(x, y, 0, 0), walk: seed % 6, walking: false, floor, rig: newRig(),
     sx: 0, sy: 0, px: 0, py: 0, stillSince: 0, stunFrom: 0, stunUntil: 0, tiredUntil: 0, eatFrom: 0,
-    play: null, landAt: -1e9, low: false, hangAt: -1e9, seed,
+    play: null, landAt: -1e9, low: false, hold: null, seed,
   };
 }
 
@@ -101,11 +105,19 @@ export interface CellMood {
   table: Table | null;
   /** The slab stands in this cell. */
   slabHere: boolean;
-  doing: "IDLE" | "EAT" | "PEEK" | "RIDE" | "STUNNED";
+  doing: Doing;
   eatEndsAt: number;
   talking: boolean;
   /** Nobody idles about while the food is on its way or a hand is on the stick. */
   mayRest: boolean;
+}
+
+/** Keeps track of who hangs over the edge, whether or not we saw them go. */
+export function trackHold(b: Body, doing: Doing, spot: { x: number; y: number }, now: number, clock: number): void {
+  const h = b.hold;
+  if (doing === "HANG") {
+    if (!h || h.outAt >= 0) b.hold = newHold(b, spot, clock - 1000);
+  } else if (h && h.outAt < 0 && !(h.lostAt >= 0 && now < b.stunUntil)) h.outAt = clock;
 }
 
 /** Turns what somebody is doing into a pose, a place for the hands, and a step in that direction. */
@@ -115,18 +127,18 @@ export function poseInCell(a: Actor, b: Body, m: CellMood): void {
   a.tired = clamp01((b.tiredUntil - m.now) / RULES.SHOVE_COOLDOWN_MS) * 0.9;
   const p = b.play;
   const since = m.clock - b.landAt;
-  const hang = m.clock - b.hangAt;
   const stunned = m.now < b.stunUntil;
   const plate = m.doing === "EAT" ? (m.table?.plateOf(a.id) ?? null) : null;
 
-  if (stunned && hang < 1e5 && b.hangAt >= 0 && b.stunUntil - m.now > 320) {
-    // Fingers over the far lip, legs over nothing
-    a.act = "HANG";
-    a.facing = "DOWN";
-    a.x = Math.max(-46, Math.min(46, a.x * 0.4));
-    a.y = -ROOM.HOLE_RY + 7;
-    a.z = -76 + ramp(m.now, b.stunUntil - 900, b.stunUntil - 320) * 34;
-  } else if (since < 460) {
+  if (b.hold) {
+    if (poseHold(a, b.hold, m.clock, b.stunUntil - m.now)) {
+      b.px = b.py = b.sx = b.sy = 0;
+      return;
+    }
+    b.hold = null;
+  }
+  let quick = 11;
+  if (since < 460) {
     a.act = "FALL";
     a.z = 430 * (1 - (since / 460) ** 1.7);
   } else if (stunned) {
@@ -140,8 +152,22 @@ export function poseInCell(a: Actor, b: Body, m: CellMood): void {
     a.act = p.act;
     a.k = (m.clock - p.at) / p.ms;
     a.aim = p.aim;
+    a.aim2 = p.aim2 ?? null;
     if (p.aim) a.facing = facingToward(a.x, a.y, p.aim.x, p.aim.y);
-    if (p.act === "SHOVE" && p.aim) {
+    if (p.grip) {
+      const to = besides(p.grip, a.x, a.y);
+      const go = 1 - ramp(a.k, 0.72, 1);
+      px = (to.x - a.x) * go;
+      py = (to.y - a.y) * go;
+      a.facing = p.grip.near ? (to.x < p.grip.x ? "RIGHT" : "LEFT") : "DOWN";
+      quick = 26;
+    } else if (p.act === "PLANT" && p.aim) {
+      const d = Math.hypot(p.aim.x - a.x, p.aim.y - a.y) || 1;
+      const go = Math.max(0, d - 30) * ramp(a.k, 0, 0.3) * (1 - ramp(a.k, 0.6, 0.95));
+      px = ((p.aim.x - a.x) / d) * go;
+      py = ((p.aim.y - a.y) / d) * go;
+      quick = 26;
+    } else if (p.act === "SHOVE" && p.aim) {
       const d = Math.hypot(p.aim.x - a.x, p.aim.y - a.y) || 1;
       const go = Math.sin(Math.min(1, a.k * 1.6) * Math.PI) * 13;
       px = ((p.aim.x - a.x) / d) * go;
@@ -191,7 +217,7 @@ export function poseInCell(a: Actor, b: Body, m: CellMood): void {
       px = Math.sign(a.x) * 293 - a.x;
     } else if (Math.floor(m.clock / 6200 + b.seed) % 3 === 0) a.act = "WAIT";
   }
-  const k = 1 - Math.exp(-(a.act === "SHOVE" ? 40 : 11) * m.dt);
+  const k = 1 - Math.exp(-(a.act === "SHOVE" ? 40 : quick) * m.dt);
   b.px += (px - b.px) * k;
   b.py += (py - b.py) * k;
   a.x += b.px;
@@ -202,7 +228,7 @@ export function poseInCell(a: Actor, b: Body, m: CellMood): void {
 export function socialise(list: Actor[], bodies: (a: Actor) => Body | undefined, clock: number): void {
   for (const a of list) {
     const b = bodies(a);
-    if (!b || a.isSelf || a.walking || a.riding || (a.act !== "IDLE" && a.act !== "TALK" && a.act !== "WAIT")) continue;
+    if (!b || a.isSelf || a.walking || a.riding || a.pit || (a.act !== "IDLE" && a.act !== "TALK" && a.act !== "WAIT")) continue;
     if (clock - b.stillSince < 500) continue;
     let near: Actor | null = null;
     let best = 150;
@@ -224,7 +250,7 @@ export function unstack(list: Actor[], bodies: (a: Actor) => Body | undefined, d
   const n = list.length;
   const ox = new Float32Array(n);
   const oy = new Float32Array(n);
-  const loose = (a: Actor) => !a.isSelf && !a.riding && a.act !== "SIT" && a.act !== "HANG" && a.act !== "FALL";
+  const loose = (a: Actor) => !a.isSelf && !a.riding && a.act !== "SIT" && a.act !== "HANG" && a.act !== "CLIMB" && a.act !== "HAUL" && a.act !== "FALL";
   for (let pass = 0; pass < 3; pass++)
     for (let i = 0; i < n; i++)
       for (let j = i + 1; j < n; j++) {

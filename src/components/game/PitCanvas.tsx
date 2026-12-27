@@ -13,6 +13,10 @@ export interface PitCanvasHandle {
   shove(): void;
   forge(): void;
   weigh(): void;
+  /** Grab whoever hangs over the edge (`context.pullTarget`). `interactDown` does the same while there is one. */
+  pull(): void;
+  /** SMUGGLER: the stone goes into `context.plantTarget`'s pocket. */
+  plant(): void;
   /** The dead pick a level to watch; null follows the slab. Tapping a plate there spoils it. */
   watch(floor: number | null): void;
   setStick(x: number, y: number): void;
@@ -39,6 +43,8 @@ export const PitCanvas = forwardRef<PitCanvasHandle, PitCanvasProps>(function Pi
       shove: () => screenRef.current?.shove(),
       forge: () => screenRef.current?.forge(),
       weigh: () => screenRef.current?.weigh(),
+      pull: () => screenRef.current?.pull(),
+      plant: () => screenRef.current?.plant(),
       watch: (floor) => screenRef.current?.watch(floor),
       setStick: (x, y) => screenRef.current?.setStick(x, y),
     }),

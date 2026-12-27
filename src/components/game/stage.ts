@@ -8,13 +8,14 @@ import { getServerNow, observeServerNow } from "@/lib/serverClock";
 import type { LiveRemotePosition } from "@/types/game";
 import { drawActor, headHeight, newActor, shadowLook, type Actor } from "./body";
 import {
-  cellBaseScale, cellProjection, clamp01, ease, facingToward, freeRect, lerp, newCamera, ramp, reducedMotion, screenToWorld,
+  cellBaseScale, cellProjection, clamp01, ease, facingToward, freeRect, glide, lerp, newCamera, ramp, reducedMotion, screenToWorld,
   stepCamera, stepInsets, stepShake, worldToScreen, type Insets, type RoomProjection,
 } from "./cellPhysics";
 import { belowProjection, drawCell, drawDive, drawFaller, drawRide, drawSlab, slabProjection, type BelowFrame, type CellFrame, type Stain } from "./cellScene";
-import { alongPath, chase, clampRide, newBody, poseInCell, socialise, starve, unstack, type Body, type CellMood } from "./crowd";
+import { alongPath, chase, clampRide, newBody, poseInCell, socialise, starve, trackHold, unstack, type Body, type CellMood } from "./crowd";
 import { drawDish } from "./food";
-import type { Focus } from "./lift";
+import { newHold } from "./hang";
+import { drawCone, type Focus } from "./lift";
 import { newLiftShow } from "./liftScene";
 import { drawBlackout, drawBubbles, drawEdgeVignette, drawGas, drawTags, type Box, type Bubble, type Tag } from "./overlay";
 import { newParticles } from "./particles";
@@ -30,6 +31,10 @@ export interface PitContext {
   /** FORGER next to the slab with an empty plate on it. */
   forge: boolean;
   shoveTarget: string | null;
+  /** Somebody hangs over the edge, close enough to grab. */
+  pullTarget: string | null;
+  /** SMUGGLER with the stone still in hand: whoever is close enough. */
+  plantTarget: string | null;
   /** WEIGHER on the lift: whoever is close enough to weigh. */
   weighTarget: string | null;
   /** The dead: the level on screen right now. */
@@ -50,7 +55,8 @@ export interface StageProps {
 }
 
 export const IDLE_CONTEXT: PitContext = {
-  eat: false, ride: false, riding: false, peeking: false, forge: false, shoveTarget: null, weighTarget: null, watching: null,
+  eat: false, ride: false, riding: false, peeking: false, forge: false, shoveTarget: null, pullTarget: null, plantTarget: null,
+  weighTarget: null, watching: null,
 };
 
 const BONE = "#e4e0d3";
@@ -163,6 +169,12 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
   let slabHereNow = false;
   let exitAt = -1e9;
   let farAmount = 0;
+  /** Your own death is worth watching to the end before the dark takes over. */
+  let lastLook = { floor: 0, until: -1e9 };
+  /** Where somebody holds on, and how much the light cares. */
+  const drama = { x: 0, y: 0, amount: 0 };
+  /** Day on which you found the stone, and when. */
+  let stoneDay = -1;
 
   const resize = () => {
     const rect = canvas.getBoundingClientRect();
@@ -175,6 +187,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
   resize();
   const ro = new ResizeObserver(resize);
   ro.observe(canvas);
+
+  const showing = (view: PitView): number => (clock < lastLook.until && !onLift(view) ? lastLook.floor : shownFloor(view, watched));
 
   const canControl = (view: PitView | null, now: number): view is PitView =>
     !!view && getProps().inputEnabled && view.me.alive && now >= view.me.stunUntil &&
@@ -245,9 +259,12 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     const nowOn = isMe ? view.me.floor : p.floor;
     const was = b && b.floor === floor;
     cam.shake = Math.max(cam.shake, 0.9);
-    if (nowOn === floor && was && !(isMe && dive === clock)) {
-      b.hangAt = clock;
-      particles.puff(clock, 0, -ROOM.HOLE_RY, 14, 70);
+    if (nowOn === floor && was && p.alive && !(isMe && dive === clock)) {
+      // Day one: nothing left to hold, and still they come back up
+      b.hold ??= newHold(b, b, clock - 1000);
+      b.hold.lostAt = clock;
+      b.hold.outAt = -1;
+      particles.say(clock, b.hold.grip.x, b.hold.grip.y, `-${RULES.LIFE_FALL}`, BLOOD);
     } else if (nowOn === floor && view.me.alive !== undefined && p.alive) {
       // Dropped in from the level above
       if (!isMe) {
@@ -259,8 +276,74 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       particles.say(clock, p.x, p.y, `-${RULES.LIFE_FALL}`, BLOOD);
     } else {
       const a = actors.find((q) => q.id === p.id);
-      if (a) fallers.push({ actor: { ...a, down: 0, z: 0, tilt: 0 }, at: clock });
+      if (a) fallers.push({ actor: { ...a, down: 0, z: a.pit ? a.z : 0, tilt: 0 }, at: clock });
       particles.puff(clock, (b?.x ?? 0) * 0.7, (b?.y ?? 0) * 0.7, 16, 90);
+    }
+  };
+
+  /** Pushed over, and one hand finds the concrete. */
+  const onHang = (view: PitView, e: PitEvent) => {
+    const b = bodyOf(view, e.targetId);
+    const p = view.players.find((q) => q.id === e.targetId);
+    if (!b || !p) return;
+    const from = b === me ? { x: me.x + self.ox, y: me.y + self.oy } : { x: b.x, y: b.y };
+    b.hold = newHold(from, p, clock);
+    b.play = null;
+    const g = b.hold.grip;
+    cam.shake = Math.max(cam.shake, 0.6);
+    window.setTimeout(() => {
+      cam.kickY = 14;
+      particles.puff(clock, g.x, g.y, 10, 60);
+      particles.grit(clock, g.x, g.y, 9);
+    }, 300);
+  };
+
+  const onPull = (view: PitView, e: PitEvent) => {
+    const b = bodyOf(view, e.targetId);
+    const g = b?.hold?.grip;
+    if (!b?.hold || !g) return;
+    b.hold.helped = !!e.actorId;
+    particles.puff(clock, g.x + g.nx * 16, g.y + g.ny * 16, 10, 60);
+    const by = bodyOf(view, e.actorId);
+    if (by && (by.play?.act !== "HAUL" || clock - by.play.at > 900)) reachDown(by, b);
+  };
+
+  /** Both arms over the edge, down to where the fingers are. */
+  const reachDown = (by: Body, to: Body) => {
+    const g = to.hold?.grip;
+    if (!g) return;
+    by.play = {
+      act: "HAUL", at: clock, ms: 900, grip: g,
+      aim: { x: g.x - g.dx * 13, y: g.y - g.dy * 13, z: 4 }, aim2: { x: g.x + g.dx * 13, y: g.y + g.dy * 13, z: 4 },
+    };
+  };
+
+  /** What hands do one level down. Nameless events are given back to the arms they must belong to. */
+  const onEventBelow = (view: PitView, e: PitEvent) => {
+    if (e.kind !== "SHOVE" && e.kind !== "PULL") return;
+    let done: Body | undefined = walkers.get(e.targetId ?? "");
+    let by: Body | undefined = walkers.get(e.actorId ?? "");
+    if (!e.targetId) {
+      const all = view.shadows.map((s) => ({ s, b: walkers.get(s.key) })).filter((q) => q.b);
+      done = all.find(({ s, b }) => (e.kind === "PULL" ? b!.hold && b!.hold.outAt < 0 && s.doing !== "HANG" : s.stunUntil > b!.stunUntil + 50))?.b;
+      if (!done) return;
+      // Whoever climbs out when their time is up did it alone
+      if (e.kind === "SHOVE" || done.stunUntil - e.at > 200) {
+        let best = 150;
+        for (const { b } of all) {
+          const d = b === done ? 1e9 : Math.hypot(b!.x - done.x, b!.y - done.y);
+          if (d < best) {
+            best = d;
+            by = b;
+          }
+        }
+      }
+    }
+    if (!done || !by) return;
+    if (e.kind === "SHOVE") by.play = { act: "SHOVE", at: clock, ms: 440, aim: { x: done.x, y: done.y, z: 46 } };
+    else {
+      if (done.hold) done.hold.helped = true;
+      reachDown(by, done);
     }
   };
 
@@ -278,11 +361,16 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       cam.kickY = 12;
       particles.crumble(clock, 24, 240, 150, 420);
     }
-    const floor = shownFloor(view, watched);
-    if (e.floor !== floor) return;
+    const floor = showing(view);
+    if (e.floor !== floor) {
+      if (view.me.alive && e.floor === floor + 1) onEventBelow(view, e);
+      return;
+    }
     const at = spotOf(view, e.actorId);
     if (e.kind === "SHOVE") onShove(view, e);
     else if (e.kind === "FALL") onFall(view, e, floor);
+    else if (e.kind === "HANG") onHang(view, e);
+    else if (e.kind === "PULL") onPull(view, e);
     else if (e.kind === "ATE" && at) particles.say(clock, at.x, at.y, `+${RULES.LIFE_PER_PLATE}`, SIGNAL);
     else if (e.kind === "VOMIT") {
       const b = bodyOf(view, e.actorId);
@@ -344,6 +432,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     else if (view.slab.where === "COMING" && view.platesToday && !table.served.length) table.blank(view.platesToday);
 
     const mine = view.players.find((p) => p.id === view.me.id);
+    const stood = me.floor;
     const scene = onLift(view) ? `LIFT:${view.day}` : view.phase === "LOBBY" ? "LOBBY" : `${view.day}:${view.me.floor}`;
     const moved = scene !== self.scene;
     if (mine && moved) {
@@ -366,7 +455,11 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       if (!sameDay) cam.x = cam.y = 0;
       sendStandstill();
     }
-    if (wasAlive && !view.me.alive) blackFrom = clock;
+    if (wasAlive && !view.me.alive && !onLift(view)) {
+      const fell = view.events.some((e) => e.id > lastEvent && e.kind === "FALL" && e.targetId === view.me.id && e.floor === stood);
+      if (fell) lastLook = { floor: stood, until: clock + 1500 };
+      blackFrom = clock + (fell ? 1050 : 0);
+    }
     wasAlive = view.me.alive;
 
     let knocked = false;
@@ -374,6 +467,14 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       if (e.id <= lastEvent) continue;
       if ((e.kind === "SHOVE" || e.kind === "FALL") && e.targetId === view.me.id) knocked = true;
       onEvent(view, e);
+      if (e.kind === "PULL" && e.targetId === view.me.id && mine && !moved) {
+        // The climb itself is drawn from the edge, so the feet may already be where they end up
+        me.x = mine.x;
+        me.y = mine.y;
+        self.ox = self.oy = 0;
+        stopWalking();
+        sendStandstill();
+      }
     }
     lastEvent = view.events.reduce((m, e) => Math.max(m, e.id), lastEvent);
     if (mine && knocked && !moved) {
@@ -392,7 +493,29 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     bite = { at: { x: at.x, y: at.y }, until: last + 2600, sentAt: -1e9, ate: view.me.ateToday };
   };
 
+  const pull = () => {
+    const view = getProps().view;
+    const targetId = context.pullTarget;
+    const to = view && targetId ? bodyOf(view, targetId) : undefined;
+    if (!targetId || !to || !canControl(view, getServerNow())) return;
+    stopWalking();
+    reachDown(me, to);
+    getProps().act({ type: "PULL", targetId });
+  };
+
+  const plant = () => {
+    const view = getProps().view;
+    const targetId = context.plantTarget;
+    const at = view && targetId ? spotOf(view, targetId) : null;
+    if (!targetId || !at || !canControl(view, getServerNow())) return;
+    stopWalking();
+    me.play = { act: "PLANT", at: clock, ms: 1000, aim: { x: at.x, y: at.y, z: 22 } };
+    getProps().act({ type: "STONE", targetId });
+  };
+
   const hold = (down: boolean) => {
+    // A hand over the edge goes before any plate
+    if (down && context.pullTarget) return pull();
     press.down = down;
     if (down) press.spent = false;
   };
@@ -451,7 +574,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     if (k === " ") shove();
     else if (k === "e") hold(true);
     else if (k === "f") ride();
-    else if (k === "g") forge();
+    else if (k === "g") (context.plantTarget ? plant : forge)();
   };
   const onKeyUp = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
@@ -466,7 +589,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
 
   /** The plate under a finger: the nearest centre wins, and small plates get a generous edge. */
   const plateAt = (view: PitView, sx: number, sy: number) => {
-    if (view.slab.where !== "HERE" || view.slab.floor !== shownFloor(view, watched)) return null;
+    if (view.slab.where !== "HERE" || view.slab.floor !== showing(view)) return null;
     const p = slabProjection(proj, 0, 0);
     let best: { id: number; full: boolean; plain: boolean; x: number; y: number; d: number } | null = null;
     for (const s of table.served) {
@@ -498,6 +621,13 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       const p = worldToScreen(a.x, a.y, proj, a.z + 36);
       const d = Math.hypot(sx - p.x, (sy - p.y) * 0.6) / Math.max(24, 27 * p.scale);
       if (d < 1 && (!hit || d < hit.d)) hit = { id: a.id, d };
+    }
+    const hanging = hit && view.players.find((p) => p.id === hit.id && p.doing === "HANG");
+    if (hanging && canControl(view, getServerNow())) {
+      // First tap: go there. Close enough: grab them.
+      if (context.pullTarget === hanging.id) pull();
+      else walkToward(view, hanging.x * 1.2, hanging.y * 1.2, null);
+      return;
     }
     if (hit && onSelectPlayer && (!plate || hit.d < plate.d * 0.8)) {
       onSelectPlayer(hit.id);
@@ -664,15 +794,28 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     const nearSlab = slabHere && (riding || inHole(me.x, me.y, ROOM.SLAB_REACH));
     const plates = view.slab.plates ?? [];
     let shoveTarget: string | null = null;
-    if (free && now >= view.me.shoveReadyAt) {
-      let best: number = RULES.SHOVE_REACH;
+    let pullTarget: string | null = null;
+    let plantTarget: string | null = null;
+    if (free) {
+      let toShove: number = now >= view.me.shoveReadyAt ? RULES.SHOVE_REACH : 0;
+      let toPull: number = RULES.HAND_REACH - 8;
+      let toPlant: number = view.me.canPlant ? RULES.HAND_REACH - 8 : 0;
       for (const p of view.players) {
         if (p.id === view.me.id || !p.alive || p.floor !== view.me.floor) continue;
         const at = spotOf(view, p.id);
         const d = at ? Math.hypot(at.x - me.x, at.y - me.y) : Infinity;
-        if (d < best) {
-          best = d;
+        const hangs = p.doing === "HANG";
+        if (d < RULES.SHOVE_REACH && d - (hangs ? 60 : 0) < toShove) {
+          toShove = d - (hangs ? 60 : 0);
           shoveTarget = p.id;
+        }
+        if (hangs && d < toPull) {
+          toPull = d;
+          pullTarget = p.id;
+        }
+        if (d < toPlant && p.role !== "GLUTTON") {
+          toPlant = d;
+          plantTarget = p.id;
         }
       }
     }
@@ -684,6 +827,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       peeking,
       forge: free && nearSlab && !riding && view.me.canForge && plates.some((p) => p.state === "GONE"),
       shoveTarget,
+      pullTarget,
+      plantTarget,
       weighTarget: null,
       watching: null,
     });
@@ -698,7 +843,6 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
   const noteStun = (b: Body, until: number, now: number) => {
     if (until > now && until > b.stunUntil + 50) b.stunFrom = now;
     b.stunUntil = until;
-    if (now >= until && b.hangAt > 0) b.hangAt = -1e9;
   };
 
   const stepOther = (view: PitView, p: PlayerView, floor: number, now: number, dt: number): Body => {
@@ -739,6 +883,16 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     a.warm = warm;
   };
 
+  /** The stone in your own pocket: yours alone to see, from the first word on the lift. */
+  const carries = (view: PitView): boolean => {
+    if (!onLift(view) || view.phase === "ENDED" || !view.me.intel.some((n) => n.kind === "STONE" && n.day === view.day)) return false;
+    if (stoneDay !== view.day) {
+      stoneDay = view.day;
+      me.play = { act: "PEBBLE", at: clock + 900, ms: 3400, aim: null };
+    }
+    return true;
+  };
+
   /** Everybody to draw on `floor`, already doing what they do. */
   const gather = (view: PitView, floor: number, now: number, dt: number, warm: number): Actor[] => {
     const lift = onLift(view);
@@ -766,14 +920,17 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       // Someone eating while aboard still stands on the slab, not in the hole
       a.riding = !everywhere && (p.riding || (isSelf && view.me.riding));
       const doing = isSelf ? (context.peeking ? "PEEK" : view.me.doing) : p.doing;
+      a.stone = isSelf ? carries(view) : (me.play?.act !== "PLANT" || clock - me.play.at > 520) && view.me.intel.some((n) => n.kind === "PLANTED" && n.day === view.day && n.targetId === p.id);
+      if (!everywhere) trackHold(b, doing, p, now, clock);
       if (lift) {
         starve(a, p.condition);
-        const w = b.play && clock - b.play.at < b.play.ms ? b.play : null;
-        if (w) {
+        const w = b.play && clock >= b.play.at && clock - b.play.at < b.play.ms ? b.play : null;
+        if (w && !(w.act === "PEBBLE" && a.walking)) {
           a.act = w.act;
           a.k = (clock - w.at) / w.ms;
           a.aim = w.aim;
           if (w.aim) a.facing = facingToward(a.x, a.y, w.aim.x, w.aim.y);
+          else a.facing = "DOWN";
         } else if (!a.walking && (a.loud || chatting(view, p.id, now))) a.act = "TALK";
       } else if (residents.length) wakeUp(view, a, residents.indexOf(p.id), now);
       else {
@@ -790,6 +947,14 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     }
     if (!residents.length) {
       socialise(out, bodyFor, clock);
+      const held = out.find((a) => a.pit);
+      if (held) {
+        // Nobody can look anywhere else
+        for (const a of out) if (!a.pit && !a.walking && !(a.isSelf && a.act !== "IDLE") && (a.act === "IDLE" || a.act === "WAIT" || a.act === "LEAN" || a.act === "TALK")) {
+          a.facing = facingToward(a.x, a.y, held.x, held.y);
+          if (a.act === "LEAN" || a.act === "WAIT") a.act = "IDLE";
+        }
+      }
       if (clock < startledUntil) for (const a of out) if (!a.isSelf && a.act !== "EAT" && !a.walking) a.facing = facingToward(a.x, a.y, 0, 0);
       unstack(out, bodyFor, dt, lift);
     }
@@ -835,6 +1000,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       a.walking = b.walking;
       a.walk = b.walk;
       a.riding = s.doing === "RIDE";
+      trackHold(b, s.doing, s, now, clock);
       poseInCell(a, b, { now, clock, dt, table, slabHere: false, doing: s.doing, eatEndsAt: 0, talking: false, mayRest: s.doing === "IDLE" });
       return a;
     });
@@ -906,15 +1072,21 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
 
   /** Names stand over heads. In front of the food they go under the feet instead. */
   const cellTag = (a: Actor): Tag => {
+    if (a.pit && a.act !== "CLIMB") {
+      // Over the fingers, so the name never swings with the body
+      const g = a.pit;
+      const at = worldToScreen(g.x, g.y, proj);
+      return { x: at.x, y: at.y - (g.near ? 44 : 16) * at.scale, text: a.name, color: a.tagColor, voice: a.loud };
+    }
     const b = bodyFor(a);
     if (b) b.low = a.y > (b.low ? 4 : 26);
-    if (!b?.low || a.z < 0 || a.act === "SIT") return headTag(proj, a);
+    if (!b?.low || a.pit || a.act === "SIT") return headTag(proj, a);
     const at = worldToScreen(a.x, a.y, proj);
     return { x: at.x, y: at.y + 13 + 12 * at.scale, text: a.name, color: a.tagColor, voice: a.loud, under: true };
   };
 
   const headTag = (p: RoomProjection, a: Actor, size = 13): Tag => {
-    const at = worldToScreen(a.x, a.y, p, a.z + headHeight(a) + (a.act === "SWEAR" || a.act === "HANG" ? 14 : 4));
+    const at = worldToScreen(a.x, a.y, p, a.z + headHeight(a) + (a.act === "SWEAR" ? 14 : 4));
     return { x: at.x, y: at.y, text: a.name, color: a.tagColor, size, voice: a.loud };
   };
 
@@ -924,7 +1096,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       const line = view.chat[i];
       if (now - line.at < BUBBLE_MS && line.floor >= 0) latest.set(line.fromId || (line.voice ?? "?"), line);
     }
-    const floor = shownFloor(view, watched);
+    const floor = showing(view);
     const out: Bubble[] = [];
     for (const line of latest.values()) {
       const alpha = (BUBBLE_MS - (now - line.at)) / 700;
@@ -944,7 +1116,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
   };
 
   const renderCell = (view: PitView, now: number, dt: number) => {
-    const floor = shownFloor(view, watched);
+    const floor = showing(view);
     trackSlab(view, floor, dt);
     const dark = view.twist === "BLACKOUT" && view.phase === "FEED";
     const z = slabHeight(view, floor, now);
@@ -965,7 +1137,17 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     if (peekAmount < 0.01) peekAmount = 0;
     if (peekAmount > 0.995) peekAmount = 1;
     const half = freeRect(width, height, cam.inset).w / 2 / cellBaseScale(width, height, cam.inset);
-    stepCamera(cam, view.me.alive ? me.x : 0, view.me.alive ? me.y : 0, looking, half, dt);
+    const held = actors.find((a) => a.pit && a.act === "HANG");
+    drama.amount += ((held ? 1 : 0) - drama.amount) * (1 - Math.exp(-(held ? 5 : 3) * dt));
+    if (held?.pit) {
+      drama.x = held.pit.x;
+      drama.y = held.pit.y;
+      if (Math.random() < dt * (2 + 7 * held.k)) particles.grit(clock, drama.x, drama.y, held.k > 0.6 ? 3 : 1);
+      // Closer, but never so close that you cannot find your way to them
+      const room = Math.max(0, half / 1.13 - 50);
+      const at = view.me.alive ? me.x : 0;
+      glide(cam, Math.max(at - room, Math.min(at + room, drama.x * 0.4)), drama.y * 0.22, reducedMotion() ? 0 : 0.38, 4, dt);
+    } else stepCamera(cam, view.me.alive ? me.x : 0, view.me.alive ? me.y : 0, looking, half, dt);
     proj = cellProjection(width, height, cam);
 
     const specs = roomSpecs(floor, view.day);
@@ -999,6 +1181,10 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     fallers = fallers.filter((f) => clock - f.at < 1250);
     for (const f of fallers) drawFaller(ctx, proj, f.actor, clock - f.at, clock);
     particles.draw(ctx, proj, clock);
+    if (drama.amount > 0.02 && !dark) {
+      const at = worldToScreen(drama.x * 0.9, drama.y * 0.9, proj, -14);
+      drawCone(ctx, width, height, at.x, at.y, 172 * proj.baseScale, 0.62 * drama.amount);
+    }
     const diving = (clock - dive) / DIVE_MS;
     drawDive(ctx, width, height, proj, diving);
 
@@ -1019,7 +1205,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       // Your own back is all you see of yourself up here
       named = named.filter((a) => !a.isSelf);
     }
-    speech(view, named, now, drawTags(ctx, named.map(cellTag), area, clock));
+    speech(view, named, now, drawTags(ctx, named.filter((a) => a.alpha > 0.3).map(cellTag), area, clock));
   };
 
   /** The winners at their table, with everybody else's plates. */
@@ -1082,7 +1268,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     if (drawn.tags) speech(view, actors, now, drawn.tags);
     const left = view.phaseEndsAt - now;
     const over = view.snapped >= view.cables || view.height >= view.surface;
-    if (view.phase === "RECKONING" && left < 1500 && !view.winner && !over) drawGas(ctx, width, height, clamp01(1 - left / 1500), clock);
+    if (view.phase === "RECKONING" && left < 1500 && !view.winner && !over && !view.report?.hooked) drawGas(ctx, width, height, clamp01(1 - left / 1500), clock);
   };
 
   const renderTitle = (dt: number) => {
@@ -1154,16 +1340,17 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     if (view.me.alive) {
       watched = null;
       stepSelf(view, now, dt);
-    } else setContext({ ...IDLE_CONTEXT, watching: view.phase === "FEED" ? shownFloor(view, watched) : null });
+    } else setContext({ ...IDLE_CONTEXT, watching: view.phase === "FEED" ? showing(view) : null });
 
     if (onLift(view)) renderLift(view, now, dt);
     else renderCell(view, now, dt);
 
     if (view.phase === "ENDED") return;
     const low = view.me.alive && view.phase !== "LOBBY" && view.me.life <= 30;
-    drawEdgeVignette(ctx, width, height, low ? 0.3 + (reducedMotion() ? 0 : Math.sin(clock * 0.005) * 0.12) : 0);
+    const slipping = view.me.doing === "HANG" ? 0.16 + 0.32 * clamp01(1 - (view.me.stunUntil - now) / RULES.HANG_MS) : 0;
+    drawEdgeVignette(ctx, width, height, slipping ? slipping * (reducedMotion() ? 0.8 : 0.75 + 0.25 * Math.sin(clock * 0.011)) : low ? 0.3 + (reducedMotion() ? 0 : Math.sin(clock * 0.005) * 0.12) : 0);
     // Coming round after the gas, or after your own death
-    const veil = Math.max(view.phase === "WAKE" ? 1 - clamp01((now - view.phaseStartedAt) / 1600) : 0, 1 - clamp01((clock - blackFrom) / 1400));
+    const veil = Math.max(view.phase === "WAKE" ? 1 - clamp01((now - view.phaseStartedAt) / 1600) : 0, clock < blackFrom ? 0 : 1 - clamp01((clock - blackFrom) / 1400));
     if (veil > 0) {
       ctx.fillStyle = `rgba(6,7,5,${veil})`;
       ctx.fillRect(0, 0, width, height);
@@ -1177,6 +1364,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     shove,
     forge,
     weigh,
+    pull,
+    plant,
     watch(floor: number | null) {
       watched = floor;
     },

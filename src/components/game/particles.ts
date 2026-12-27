@@ -49,6 +49,14 @@ export function newParticles() {
         });
       }
     },
+    /** Grains of concrete breaking off under somebody's fingers. */
+    grit(clock: number, x: number, y: number, n: number) {
+      for (let i = 0; i < n; i++)
+        puffs.push({
+          x: x + (Math.random() - 0.5) * 34, y, z: -4, vx: 0, vy: 0, vz: -10 - Math.random() * 40, size: 1 + Math.random() * 1.7,
+          born: clock + Math.random() * 90, grit: true,
+        });
+    },
     say(clock: number, x: number, y: number, text: string, color: string) {
       // Two people swallowing at once must not print over each other
       while (words.some((w) => clock - w.born < 900 && Math.abs(w.x - x) < 40 && Math.abs(w.y - y) < 30)) x += 42;

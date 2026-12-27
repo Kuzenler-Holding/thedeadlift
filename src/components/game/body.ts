@@ -1,6 +1,7 @@
 import type { PlayerFacing } from "@/types/game";
-import { clamp01, ease, ramp, worldToScreen, type RoomProjection } from "./cellPhysics";
+import { clamp01, ease, lerp, ramp, worldToScreen, type RoomProjection } from "./cellPhysics";
 import { drawMorsel } from "./food";
+import type { Grip } from "./hang";
 import type { InmateAppearance } from "./inmateAppearance";
 
 /**
@@ -17,6 +18,7 @@ const ARM = 15.5;
 export type Act =
   | "IDLE" | "EAT" | "PEEK" | "RIDE" | "FORGE" | "WEIGH"
   | "SHOVE" | "FLINCH" | "TEETER" | "VOMIT" | "FALL" | "HANG"
+  | "CLIMB" | "HAUL" | "PLANT" | "PEBBLE" | "GLEE" | "BOW"
   | "SWEAR" | "TALK" | "POINT" | "WAIT" | "PLEAD" | "BUCKLE" | "SHIELD" | "FEAST" | "WAKE" | "SIT" | "LEAN";
 
 /** Joints, eased from frame to frame so no pose ever pops. */
@@ -51,6 +53,12 @@ export interface Actor {
   k: number;
   /** World point the hands go for. */
   aim: { x: number; y: number; z: number } | null;
+  /** Where the right hand goes when both have work to do. */
+  aim2: { x: number; y: number; z: number } | null;
+  /** Inside the hole, holding on to this stretch of its edge. */
+  pit: Grip | null;
+  /** A stone only the right eyes see in this pocket. */
+  stone: boolean;
   /** What is on the plate being eaten. */
   dish: number;
   isSelf: boolean;
@@ -88,8 +96,8 @@ const NOBODY: InmateAppearance = {
 
 export function newActor(id: string, name: string, look: InmateAppearance, x: number, y: number): Actor {
   return {
-    id, name, x, y, z: 0, facing: "DOWN", walking: false, walk: 0, look, act: "IDLE", k: 0, aim: null, dish: 0,
-    isSelf: false, tagColor: "#e4e0d3", riding: false, down: 0, girth: 1, stoop: 0, tired: 0, tilt: 0, spin: 0,
+    id, name, x, y, z: 0, facing: "DOWN", walking: false, walk: 0, look, act: "IDLE", k: 0, aim: null, aim2: null, pit: null,
+    stone: false, dish: 0, isSelf: false, tagColor: "#e4e0d3", riding: false, down: 0, girth: 1, stoop: 0, tired: 0, tilt: 0, spin: 0,
     shrink: 1, alpha: 1, shadow: false, light: 0, warm: 0, loud: false, rig: null,
   };
 }
@@ -113,10 +121,17 @@ const P = {
   /** Open palm, pointing finger, or fist, per hand. */
   h0: 0, h1: 0,
   mouth: 0, eyes: 1, headX: 0, headY: 0, wide: 0, stamp: 0,
+  /** Which hand holds the stone (-1 none). */
+  stone: -1,
+  /** Laughing with the eyes shut. */
+  grin: false,
 };
 const FIST = 0;
 const PALM = 1;
 const FINGER = 2;
+/** Fingers hooked over an edge: seen from behind it, and from the front of it. */
+const HOOK_UP = 3;
+const HOOK_DOWN = 4;
 
 const HALF: Record<InmateAppearance["build"], number> = { BROAD: 17, AVERAGE: 14.6, COMPACT: 14, SLIM: 12.4 };
 
@@ -140,7 +155,7 @@ function facingFor(a: Actor): PlayerFacing {
   return a.facing;
 }
 
-function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: number, ay: number): void {
+function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: number, ay: number, bx: number, by: number): void {
   const f = facing === "LEFT" ? -1 : facing === "RIGHT" ? 1 : 0;
   const breath = Math.sin(t * 1.7) * 0.6 * (1 + a.tired * 3.4);
   const shift = Math.sin(t * 0.43) * 0.6;
@@ -157,6 +172,8 @@ function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: numb
   P.headY = 0;
   P.wide = 0;
   P.stamp = 0;
+  P.stone = -1;
+  P.grin = false;
 
   const hip = -25 + P.crouch * 13;
   if (a.walking && !(a.act === "EAT" && (a.k > 0.3 || a.shadow))) {
@@ -332,13 +349,120 @@ function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: numb
       P.snap = 60;
       break;
     }
-    case "HANG":
-      put(0, -10, -84);
-      put(1, 10, -84);
-      P.stamp = t * 7;
-      P.mouth = 0.6;
-      P.snap = 40;
+    case "HANG": {
+      // One hand slips, then the other. Past 1 nothing holds any more.
+      const off = Math.max(0, k - 1);
+      const lose = (from: number, to: number) => (k > from && k < to ? Math.sin(((k - from) / (to - from)) * Math.PI) : 0);
+      const s1 = off ? ramp(off, 0, 0.45) : lose(0.4, 0.53);
+      const s0 = off ? ramp(off, 0.35, 1) : lose(0.72, 0.87);
+      const shake = Math.sin(t * 47) * (0.25 + 1.5 * Math.min(1, k) ** 2);
+      put(0, ax - s0 * 8, ay + shake * 0.5 + s0 * 26);
+      put(1, bx + s1 * 8, by - shake * 0.5 + s1 * 26);
+      P.h0 = s0 > 0.25 ? PALM : a.facing === "DOWN" ? HOOK_DOWN : HOOK_UP;
+      P.h1 = s1 > 0.25 ? PALM : a.facing === "DOWN" ? HOOK_DOWN : HOOK_UP;
+      P.lean = Math.max(-0.3, Math.min(0.3, (ax + bx) * 0.007 + (s0 - s1) * 0.16)) + shake * 0.012;
+      P.headX = shake * 0.5;
+      P.headY = -2;
+      P.mouth = 0.45 + 0.55 * Math.max(s0, s1, Math.abs(Math.sin(t * 3)) * 0.6);
+      P.eyes = 1;
+      P.stamp = t * 9;
+      P.wide = 2 + 7 * Math.max(0, Math.sin(t * 1.9)) + 4 * Math.max(s0, s1);
+      P.snap = 60;
       break;
+    }
+    case "CLIMB": {
+      if (a.pit) {
+        const up = ramp(k, 0, 0.52);
+        put(0, ax, ay);
+        put(1, bx, by);
+        P.h0 = P.h1 = a.facing === "DOWN" ? HOOK_DOWN : HOOK_UP;
+        P.hunch += 8 * up;
+        P.headY = -1;
+        P.stamp = t * 11;
+        P.wide = 5;
+        P.snap = 60;
+        P.mouth = 0.5;
+        break;
+      }
+      // On all fours, then up
+      const e = 1 - ramp(k, 0.6, 1);
+      P.crouch = 0.9 * e;
+      P.hunch += 13 * e;
+      P.lean = f * 0.5 * e;
+      put(0, f * 9 - sw * 0.7, hangY + 10 * e);
+      put(1, f * 9 + sw * 0.7, hangY + 10 * e);
+      P.wide = 5 * e;
+      P.snap = 22;
+      break;
+    }
+    case "HAUL": {
+      // Down on one knee, both arms over the edge, and lean back with everything there is
+      const pull = ramp(k, 0.16, 0.6);
+      const done = ramp(k, 0.68, 1);
+      const hold = 1 - done;
+      put(0, lerp(lerp(ax, -7, pull * 0.55), -sw - 0.8, done), lerp(lerp(ay, -38, pull * 0.7), hangY, done));
+      put(1, lerp(lerp(bx, 7, pull * 0.55), sw + 0.8, done), lerp(lerp(by, -36, pull * 0.7), hangY, done));
+      const way = Math.max(-1, Math.min(1, (ax + bx) / 70));
+      P.crouch = 0.66 * hold;
+      P.lean = way * (0.52 - 0.86 * pull) * hold;
+      P.hunch += (f ? 4 : 16) * (1 - pull) * hold;
+      P.wide = 7 * hold;
+      P.mouth = pull * hold * 0.8;
+      P.eyes = pull > 0.1 && done < 0.3 ? 0 : 1;
+      P.snap = 34;
+      break;
+    }
+    case "PLANT": {
+      // A hand that has nothing to do with the rest of the body
+      const out = ramp(k, 0.1, 0.36) * (1 - ramp(k, 0.56, 0.8));
+      const rest0 = d * (f ? 3 : sw + 0.8);
+      put(w, lerp(rest0, ax, out), lerp(hangY, ay, out));
+      P.stone = k < 0.5 ? w : -1;
+      P.lean = d * 0.07 * out;
+      P.headX = -d * 2.6 * out;
+      P.snap = 26;
+      break;
+    }
+    case "PEBBLE": {
+      // What is this doing in my pocket
+      const up = ramp(k, 0.06, 0.2) * (1 - ramp(k, 0.86, 1));
+      put(1, lerp(sw * 0.6, 5, up), lerp(hip + 2, -35, up));
+      put(0, lerp(-sw - 0.8, -7, up), lerp(hangY, -31, up));
+      P.h1 = up > 0.4 ? PALM : FIST;
+      P.stone = k > 0.06 && k < 0.93 ? 1 : -1;
+      P.hunch += 7 * up;
+      P.headX = 1.8 * up;
+      P.headY = 2 * up;
+      P.snap = 12;
+      break;
+    }
+    case "GLEE": {
+      // Arms wide open, and the best laugh of the week
+      const ha = Math.abs(Math.sin(t * 8.5));
+      put(0, -sw - 19, -58 - ha * 3);
+      put(1, sw + 19, -58 - ha * 3);
+      P.h0 = P.h1 = PALM;
+      P.grin = true;
+      P.headY = -1.5 - ha * 1.4;
+      P.hunch -= 2 - ha * 1.5;
+      P.wide = 2;
+      P.snap = 12;
+      break;
+    }
+    case "BOW": {
+      const b = ramp(k, 0.12, 0.42) * (1 - ramp(k, 0.74, 1));
+      const side = f || 1;
+      P.lean = side * 1.02 * b;
+      P.hunch += 6 * b;
+      put(w, lerp(side * 14, side * 19, b), lerp(-52, hip - 2, b));
+      put(o, lerp(-side * 17, -side * 15, b), lerp(-52, -50, b));
+      shape(w, PALM);
+      shape(o, PALM);
+      P.grin = true;
+      P.crouch = 0.12 * b;
+      P.snap = 16;
+      break;
+    }
     case "SWEAR":
       put(1, sw + 7, -81 + breath);
       put(0, 3, -44);
@@ -548,6 +672,18 @@ function hand(c: Ctx, x: number, y: number, fx: number, fy: number, how: number,
     if (pass === "PAINT" && !dark) dab(c, x, y, 2.9, 2.9, skin);
     return;
   }
+  if (how === HOOK_UP || how === HOOK_DOWN) {
+    const v = how === HOOK_UP ? -1 : 1;
+    for (let i = 0; i < 4; i++) {
+      const fx0 = x + (i - 1.5) * 2.5;
+      const l = i === 0 || i === 3 ? 4.6 : 5.8;
+      limb(c, fx0, y, fx0, y + v * l * 0.6, fx0, y + v * l, 2.3, skin);
+    }
+    c.beginPath();
+    c.roundRect(x - 5.2, y - 2.8, 10.4, 4.8, 2.2);
+    finish(c, skin, 1);
+    return;
+  }
   if (how === FINGER) limb(c, x, y, x + fx * 5, y + fy * 5, x + fx * 9.4, y + fy * 9.4, 2.4, skin);
   disc(c, x, y, 3.7, 3.7, skin);
 }
@@ -584,6 +720,28 @@ function arm(
     } else drawMorsel(c, hx + ux * 2, hy + uy * 2 - 3, food.dish, food.bites, food.side);
   }
   hand(c, hx, hy, ux, uy, how, app.skinColor);
+}
+
+/** It weighs as much as a plate of food. */
+function pebble(c: Ctx, x: number, y: number, r: number): void {
+  c.beginPath();
+  c.moveTo(x - r, y + r * 0.3);
+  c.lineTo(x - r * 0.62, y - r * 0.66);
+  c.lineTo(x + r * 0.3, y - r * 0.86);
+  c.lineTo(x + r, y - r * 0.1);
+  c.lineTo(x + r * 0.62, y + r * 0.74);
+  c.lineTo(x - r * 0.5, y + r * 0.8);
+  c.closePath();
+  finish(c, "#b9b5a4", 1.4);
+  if (pass === "RIM" || dark) return;
+  c.beginPath();
+  c.moveTo(x - r * 0.62, y - r * 0.66);
+  c.lineTo(x + r * 0.3, y - r * 0.86);
+  c.lineTo(x + r * 0.1, y - r * 0.1);
+  c.lineTo(x - r * 0.5, y + r * 0.1);
+  c.closePath();
+  c.fillStyle = "#e4e0d3";
+  c.fill();
 }
 
 function torso(c: Ctx, app: InmateAppearance, facing: PlayerFacing, sw: number, top: number, hip: number, girth: number): void {
@@ -679,6 +837,27 @@ function clothes(c: Ctx, app: InmateAppearance, facing: PlayerFacing, sw: number
 
 function face(c: Ctx, app: InmateAppearance, fx: number, y: number, r: number): void {
   const eyeY = y + 0.6;
+  if (P.grin) {
+    if (pass === "RIM") return;
+    const ink = dark ? "#e4e0d3" : "#0e0d0b";
+    c.strokeStyle = ink;
+    c.lineWidth = 1.5;
+    for (const s of [-3.7, 3.7]) {
+      c.beginPath();
+      c.arc(fx + s, eyeY + 1.2, 2.1, 1.08 * Math.PI, 1.92 * Math.PI);
+      c.stroke();
+    }
+    c.beginPath();
+    c.arc(fx, y + 3, 5.2, 0.04 * Math.PI, 0.96 * Math.PI);
+    c.closePath();
+    c.fillStyle = "#e4e0d3";
+    c.fill();
+    if (!dark) {
+      c.lineWidth = 1.1;
+      c.stroke();
+    }
+    return;
+  }
   // Sockets first: at any size a face is two hollows
   dab(c, fx - 3.6, eyeY - 0.2, 2.8, 2.2, app.skinShadow);
   dab(c, fx + 3.6, eyeY - 0.2, 2.8, 2.2, app.skinShadow);
@@ -834,7 +1013,7 @@ function paintBody(c: Ctx, a: Actor, app: InmateAppearance, facing: PlayerFacing
   const f = facing === "LEFT" ? -1 : facing === "RIGHT" ? 1 : 0;
   const side = f !== 0;
   const hip = -25 + rig.crouch * 13;
-  const air = a.act === "FALL" || a.act === "HANG";
+  const air = a.act === "FALL" || a.pit !== null;
 
   /* legs */
   const swing = a.walking ? Math.sin(a.walk) : 0;
@@ -846,8 +1025,9 @@ function paintBody(c: Ctx, a: Actor, app: InmateAppearance, facing: PlayerFacing
       if (side) fx = s * swing * 9.5;
       fy = -Math.max(0, s * (side ? Math.cos(a.walk) : swing)) * (side ? 4 : 5);
     } else if (air) {
-      fx = s * 7 + Math.cos(P.stamp + s * 1.4) * 7;
-      fy = -3 + Math.sin(P.stamp * 1.2 + s) * 6;
+      const kick = a.pit ? 3 + P.wide * 0.7 : 7;
+      fx = s * 6 + Math.cos(P.stamp + s * 1.4) * kick;
+      fy = -3 + Math.sin(P.stamp * 1.2 + s) * kick * 0.85;
     }
     solve(s * (side ? 2 : sw * 0.36), hip + 1, fx, fy - 3, 11.2, 1.2, side ? f : s, 0);
     limb(c, s * (side ? 2 : sw * 0.36), hip + 1, J.ex, J.ey, J.hx, J.hy, 7, app.pantsColor);
@@ -872,6 +1052,7 @@ function paintBody(c: Ctx, a: Actor, app: InmateAppearance, facing: PlayerFacing
     const ty = i ? rig.y1 : rig.y0;
     // Elbows fall outward (or behind the back) and down
     arm(c, app, sx(x, yS), sy(x, yS), tx, ty, side ? -f : i ? 1 : -1, i ? P.h1 : P.h0, P.food === i ? food : null);
+    if (P.stone === i) pebble(c, J.hx, J.hy - 3.4, 4.8);
   };
   const near = f < 0 ? 0 : 1;
 
@@ -920,7 +1101,7 @@ function paintBody(c: Ctx, a: Actor, app: InmateAppearance, facing: PlayerFacing
     c.fill();
     c.globalAlpha /= 0.42;
     if (facing !== "UP") face(c, app, f * 3.4, headY, r);
-  }
+  } else if (dark && P.grin) face(c, app, f * 3.4, headY, r);
   hair(c, app, facing, headY, r, true);
   c.restore();
 
@@ -929,6 +1110,7 @@ function paintBody(c: Ctx, a: Actor, app: InmateAppearance, facing: PlayerFacing
     armOf(0);
     armOf(1);
   } else if (P.food >= 0) armOf(P.food);
+  if (a.stone && P.stone < 0) pebble(c, side ? -f * 1.5 : sw * 0.66, hip + 1.5, 4);
 }
 
 /* ------------------------------------------------------------------ */
@@ -961,7 +1143,14 @@ export function drawActor(ctx: Ctx, proj: RoomProjection, a: Actor, how: ActorPa
     ax = (p.x - base.x) / s;
     ay = (p.y - base.y) / s;
   }
-  poseFor(a, facing, sw, t, ax, ay);
+  let bx = ax;
+  let by = ay;
+  if (a.aim2) {
+    const p = worldToScreen(a.aim2.x, a.aim2.y, proj, a.aim2.z);
+    bx = (p.x - base.x) / s;
+    by = (p.y - base.y) / s;
+  }
+  poseFor(a, facing, sw, t, ax, ay, bx, by);
   if (a.loud) P.mouth = Math.max(P.mouth, 0.25 + 0.55 * Math.abs(Math.sin(t * 9.3) * Math.sin(t * 4.1)));
   const rig = a.rig ?? newRig();
   if (rig.at < 0) {

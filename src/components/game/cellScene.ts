@@ -3,6 +3,7 @@ import { drawActor, type Actor } from "./body";
 import { clamp01, ramp, reducedMotion, worldToScreen, type RoomProjection } from "./cellPhysics";
 import { HOT, drawDish, drawPlateMine, drawPlateSecret } from "./food";
 import { drawDrip } from "./furniture";
+import { drawHanging, drawLetGo } from "./hang";
 import { glowAt, quad, seg, trace, type Ctx } from "./paint";
 import { drawMotes } from "./particles";
 import {
@@ -157,9 +158,10 @@ function drawBelow(ctx: Ctx, f: CellFrame, b: BelowFrame): void {
     drawActor(ctx, p, a, { time: f.time, rim: !a.shadow ? RIM_LIGHT : a.act === "EAT" ? EATING_LIGHT : SHADOW_LIGHT });
   const slab = b.slabZ !== null && b.table && b.table.served.length ? b.table : null;
   const riders = slab ? b.actors.filter((a) => a.riding) : [];
-  for (const a of b.actors) if (a.y < 0 && !riders.includes(a)) one(a);
+  for (const a of b.actors) if (a.y < 0 && !a.pit && !riders.includes(a)) one(a);
+  for (const a of b.actors) if (a.pit) drawHanging(ctx, p, a, { time: f.time, rim: a.shadow ? SHADOW_LIGHT : RIM_LIGHT });
   if (slab) drawSlab(ctx, slabProjection(p, b.slabZ ?? 0, 0), slab, riders, f.lock, f.dpr, f.time);
-  for (const a of b.actors) if (a.y >= 0 && !riders.includes(a)) one(a);
+  for (const a of b.actors) if (a.y >= 0 && !a.pit && !riders.includes(a)) one(a);
   drawBeam(ctx, p, 0.7 * lit, f.time);
   drawMotes(ctx, p, f.time, lit);
   if (f.lean < 1) {
@@ -184,26 +186,21 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
   const table = f.table && f.table.served.length ? f.table : null;
   const riders = z !== null && table ? f.actors.filter((a) => a.riding) : [];
   const rest = riders.length ? f.actors.filter((a) => !a.riding) : f.actors;
-  const inPit = (a: Actor) => a.z < -8;
 
   const deep = f.far === "DOWN" ? f.farAmount * (1 - lean) : z !== null && z < 0 ? 1 - lean : 0;
   drawPit(ctx, proj, lean, deep, f.below ? () => drawBelow(ctx, f, f.below!) : undefined);
   const mouth = hexRing(RIM_RX, RIM_RY, proj);
-  if ((z !== null && z < 0 && table) || rest.some(inPit)) {
+  if (z !== null && z < 0 && table) {
     ctx.save();
     trace(ctx, mouth);
     ctx.clip();
-    if (z !== null && z < 0 && table) {
-      drawSlab(ctx, slabProjection(proj, z, lean), table, riders, f.lock, f.dpr, time);
-      const gone = ramp(-z, 50, SLAB_DROP * 0.9) * (1 - lean);
-      if (gone > 0) {
-        ctx.fillStyle = `rgba(4,5,4,${gone * 0.94})`;
-        ctx.fill();
-      }
+    drawSlab(ctx, slabProjection(proj, z, lean), table, riders, f.lock, f.dpr, time);
+    const gone = ramp(-z, 50, SLAB_DROP * 0.9) * (1 - lean);
+    if (gone > 0) {
+      ctx.fillStyle = `rgba(4,5,4,${gone * 0.94})`;
+      ctx.fill();
     }
     ctx.restore();
-    // Only the front lip hides somebody hanging in the hole
-    for (const a of rest) if (inPit(a)) drawActor(ctx, proj, a, { time, airborne: true });
   }
 
   /* cables the slab hangs on */
@@ -214,16 +211,17 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
   if (strung) drawCables(ctx, up ?? proj, false, up ? 24 : -58, hum, time, slack);
 
   const paint = (a: Actor) => {
-    if (inPit(a)) return;
+    if (a.pit) return;
     // Bodies between you and the hole turn to glass while you look down it
     const glass = lean > 0.05 && a.y > 0 && a.y < RIM_RY + 70 && Math.abs(a.x) < RIM_RX ? 1 - 0.6 * lean : 1;
     drawActor(ctx, proj, glass < 1 ? { ...a, alpha: a.alpha * glass } : a, {
-      time, ring: a.isSelf ? f.ring : null, rim: RIM_LIGHT, airborne: a.z > 40,
+      time, ring: a.isSelf ? f.ring : null, rim: RIM_LIGHT, airborne: a.z > 40 || a.act === "FALL",
     });
   };
   for (const a of rest) if (a.y < 0) paint(a);
   if (z !== null && z > 0) quad(ctx, hexRing(RIM_RX * 1.04, RIM_RY * 1.04, proj), `rgba(3,4,3,${0.7 * (1 - clamp01(z / SLAB_DROP))})`);
   strokeRim(ctx, proj, f.rim, 2.6 * k);
+  for (const a of rest) if (a.pit) drawHanging(ctx, proj, a, { time, rim: RIM_LIGHT });
   if (up && table) drawSlab(ctx, up, table, riders, f.lock, f.dpr, time);
   if (strung) drawCables(ctx, up ?? proj, true, up ? 24 : 0, hum, time, slack);
   if (lean > 0.02) {
@@ -303,6 +301,7 @@ export function drawRide(ctx: Ctx, w: number, h: number, proj: RoomProjection, t
 
 /** Somebody going into the hole: arms, legs, and then only the dark. `t` ms since the lip. */
 export function drawFaller(ctx: Ctx, proj: RoomProjection, a: Actor, t: number, time: number): void {
+  if (a.pit) return drawLetGo(ctx, proj, a, t, { time, rim: RIM_LIGHT });
   const c = worldToScreen(0, 0, proj);
   const slide = ramp(t, 0, 260);
   const fall = Math.max(0, t - 160) / 1000;
