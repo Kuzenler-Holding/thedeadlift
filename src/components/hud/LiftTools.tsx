@@ -68,7 +68,6 @@ export function PartnerOaths({ view, className = "" }: { view: PitView; classNam
       {view.partnerOaths.map((o) => (
         <li key={o.id} className="pit-rise flex items-baseline gap-2.5 whitespace-nowrap">
           <span className="text-pit-alarm">{nameOf(view, o.id)}</span>
-          <span className="text-pit-bone/70">{o.floor}</span>
           <span>
             {o.came ?? "?"} → {o.left ?? "?"}
           </span>
