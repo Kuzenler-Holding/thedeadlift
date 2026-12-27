@@ -20,7 +20,7 @@ It must not become a copy of Among Us or Town of Salem: no kill button, no night
    - **Look down.** Shadows, no faces, and nobody counts their plates for you: to say "one of them ate two" you have to watch. You can never look up.
    - **Shove.** The hole is open whenever the slab is elsewhere. From the bottom level a fall kills, from day 2. The pit hears a scream without a name.
    - **Ride** the slab, one level, once a day. Riders do not eat.
-   - **Shout.** The neighbouring levels hear a voice, not a name.
+   - **Shout.** The neighbouring levels hear a voice, not a name. Bots shout too, once a day each at most, so the last level has something to listen to while it waits. Before their own meal it is noise, after it they may give a count: true from an inmate, off by one from a glutton.
 3. **The lift.** It is the food table: at night it comes back up empty, folds out six steel leaves, and everybody jumps on. Nobody has to swear before they stand on it. Everyone alive, one platform, one scale: it holds, it is heavy, or it is crushing (three plates or more over). Kilos come out only after the match, because load minus plates eaten is exactly what the gluttons ate and a careful table solves the match with it. Stages:
    - **Swear (25 s).** Each person swears two numbers: how many plates the slab came with and how many it left with. The form starts on the truth and can be changed. Silence writes down the truth. All oaths open together, and the board marks numbers that do not meet, inside a cell or between two levels. It never says who lied and never does the sums.
    - **Talk (60 s).** Who slept where is public now. Everyone READY skips the clock.
@@ -74,7 +74,7 @@ The lobby shows the whole pool a table of that size draws from.
 
 **Hanging on.** Shoved over the edge of the last level, you hang by your fingertips for 5 seconds. A cellmate can pull you up at once; whoever pushed you needs 3 seconds before pushing again, and that second push is the fall. Nobody helps, nobody pushes: you climb out alone. The slab arriving saves you too.
 
-**The job key.** Every job that is used sits on one key, `G`, always bottom right. It says what it does and on whom, or why it cannot be used right now (`src/game/jobs.ts`). Jobs that work by themselves say so.
+**The job key.** Every job that is used sits on one key, `G`, always bottom right. It says what it does and on whom, or why it cannot be used right now (`src/game/jobs.ts`). Jobs that work by themselves say so. A job that needs somebody goes to the person you picked; only without a pick does it take the nearest.
 
 **The tin.** An empty tin lies in every cell and can be kicked or tapped. It is on your own screen only, so it proves nothing.
 
@@ -87,6 +87,8 @@ The lobby shows the whole pool a table of that size draws from.
 ## After the match
 
 Every night side by side: what each person swore, what was really on the table, who forged, who had a note. Plus up to five awards.
+
+Every night in the recap also names whoever starved or fell, and whoever slipped on grease.
 
 ## Tables
 

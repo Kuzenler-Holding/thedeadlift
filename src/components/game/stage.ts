@@ -164,7 +164,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     stepAt: 0,
   };
   /** One press of USE is one mouthful, however long it is held. */
-  const press = { down: false, spent: true };
+  const press = { down: false, spent: true, fresh: false };
   let bite: { at: Place; until: number; sentAt: number; ate: number } | null = null;
 
   let seenView: PitView | null = null;
@@ -568,7 +568,10 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     // A hand over the edge goes before any plate
     if (down && context.pullTarget) return pull();
     press.down = down;
-    if (down) press.spent = false;
+    // Impatience with your mouth full is not a second helping
+    if (down) press.spent = !!bite || getProps().view?.me.doing === "EAT";
+    // However short: it counts, once
+    if (down) press.fresh = !press.spent;
   };
 
   const ride = () => {
@@ -791,7 +794,9 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
   };
 
   const stepBite = (view: PitView) => {
-    if (press.down && !press.spent && context.eat && view.me.doing !== "EAT") {
+    const pressed = (press.down || press.fresh) && !press.spent;
+    press.fresh = false;
+    if (pressed && context.eat && view.me.doing !== "EAT") {
       const plate = table.nearestFull(me.x, me.y);
       press.spent = true;
       if (plate) eatPlate(view, plate);
@@ -865,7 +870,11 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       let weighTarget: string | null = null;
       if (view.phase === "LIFT" && view.me.job === "WEIGHER" && view.me.canUseJob) {
         let best = 110;
+        // Whoever is picked, or else whoever is nearest
+        const { selectedId } = getProps();
+        const picked = selectedId && selectedId !== view.me.id && jobTargets(view).includes(selectedId) ? selectedId : null;
         for (const a of actors) {
+          if (picked && a.id !== picked) continue;
           const d = a.isSelf ? Infinity : Math.hypot(a.x - me.x, a.y - me.y);
           if (d < best) {
             best = d;
@@ -1212,6 +1221,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     }
     const floor = showing(view);
     const out: Bubble[] = [];
+    // Where the words about the food end
+    const counter = view.phase !== "FEED" ? 0 : (height < 480 ? 58 : width < 640 ? 154 : 92) + (view.slab.where === "HERE" ? 40 : 0);
     const locale = getLocale();
     for (const line of latest.values()) {
       const alpha = (BUBBLE_MS - (now - line.at)) / 700;
@@ -1223,15 +1234,16 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       } else if (view.phase === "FEED" && line.floor > 0 && line.floor !== floor) {
         // A voice from another cell travels through the shaft
         const above = line.voice ? line.voice === "ABOVE" : line.floor < floor;
-        const at = above ? worldToScreen(0, -60, proj, 210) : worldToScreen(0, 40, proj);
+        const at = above ? { x: worldToScreen(0, -60, proj).x, y: counter } : worldToScreen(0, 40, proj);
         const who = line.fromId ? `${line.fromName}: ` : "";
-        out.push({ key: String(line.id), x: at.x, y: at.y, text: `${above ? "▲" : "▼"} ${who}${text}`, alpha, far: true });
+        out.push({ key: String(line.id), x: at.x, y: at.y, text: `${above ? "▲" : "▼"} ${who}${text}`, alpha, far: true, top: above ? counter + 12 : undefined });
       }
     }
     // A small screen has room for two voices, beside the column of icons
     const small = width < 640;
     const area = freeRect(width, height, cam.inset);
-    drawBubbles(ctx, out.slice(small ? -2 : -4), small ? { ...area, w: area.w - 54 } : area, taken);
+    const food = { x: width / 2 - 130, y: 0, w: 260, h: counter };
+    drawBubbles(ctx, out.slice(small ? -2 : -4), small ? { ...area, w: area.w - 54 } : area, counter ? [...taken, food] : taken);
   };
 
   /** The tin in this cell: a new one every day, on every level. */

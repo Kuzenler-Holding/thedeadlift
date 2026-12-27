@@ -139,6 +139,8 @@ function voiceMark(ctx: Ctx, x: number, y: number, size: number, time: number): 
 /* ---------------- speech ---------------- */
 
 export interface Bubble {
+  /** Never higher than this. */
+  top?: number;
   key: string;
   /** Mouth of the speaker on screen. */
   x: number;
@@ -214,7 +216,7 @@ export function drawBubbles(ctx: Ctx, bubbles: Bubble[], area: Box, taken: Box[]
       const fit: Box = {
         ...want,
         x: clamp(want.x, area.x + 4, area.x + area.w - s.w - 4),
-        y: clamp(want.y, area.y + 4, area.y + area.h - s.h - 4),
+        y: clamp(want.y, Math.max(area.y + 4, b.top ?? 0), area.y + area.h - s.h - 4),
       };
       let cost = n * 14 + Math.abs(fit.x - want.x) * 0.5 + Math.abs(fit.y - want.y) - (n === s.slot ? 90 : 0);
       for (const u of used) cost += overlap(u, fit) * 0.6;

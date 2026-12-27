@@ -308,6 +308,8 @@ export function togglePoint(view: PitView, act: Act, target: string) {
 export function Needed({ view }: { view: PitView }) {
   const { m, fmt } = useI18n();
   const { most } = countFingers(view);
+  // Enough of them: the words beside it say who goes
+  if (view.goingOver) return null;
   return (
     <span className="flex items-center gap-1" role="img" aria-label={fmt(m.lift.fingersNeededAria, { n: view.fingersNeeded })}>
       {Array.from({ length: view.fingersNeeded }, (_, i) => (

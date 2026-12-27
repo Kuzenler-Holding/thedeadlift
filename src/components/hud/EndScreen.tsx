@@ -121,11 +121,11 @@ export function EndScreen({
           </div>
         )}
         <div className="pit-slam">
-          <span className={`inline-block px-2.5 pb-1 pt-0.5 font-display text-2xl uppercase leading-none ${won ? "bg-pit-signal text-pit-void" : "bg-pit-blood text-[#fff6ea]"}`}>
+          <span className={`mb-2 inline-block px-2.5 pb-1 pt-0.5 font-display text-2xl uppercase leading-none ${won ? "bg-pit-signal text-pit-void" : "bg-pit-blood text-[#fff6ea]"}`}>
             {won ? (bait ? m.end.wonAlone : me.alive ? m.end.won : m.end.wonDead) : m.end.lost}
           </span>
-          <h1 className="pit-stencil mt-2 font-display text-[clamp(2.6rem,5.6vw,6rem)] uppercase leading-[0.95] text-pit-bone">{headline(view, locale)}</h1>
-          {straw && <p className="mt-2.5 font-display text-2xl uppercase leading-tight text-pit-bone/85 touch:text-xl">{straw}</p>}
+          <h1 className="pit-stencil font-display text-[clamp(2.6rem,5.6vw,6rem)] uppercase leading-[1.06] text-pit-bone">{headline(view, locale)}</h1>
+          {straw && <p className="mt-4 font-display text-2xl uppercase leading-tight text-pit-bone/85 touch:text-xl">{straw}</p>}
         </div>
 
         <section className="mt-7 flex flex-wrap gap-x-7 gap-y-3 touch:mt-5" aria-label={m.end.theGluttonsAria}>
@@ -220,6 +220,7 @@ function deeds(view: PitView, t: DayTruth, locale: Locale): { id: string; text: 
     if (p.forged) out.push({ id: p.id, text: m.end.deedForged, bad: true });
     if (p.planted) out.push({ id: p.id, text: fmt(m.end.deedPlanted, { name: nameOf(view, p.planted, locale) }), bad: true });
     if (p.greased) out.push({ id: p.id, text: m.end.deedGreased, bad: true });
+    if (p.slipped) out.push({ id: p.id, text: m.end.deedSlipped, bad: false });
     if (p.picked) {
       const sent = view.players.find((q) => q.id === p.id)?.job === "FIXER";
       out.push({ id: p.id, text: fmt(sent ? m.end.deedSentDown : m.end.deedTookIn, { name: nameOf(view, p.picked, locale) }), bad: sent });
@@ -235,6 +236,7 @@ function Night({ view, truth, report }: { view: PitView; truth: DayTruth; report
   const thrown = view.players.find((p) => p.id === report?.thrownId);
   const caught = report?.thrownRole === "GLUTTON";
   const did = deeds(view, truth, locale);
+  const died = view.players.filter((p) => p.death?.day === truth.day && p.death.cause !== "THROWN");
   return (
     <article className="mt-6 border-t-2 border-pit-bone/25 pt-4">
       <header className="flex items-end justify-between gap-3 font-display uppercase leading-none">
@@ -288,6 +290,12 @@ function Night({ view, truth, report }: { view: PitView; truth: DayTruth; report
           ))}
         </ul>
       )}
+      {died.map((p) => (
+        <div key={p.id} className="mt-2.5 flex items-center gap-2.5 font-display text-xl uppercase leading-none text-pit-bone">
+          <SkullIcon className="h-5 w-5 shrink-0 text-pit-bone/70" />
+          {fmt(p.death!.cause === "STARVED" ? m.end.starved : m.end.fell, { name: nameOf(view, p.id, locale) })}
+        </div>
+      ))}
     </article>
   );
 }

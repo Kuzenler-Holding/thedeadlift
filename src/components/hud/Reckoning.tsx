@@ -22,10 +22,10 @@ function Hooked({ view, id }: { view: PitView; id: string }) {
         <Portrait look={look} width={330} height={400} still={false} className="max-h-[58%] shrink-0 object-contain!" />
       </div>
       <div className="absolute right-[6vw] top-1/2 w-[50vw] -translate-y-1/2 touch:inset-x-5 touch:top-auto touch:bottom-[8vh] touch:w-auto touch:translate-y-0 touch:text-center land:bottom-auto land:left-[42vw] land:right-4 land:top-1/2 land:-translate-y-1/2 land:text-left">
-        <div className="pit-rise font-display text-[min(5vw,7vh)] uppercase leading-none touch:text-4xl" style={{ animationDelay: "0.5s" }}>
+        <div className="pit-rise mb-2 font-display text-[min(5vw,7vh)] uppercase leading-none touch:text-4xl" style={{ animationDelay: "0.5s" }}>
           {mine ? m.reckoning.youWantedThis : fmt(m.reckoning.otherWantedThis, { name: nameOf(view, id, locale) })}
         </div>
-        <div className="pit-slam pit-stencil mt-2 font-display text-[min(15vw,30vh)] uppercase leading-[0.9] touch:text-[24vw] land:text-[17vw]" style={{ animationDelay: "0.9s" }}>
+        <div className="pit-slam pit-stencil font-display text-[min(15vw,30vh)] uppercase leading-[0.9] touch:text-[24vw] land:text-[17vw]" style={{ animationDelay: "0.9s" }}>
           {m.common.theBait}
         </div>
         <div className="pit-rise mt-4 inline-block bg-pit-void px-5 pb-3 pt-2 font-display text-[min(6vw,8vh)] uppercase leading-none text-pit-amber touch:text-4xl" style={{ animationDelay: "1.6s" }}>

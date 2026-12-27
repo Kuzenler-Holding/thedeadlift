@@ -198,6 +198,9 @@ export function formatChatLine(view: PitView, line: ChatLine, locale: Locale): s
   } else if (spec.kind === "ASIDE") {
     const bank = chat.asides[spec.voice % chat.asides.length];
     tpl = bank[spec.idx % bank.length];
+  } else if (spec.kind === "SHOUT") {
+    tpl = chat.shouts[spec.idx % chat.shouts.length];
+    vars = { N: spec.n };
   }
 
   if (!tpl) return line.text;

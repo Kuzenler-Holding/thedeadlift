@@ -58,7 +58,9 @@ export interface Claim {
 export type ChatSpec =
   | { kind: "CLAIM"; claim: ClaimKind; idx: number; style?: number; p?: Record<string, string | number>; job?: Job }
   | { kind: "CRACK"; idx: number; style?: number; above: number | null; floor: number }
-  | { kind: "ASIDE"; voice: number; idx: number; style?: number };
+  | { kind: "ASIDE"; voice: number; idx: number; style?: number }
+  /** Into the shaft, by day. No `style`: the hand would tell whose voice it is. */
+  | { kind: "SHOUT"; idx: number; style?: undefined; n: number };
 
 export interface ChatLine {
   id: number;
@@ -180,6 +182,8 @@ export interface DayTruth {
     stone: boolean;
     planted: string | null;
     greased?: boolean;
+    /** Went over an edge somebody had greased. */
+    slipped?: boolean;
     /** Whom the KEYHOLDER or the FIXER picked for the next morning. */
     picked?: string | null;
     shoved: number;
@@ -314,6 +318,8 @@ export interface BotBrain {
   targetPlates: number;
   /** Saw a shadow below eat twice today. */
   sawTwoBelow: boolean;
+  /** Already shouted into the shaft today. */
+  shouted?: boolean;
 }
 
 export interface GameState {

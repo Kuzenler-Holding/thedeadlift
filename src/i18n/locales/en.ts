@@ -134,6 +134,7 @@ export const en = {
         lines: [
           "How much food came? How much was left over?",
           "Red crack: somebody lied.",
+          "Or a note under the bunk told them to.",
         ],
       },
       {
@@ -401,6 +402,7 @@ export const en = {
     deedForged: "FAKED A PLATE",
     deedPlanted: "GAVE {name} A STONE",
     deedGreased: "GREASED THE EDGE",
+    deedSlipped: "SLIPPED ON GREASE",
     deedTookIn: "TOOK IN {name}",
     deedSentDown: "SENT {name} TO THE BOTTOM",
     deedShovedOne: "SHOVED SOMEBODY",
@@ -410,17 +412,17 @@ export const en = {
   },
   jobs: {
     NONE: { title: "NO JOB", short: "NONE", claim: "nobody special", line: "Watch. Talk. Survive." },
-    WEIGHER: { title: "THE WEIGHER", short: "WEIGHER", claim: "the weigher", line: "Weigh one person a night." },
+    WEIGHER: { title: "THE WEIGHER", short: "WEIGHER", claim: "the weigher", line: "Weigh somebody. Heavy means more than one plate." },
     LOOKOUT: { title: "THE LOOKOUT", short: "LOOKOUT", claim: "the lookout", line: "Look down. You see faces." },
     COOK: { title: "THE COOK", short: "COOK", claim: "the cook", line: "Spot bad plates." },
     EAR: { title: "THE EAR", short: "EAR", claim: "the ear", line: "Know every voice." },
     MEDIC: { title: "THE MEDIC", short: "MEDIC", claim: "the medic", line: "See who is starving, and what the dead were." },
-    CLERK: { title: "THE CLERK", short: "CLERK", claim: "the clerk", line: "Count one person's plates a night." },
+    CLERK: { title: "THE CLERK", short: "CLERK", claim: "the clerk", line: "Find out how many plates somebody ate." },
     SMUGGLER: { title: "THE SMUGGLER", short: "SMUGGLER", claim: "the smuggler", line: "Hide a stone in a pocket. They weigh more." },
     BAIT: { title: "THE BAIT", short: "BAIT", claim: "the bait", line: "From day 2: eat two, get thrown, win alone." },
     FORGER: { title: "THE FORGER", short: "FORGER", claim: "the forger", line: "Make an empty plate look full." },
     CATCHER: { title: "THE CATCHER", short: "CATCHER", claim: "the catcher", line: "Once a day, nobody falls in your cell." },
-    CLIMBER: { title: "THE CLIMBER", short: "CLIMBER", claim: "the climber", line: "Once a day, climb one level up." },
+    CLIMBER: { title: "THE CLIMBER", short: "CLIMBER", claim: "the climber", line: "Climb one level up." },
     KEYHOLDER: { title: "THE KEYHOLDER", short: "KEYHOLDER", claim: "the keyholder", line: "Pick who wakes up in your cell." },
     GREASER: { title: "THE GREASER", short: "GREASER", claim: "the greaser", line: "Grease the edge. Whoever looks down slips." },
     FIXER: { title: "THE FIXER", short: "FIXER", claim: "the fixer", line: "Pick who wakes up on the last level." },
@@ -576,7 +578,7 @@ export const en = {
         "One plate. That is all I took.",
         "I ate one. Count it.",
         "One. Like everybody should.",
-        "One plate, level {F}. {L} were left when it went down.",
+        "I was on level {F}. Took one, left {L}.",
         "{C} came, I took one. Do the sum.",
       ],
       I_ATE_NOTHING: [
@@ -627,6 +629,16 @@ export const en = {
       "Somebody on level {Y} is lying.",
       "Level {Y}. Same room, different numbers. Talk.",
       "Level {Y}, which one of you is it?",
+    ],
+    shouts: [
+      "I can smell it from here.",
+      "Hurry up, you pigs!",
+      "Is anybody alive over there?",
+      "Leave us something!",
+      "{N} came to us. Remember that.",
+      "{N} left when we were done.",
+      "Still warm. You are welcome.",
+      "One each, we said!",
     ],
     asides: [
       [

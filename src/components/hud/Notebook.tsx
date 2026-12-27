@@ -12,6 +12,13 @@ const NEWS_MS = 4500;
 /** What clears your name deserves a second look. */
 const STONE_MS = 5000;
 
+/** Never over the people or what they say. */
+const PLACE = {
+  SWEAR: "top-[4%] touch:top-[9%] land:top-[3%]",
+  TALK: "justify-end! bottom-48 touch:bottom-[39dvh] touch:justify-center! land:bottom-16 land:left-[42%]",
+  ELSE: "top-[24%] land:top-[30%]",
+};
+
 /** A slip of paper only you can read, for a few seconds. */
 export function News({ view }: { view: PitView }) {
   const { locale } = useI18n();
@@ -20,7 +27,7 @@ export function News({ view }: { view: PitView }) {
   if (!last || now - last.at > (last.kind === "STONE" ? STONE_MS : NEWS_MS)) return null;
   const tone = intelTone(last);
   return (
-    <div className={`absolute inset-x-0 flex justify-center px-6 ${view.stage === "SWEAR" ? "top-[4%] touch:top-[9%] land:top-[3%]" : "top-[24%] land:top-[30%]"}`} role="status">
+    <div className={`absolute inset-x-0 flex justify-center px-6 ${PLACE[view.stage === "SWEAR" || view.stage === "TALK" ? view.stage : "ELSE"]}`} role="status">
       <div
         key={last.at}
         className="pit-stamp pit-paper flex items-center gap-4 px-8 pb-5 pt-4 font-display text-4xl uppercase leading-none touch:text-3xl land:px-5 land:py-3 land:text-2xl"

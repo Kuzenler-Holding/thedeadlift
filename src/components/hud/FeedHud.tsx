@@ -108,7 +108,7 @@ function Life({ view, className = "" }: { view: PitView; className?: string }) {
   const { me } = view;
   const cost = RULES.LIFE_NIGHT;
   const starving = me.life <= cost;
-  const late = view.slab.where === "BELOW" || (view.slab.where === "HERE" && !view.slab.plates?.some((p) => p.state === "FULL"));
+  const late = me.doing !== "EAT" && (view.slab.where === "BELOW" || (view.slab.where === "HERE" && !view.slab.plates?.some((p) => p.state === "FULL")));
   const keep = Math.max(0, me.life - cost);
   return (
     <div className={`pit-onscene ${className}`}>
@@ -143,7 +143,7 @@ function Life({ view, className = "" }: { view: PitView; className?: string }) {
       </div>
       <div className="mt-1.5 flex font-mono text-[13px] font-bold leading-none">
         {starving ? (
-          <span className="bg-pit-blood px-1.5 py-1 font-display text-lg uppercase leading-none tracking-wide text-[#fff6ea]">{late ? m.feed.starveTonight : m.feed.eatOrDie}</span>
+          <span className="bg-pit-blood whitespace-nowrap px-1.5 py-1 font-display text-lg uppercase leading-none tracking-wide text-[#fff6ea] touch:text-sm touch:leading-none">{late ? m.feed.starveTonight : m.feed.eatOrDie}</span>
         ) : (
           <span className="whitespace-nowrap text-pit-bone/85" style={{ marginLeft: `min(${keep}%, 55%)` }}>
             {fmt(m.feed.tonightCost, { n: cost })}
@@ -194,7 +194,7 @@ function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
           {fmt(m.feed.pullUp, { name: nameOf(view, ctx.pullTarget, locale) })}
         </HoldKey>
       )}
-      {ctx.eat && (
+      {(ctx.eat || eating > 0) && (
         <HoldKey cap="E" tone={me.ateToday > 0 ? "dark" : "go"} fill={eating} onDown={() => c?.interactDown()} onUp={() => c?.interactUp()}>
           {m.feed.eat}
         </HoldKey>
@@ -338,7 +338,7 @@ function DeadFeed({ view, act, ctx, controls, onTyping, layout, now }: FeedHudPr
               className={`relative flex h-[4.2rem] w-52 items-end gap-0.5 overflow-hidden pl-11 pr-2 touch:h-14 touch:w-40 touch:pl-9 land:h-16 ${on ? "bg-pit-bone/25" : "bg-pit-void/75 hover:bg-pit-steel"}`}
               style={{ boxShadow: on ? "inset 4px 0 0 #e4e0d3, 0 2px 0 #33362e" : "0 2px 0 #33362e" }}
             >
-              <span className="pit-stencil absolute left-2.5 top-1/2 -translate-y-1/2 font-display text-4xl leading-none text-pit-bone touch:text-3xl">{f}</span>
+              <span className="pit-stencil absolute left-2.5 top-[calc(50%+0.22em)] -translate-y-1/2 font-display text-4xl leading-none text-pit-bone touch:text-3xl">{f}</span>
               {view.players
                 .filter((p) => p.alive && p.floor === f)
                 .map((p) => (

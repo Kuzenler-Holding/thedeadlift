@@ -32,7 +32,7 @@ export const CLAIM_LINES: Record<ClaimKind, readonly string[]> = {
   COUNTED_ONE: ["{T} ate one. I counted.", "{T} took no more than their share."],
   I_ATE_ONE: [
     "One plate. That is all I took.", "I ate one. Count it.", "One. Like everybody should.",
-    "One plate, level {F}. {L} were left when it went down.", "{C} came, I took one. Do the sum.",
+    "I was on level {F}. Took one, left {L}.", "{C} came, I took one. Do the sum.",
   ],
   I_ATE_NOTHING: [
     "I ate nothing today.", "I went hungry for you people.", "Listen to my stomach.",
@@ -43,9 +43,9 @@ export const CLAIM_LINES: Record<ClaimKind, readonly string[]> = {
   I_HAD_A_STONE: ["Somebody put a stone in my pocket.", "That stone is not mine. Ask my cell.", "I had a stone on me. That was not food."],
   SAW_TWO_BELOW: ["Somebody on the level below me ate twice.", "I saw a shadow under me eat two.", "I looked down from level {F}. One of them had two."],
   NOT_ME: [
-    "It wasn't me.", "You have the wrong one.", "Throw me and a cable goes with me.",
+    "It wasn't me.", "You have the wrong one.", "Throw me and a rope goes with me.",
     "You are very sure for somebody who was not there, {A}.", "{A} points fast. Ask yourself why.",
-    "Wrong, {A}. And the real one is smiling right now.", "Fine. Throw me. Then look at your cable.",
+    "Wrong, {A}. And the real one is smiling right now.", "Fine. Throw me. Then look at your rope.",
   ],
 };
 
@@ -155,7 +155,7 @@ const ASIDES: readonly (readonly string[])[] = [
   ["I count plates better than most of you breathe.", "Write it down. Numbers do not cry.", "The board has a crack in it. Look there.", "Somebody here cannot subtract.", "Say your level and your number. One by one."],
   ["Don't all look at me like that.", "My hands always shake. It means nothing.", "Can we just not throw anybody? Please?", "I don't like how quiet it is.", "I think I heard chewing last night."],
   ["Lovely evening for a fall.", "The soup was cold. I assume.", "I have heard better lies from the soup.", "If I go, somebody water my bunk.", "Whoever it is, was it at least tasty?"],
-  ["Somebody say something useful.", "One of you is sweating and it is not the heat.", "The cable is creaking. Point or shut up.", "I will remember who stayed quiet.", "Less crying. More names."],
+  ["Somebody say something useful.", "One of you is sweating and it is not the heat.", "The rope is creaking. Point or shut up.", "I will remember who stayed quiet.", "Less crying. More names."],
   ["Easy. One at a time.", "Let us be sure before we push anyone.", "We climb together or we hang here together.", "The last one we threw was crying. Think.", "Who has not said a word yet?"],
 ];
 
@@ -179,4 +179,18 @@ export function asideLine(s: GameState, p: PlayerState): { text: string; spec: C
 
 export function asideText(s: GameState, p: PlayerState): string {
   return asideLine(s, p).text;
+}
+
+/** Into the shaft while the food is on its way: the first half before the own plate, the second half after it. */
+export const SHOUTS: readonly string[] = [
+  "I can smell it from here.", "Hurry up, you pigs!", "Is anybody alive over there?", "Leave us something!",
+  "{N} came to us. Remember that.", "{N} left when we were done.", "Still warm. You are welcome.", "One each, we said!",
+];
+const COUNTS = SHOUTS.length / 2;
+
+/** `n`: what they say they saw. They may be lying. */
+export function shoutLine(s: GameState, fed: { came: number; left: number } | null): { text: string; spec: ChatSpec } {
+  const idx = (fed ? COUNTS : 0) + Math.floor(rand(s) * COUNTS);
+  const n = !fed ? 0 : idx === COUNTS ? fed.came : fed.left;
+  return { text: SHOUTS[idx].replace("{N}", String(n)), spec: { kind: "SHOUT", idx, n } };
 }

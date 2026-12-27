@@ -472,6 +472,8 @@ describe("jobs", () => {
     low.job = "GREASER";
     stand(low, 0, 120);
     expect(() => applyAction(s, low.id, { type: "GREASE" }, now(s))).toThrow(/LAST LEVEL/);
+    nextDay(s);
+    expect(s.history[0].people.filter((p) => p.slipped).map((p) => p.id)).toEqual([x.id]);
   });
   test("the climber goes up one level a day, where everybody sees who it is, and may eat there", () => {
     const s = feeding(9);

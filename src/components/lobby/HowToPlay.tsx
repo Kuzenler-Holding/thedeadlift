@@ -101,7 +101,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
         }`}
       >
         <div key={page} className="pit-rise">
-          <h2 className="pit-stencil font-display text-[clamp(2.6rem,5.8vw,5.8rem)] uppercase leading-[0.92] touch:text-4xl land:text-3xl">{title}</h2>
+          <h2 className="pit-stencil font-display text-[clamp(2.6rem,5.8vw,5.8rem)] uppercase leading-[1.04] touch:text-4xl land:text-3xl">{title}</h2>
           {lines.map((l, i) => (
             <p key={l} className={`mt-4 font-mono text-lg font-medium leading-snug touch:mt-2.5 touch:text-[15px] land:mt-2 land:text-sm ${glow(i)}`}>
               {l}
@@ -133,7 +133,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
         </div>
         <div className="mt-9 flex flex-wrap items-center gap-x-4 gap-y-3 touch:mt-auto touch:pt-5 land:mt-4 land:pt-0">
           <Key ref={next} tone="go" className="min-h-14 min-w-36 px-7 text-3xl land:min-h-11 land:min-w-0 land:text-xl" onClick={() => (last ? onClose() : go(page + 1))}>
-            {last ? m.common.play : m.common.next}
+            {last ? m.common.done : m.common.next}
           </Key>
           <span className="flex gap-1.5 sm:gap-2" aria-hidden="true">
             {PAGE_DEMOS.map((d, i) => (

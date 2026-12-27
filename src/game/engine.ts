@@ -761,6 +761,7 @@ function truthOf(s: GameState): DayTruth {
       return {
         id, ate: p.ateToday, forged: p.forgedToday, stone: p.stone, planted: p.plantedToday, shoved: p.shovedToday,
         greased: p.job === "GREASER" && p.didToday, picked: p.picked,
+        slipped: p.intel.some((i) => i.kind === "SLIPPED" && i.day === s.day),
         note: p.note, noteDone: p.noteDone, oath: p.oath, lied: lied(p), point: p.point,
       };
     }),

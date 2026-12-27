@@ -111,7 +111,8 @@ export function RosterSheet({ players, deck, onClose }: { players: number; deck?
     <div ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label={m.roster.dialogAria} className="pit-scroll outline-none pointer-events-auto absolute inset-0 z-30 overflow-y-auto bg-pit-void/95" onClick={onClose}>
       <div className="mx-auto flex min-h-full max-w-7xl flex-col items-center justify-center gap-10 px-10 py-8 touch:gap-5 touch:px-5 touch:py-4 land:gap-3 land:py-3">
         <RosterCard players={players} deck={deck} />
-        <div className="sticky bottom-4 land:bottom-2">
+        {/* On its own ground, or it sits on the last line of a long list */}
+        <div className="sticky bottom-0 -mb-8 flex w-full justify-center bg-pit-void py-4 touch:-mb-4 touch:py-3 land:-mb-3 land:py-2">
           <Key className="min-h-14 min-w-44 px-8 text-2xl land:min-h-11" onClick={onClose}>
             {m.common.back}
           </Key>
