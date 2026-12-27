@@ -11,13 +11,15 @@ import { savedLook, savedName } from "./you";
 
 const cleanCode = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, ROOM_CODE_LENGTH);
 
-type Door = "REJOIN" | "SOLO" | "FRIENDS" | "JOIN";
+type Door = "REJOIN" | "SOLO" | "HOST" | "JOIN";
+type MenuSlot = Door | "FRIENDS" | "HOW";
 
 /** The poster. One name, a few words to press, nothing to fill in. */
 export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: () => void }) {
   const { m, fmt, err } = useI18n();
   const { busy, error, create, join, rejoin } = session;
   const [code, setCode] = useState("");
+  const [friendsOpen, setFriendsOpen] = useState(false);
   const [joining, setJoining] = useState(false);
   const [invited, setInvited] = useState(false);
   const [door, setDoor] = useState<Door | null>(null);
@@ -29,6 +31,21 @@ export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: 
     setCode(room);
     setInvited(true);
   }, []);
+
+  useEffect(() => {
+    if (!friendsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (joining) {
+        setJoining(false);
+      } else {
+        pitAudio.playClick();
+        setFriendsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [friendsOpen, joining]);
 
   const go = (d: Door, run: () => unknown) => {
     pitAudio.playClick();
@@ -46,8 +63,8 @@ export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: 
         {err(error)}
       </p>
     );
-  const lead = rejoin ? "REJOIN" : invited ? "JOIN" : "SOLO";
-  const item = (d: Door | "HOW", label: string, press: () => void) => (
+  const lead: MenuSlot = friendsOpen ? "HOST" : rejoin ? "REJOIN" : invited ? "JOIN" : "FRIENDS";
+  const item = (d: MenuSlot, label: string, press: () => void) => (
     <button
       type="button"
       disabled={busy}
@@ -73,72 +90,91 @@ export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: 
             {GAME_TITLE.split(" ").slice(2).join(" ")}
           </h1>
 
-          <nav aria-label={m.title.mainMenuAria} className="mt-10 flex flex-col items-start gap-2 max-sm:mt-6 short:mt-6 land:mt-3 land:gap-0">
-            {rejoin && (
-              <>
-                {item("REJOIN", m.title.rejoin, () => go("REJOIN", rejoin.go))}
-                {trouble("REJOIN")}
-              </>
-            )}
-            {invited ? (
-              <>
-                {item("JOIN", fmt(m.title.joinCode, { code }), () => enter("JOIN"))}
-                {trouble("JOIN")}
-              </>
-            ) : (
-              <>
-                {item("SOLO", m.title.playSolo, () => enter("SOLO"))}
-                {trouble("SOLO")}
-              </>
-            )}
-            {item("FRIENDS", m.title.playWithFriends, () => enter("FRIENDS"))}
-            {trouble("FRIENDS")}
-            {invited ? (
-              item("SOLO", m.title.playSolo, () => enter("SOLO"))
-            ) : joining ? (
-              <>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (code.length === ROOM_CODE_LENGTH) enter("JOIN");
-                  }}
-                  className="flex items-center gap-4"
-                >
-                  <input
-                    value={code}
-                    autoFocus
-                    autoComplete="off"
-                    autoCapitalize="characters"
-                    spellCheck={false}
-                    maxLength={ROOM_CODE_LENGTH}
-                    placeholder={m.title.codePlaceholder}
-                    aria-label={m.title.roomCodeAria}
-                    onKeyDown={(e) => e.key === "Escape" && setJoining(false)}
-                    onChange={(e) => setCode(cleanCode(e.target.value))}
-                    onBlur={() => !code && setJoining(false)}
-                    className="h-13 w-52 border-b-4 border-pit-signal bg-pit-void/80 px-3 font-mono text-3xl font-bold uppercase tracking-[0.16em] text-pit-bone placeholder:text-pit-bone/40"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy || code.length < ROOM_CODE_LENGTH}
-                    className="min-h-11 font-display text-4xl uppercase leading-none tracking-wide text-pit-signal hover:text-pit-bone disabled:text-pit-bone/40"
+          {friendsOpen ? (
+            <nav aria-label={m.title.friendsMenuAria} className="mt-10 flex flex-col items-start gap-2 max-sm:mt-6 short:mt-6 land:mt-3 land:gap-0">
+              <p className="font-mono text-xs uppercase tracking-[0.22em] text-pit-bone/60">{m.title.playWithFriends}</p>
+              {item("HOST", m.title.hostRoom, () => {
+                setJoining(false);
+                enter("HOST");
+              })}
+              {trouble("HOST")}
+              {joining ? (
+                <>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (code.length === ROOM_CODE_LENGTH) enter("JOIN");
+                    }}
+                    className="flex min-h-11 max-w-full flex-wrap items-center gap-x-4 gap-y-2"
                   >
-                    {busy && door === "JOIN" ? m.title.opening : m.title.join}
-                  </button>
-                </form>
-                {trouble("JOIN")}
-              </>
-            ) : (
-              item("JOIN", m.title.join, () => {
+                    <input
+                      value={code}
+                      autoFocus
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      maxLength={ROOM_CODE_LENGTH}
+                      placeholder={m.title.codePlaceholder}
+                      aria-label={m.title.roomCodeAria}
+                      onChange={(e) => setCode(cleanCode(e.target.value))}
+                      className="h-12 w-44 border-b-4 border-pit-signal bg-pit-void/80 px-3 font-mono text-3xl font-bold uppercase tracking-[0.16em] text-pit-bone placeholder:text-pit-bone/40 max-sm:w-36 max-sm:text-2xl"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy || code.length < ROOM_CODE_LENGTH}
+                      className="min-h-11 font-display text-4xl uppercase leading-none tracking-wide text-pit-signal hover:text-pit-bone disabled:text-pit-bone/40 max-sm:text-3xl"
+                    >
+                      {busy && door === "JOIN" ? m.title.opening : m.title.join}
+                    </button>
+                  </form>
+                  {trouble("JOIN")}
+                </>
+              ) : (
+                item("JOIN", m.title.joinRoom, () => {
+                  pitAudio.playClick();
+                  setJoining(true);
+                })
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  pitAudio.playClick();
+                  setJoining(false);
+                  setFriendsOpen(false);
+                }}
+                className="mt-2 flex min-h-11 items-center gap-2 font-display text-2xl uppercase leading-none tracking-wide text-pit-bone/80 transition-colors hover:text-pit-signal disabled:opacity-60 land:mt-0.5"
+              >
+                <span aria-hidden="true">◂</span>
+                {m.common.back}
+              </button>
+            </nav>
+          ) : (
+            <nav aria-label={m.title.mainMenuAria} className="mt-10 flex flex-col items-start gap-2 max-sm:mt-6 short:mt-6 land:mt-3 land:gap-0">
+              {rejoin && (
+                <>
+                  {item("REJOIN", m.title.rejoin, () => go("REJOIN", rejoin.go))}
+                  {trouble("REJOIN")}
+                </>
+              )}
+              {invited && (
+                <>
+                  {item("JOIN", fmt(m.title.joinCode, { code }), () => enter("JOIN"))}
+                  {trouble("JOIN")}
+                </>
+              )}
+              {item("FRIENDS", m.title.playWithFriends, () => {
                 pitAudio.playClick();
-                setJoining(true);
-              })
-            )}
-            {item("HOW", m.common.howToPlay, () => {
-              pitAudio.playClick();
-              onHelp();
-            })}
-          </nav>
+                setFriendsOpen(true);
+              })}
+              {item("SOLO", m.title.playSolo, () => enter("SOLO"))}
+              {trouble("SOLO")}
+              {item("HOW", m.common.howToPlay, () => {
+                pitAudio.playClick();
+                onHelp();
+              })}
+            </nav>
+          )}
         </div>
         <div className="pointer-events-auto absolute right-4 top-3 flex items-center gap-2 max-sm:right-3 max-sm:top-3">
           <LanguageStrip variant="corner" />
