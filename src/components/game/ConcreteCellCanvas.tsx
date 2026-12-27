@@ -2,12 +2,14 @@
 
 import React, { useEffect, useRef } from "react";
 import {
+  BOT_CALLSIGNS,
   CELL_WORLD,
   GAME_CONFIG,
+  SLAB_DISH_CATALOG,
   clampToCellWalkable,
   dishNormToWorld,
   formatFloorCode,
-  generateDailyTableDishes,
+  generateCircularBanquet,
   getTablePerimeterSpot,
 } from "@/config/game";
 import type {
@@ -32,6 +34,11 @@ import {
   type SmartCameraState,
 } from "@/components/game/cellPhysics";
 import { pitAudio } from "@/lib/audio";
+import {
+  INMATE_ARCHETYPES,
+  resolveInmateAppearance,
+  type InmateAppearance,
+} from "@/components/game/inmateAppearance";
 
 export type ConcreteCellMode = "TITLE" | "LOBBY" | "MATCH";
 
@@ -79,7 +86,7 @@ interface DustMote {
 }
 
 interface PendingTableAction {
-  kind: "EAT" | "HOARD" | "CLOCHE" | "SHOVE" | "BRAWL" | "SCRAPE" | "PASS_DOWN";
+  kind: "EAT" | "HOARD" | "CLOCHE" | "SHOVE" | "BRAWL" | "SCRAPE" | "PASS_DOWN" | "REST";
   dishId?: string;
   targetX: number;
   targetY: number;
@@ -97,9 +104,23 @@ interface LocalAvatarState {
   pendingAction: PendingTableAction | null;
 }
 
-const TITLE_SHOWCASE_DISHES: ClientSlabDishView[] = generateDailyTableDishes(
+function isDrinkItem(dish: ClientSlabDishView): boolean {
+  return (
+    dish.itemCategory === "DRINK" ||
+    dish.kind === "BLACK_COFFEE" ||
+    dish.kind === "BONE_TONIC" ||
+    dish.kind === "BITTER_TEA"
+  );
+}
+
+const TITLE_SHOWCASE_DISHES: ClientSlabDishView[] = generateCircularBanquet(
   1,
-  7
+  Array.from({ length: 8 }, (_, idx) => ({
+    id: `title-${idx}`,
+    label: idx === 0 ? "VANCE" : BOT_CALLSIGNS[idx % BOT_CALLSIGNS.length] ?? `INMATE-${idx}`,
+    dishKind: SLAB_DISH_CATALOG[idx % SLAB_DISH_CATALOG.length].kind,
+  })),
+  3
 ).map((d, idx) => ({
   id: d.id,
   kind: d.kind,
@@ -109,8 +130,32 @@ const TITLE_SHOWCASE_DISHES: ClientSlabDishView[] = generateDailyTableDishes(
   hungerGain: d.hungerGain,
   hpGain: d.hpGain,
   panicDelta: d.panicDelta,
-  eaten: idx === 1 || idx === 4,
+  eaten: idx === 2 || idx === 5,
+  ownerLabel: d.ownerLabel,
+  isOwnDish: idx === 0,
+  itemCategory: d.itemCategory,
+  energyGain: d.energyGain,
+  trustDelta: d.trustDelta,
 }));
+
+const CIRCLE_SEGMENTS = 36;
+
+function buildCircleRingPoints(
+  radius: number,
+  proj: RoomProjection,
+  z = 0,
+  segments = CIRCLE_SEGMENTS
+): { x: number; y: number; wx: number; wy: number; angle: number }[] {
+  const pts: { x: number; y: number; wx: number; wy: number; angle: number }[] = [];
+  for (let i = 0; i < segments; i++) {
+    const angle = (i / segments) * Math.PI * 2;
+    const wx = Math.cos(angle) * radius;
+    const wy = Math.sin(angle) * radius;
+    const p = worldToScreen(wx, wy, proj, z);
+    pts.push({ x: p.x, y: p.y, wx, wy, angle });
+  }
+  return pts;
+}
 
 function buildConcreteNoisePattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
   const tile = document.createElement("canvas");
@@ -198,6 +243,7 @@ export function ConcreteCellCanvas({
   const hoverClocheRef = useRef<boolean>(false);
   const hoverCellmateIdRef = useRef<string | null>(null);
   const hoverHoleRef = useRef<boolean>(false);
+  const hoverBunkRef = useRef<boolean>(false);
   const lastNearestDishIdRef = useRef<string | null>(null);
   const pointerWorldRef = useRef<{ x: number; y: number } | null>(null);
   const camRef = useRef<SmartCameraState>({
@@ -292,10 +338,35 @@ export function ConcreteCellCanvas({
     spawnFloatingText(av.x, av.y, 76, `+${gain} HGR SCRAP`, "#D4A72C");
   };
 
+  const formatConsumeFloat = (dish: ClientSlabDishView): { text: string; color: string } => {
+    if (isDrinkItem(dish)) {
+      const pot = (dish.effectivePotencyPct ?? 100) / 100;
+      const parts: string[] = [];
+      if ((dish.energyGain ?? 0) > 0) parts.push(`+${Math.round((dish.energyGain ?? 0) * pot)} ENR`);
+      if (dish.hpGain > 0) parts.push(`+${Math.round(dish.hpGain * pot)} HP`);
+      if ((dish.trustDelta ?? 0) > 0) parts.push(`+${Math.round((dish.trustDelta ?? 0) * pot)} TRST`);
+      return {
+        text: parts.join(" · ") || dish.label,
+        color: dish.kind === "BITTER_TEA" ? "#B8C94A" : "#D4A72C",
+      };
+    }
+    const enr = dish.energyGain ?? 0;
+    return {
+      text: enr > 0 ? `+${dish.hungerGain} HGR · +${enr} ENR` : `+${dish.hungerGain} HGR`,
+      color: "#B8C94A",
+    };
+  };
+
+  const triggerRestFeedback = (av: LocalAvatarState) => {
+    pitAudio.playClick();
+    spawnBurst(av.x, av.y, 18, "#D4A72C", 8, 36);
+    spawnFloatingText(av.x, av.y, 76, `+${GAME_CONFIG.BUNK_REST_ENERGY} ENR REST`, "#D4A72C");
+  };
+
   const triggerPassDownFeedback = (av: LocalAvatarState) => {
     pitAudio.playClick();
     spawnBurst(0, 0, 4, "#D4A72C", 10, 42);
-    spawnFloatingText(av.x, av.y, 76, "PASSED DOWN", "#B8C94A");
+    spawnFloatingText(av.x, av.y, 76, `PASSED (+${GAME_CONFIG.TRUST_PASS_DOWN} TRST)`, "#B8C94A");
   };
 
   const triggerShoveFeedback = (targetX: number, targetY: number) => {
@@ -431,7 +502,8 @@ export function ConcreteCellCanvas({
               10,
               45
             );
-            spawnFloatingText(av.x, av.y, 76, `+${dish.hungerGain} HGR`, "#B8C94A");
+            const ft = formatConsumeFloat(dish);
+            spawnFloatingText(av.x, av.y, 76, ft.text, ft.color);
             void acts.takeRation(dish.id);
           }
         } else if (!r.slab.scrapedThisDrop) {
@@ -452,7 +524,7 @@ export function ConcreteCellCanvas({
           void acts.hoardRation(dish.id);
         }
       } else if (key === "g") {
-        if (r.slab.contrabandIntact && isNearTable(av.x, av.y)) {
+        if (r.smugglerEnabled && r.slab.contrabandIntact && isNearTable(av.x, av.y)) {
           e.preventDefault();
           pitAudio.playContrabandBreach();
           camRef.current.shake = Math.max(camRef.current.shake, 0.55);
@@ -584,7 +656,21 @@ export function ConcreteCellCanvas({
               const pa = av.pendingAction;
               av.pendingAction = null;
               av.facing = facingToward(av.x, av.y, 0, 0);
-              if (pa.kind === "SHOVE" && r.phase === "DROP" && !r.self.shoveUsedThisDrop) {
+              if (
+                pa.kind === "REST" &&
+                r.phase === "DROP" &&
+                r.slab.currentFloor !== r.self.floor &&
+                !r.self.restedToday
+              ) {
+                av.facing = "UP";
+                triggerRestFeedback(av);
+                void actionsRef.current.restAtBunk?.();
+              } else if (
+                pa.kind === "SHOVE" &&
+                r.phase === "DROP" &&
+                r.self.canAttackCellmate !== false &&
+                !r.self.shoveUsedThisDrop
+              ) {
                 const cm = r.cellmate;
                 const tx = cm ? otherAvatarsRef.current.get(cm.id)?.x ?? cm.posX : av.x;
                 const ty = cm ? otherAvatarsRef.current.get(cm.id)?.y ?? cm.posY : av.y;
@@ -594,6 +680,7 @@ export function ConcreteCellCanvas({
               } else if (
                 pa.kind === "BRAWL" &&
                 r.phase === "LOCKDOWN" &&
+                r.self.canAttackCellmate !== false &&
                 !r.self.brawlUsedThisLockdown
               ) {
                 const cm = r.cellmate;
@@ -617,14 +704,15 @@ export function ConcreteCellCanvas({
                   if (d) {
                     const dw = dishNormToWorld(d.normX, d.normY);
                     spawnBurst(dw.x, dw.y, 26, "#D4A72C", 10, 45);
-                    spawnFloatingText(av.x, av.y, 76, `+${d.hungerGain} HGR`, "#B8C94A");
+                    const ft = formatConsumeFloat(d);
+                    spawnFloatingText(av.x, av.y, 76, ft.text, ft.color);
                   }
                   void actionsRef.current.takeRation(pa.dishId);
                 } else if (pa.kind === "HOARD" && pa.dishId) {
                   pitAudio.playClick();
                   spawnFloatingText(av.x, av.y, 78, "POCKETED (ALARM!)", "#C62828");
                   void actionsRef.current.hoardRation(pa.dishId);
-                } else if (pa.kind === "CLOCHE") {
+                } else if (pa.kind === "CLOCHE" && r.smugglerEnabled) {
                   pitAudio.playContrabandBreach();
                   camRef.current.shake = Math.max(camRef.current.shake, 0.55);
                   spawnBurst(0, 0, 32, "#D4A72C", 16, 70);
@@ -863,8 +951,20 @@ export function ConcreteCellCanvas({
         passDownHovered: hoverHoleRef.current,
       });
 
-      // Back wall concrete bunk bed with rumpled sheet
-      drawBackConcreteBunk(ctx, proj);
+      // Back wall concrete bunk bed with interactive V3 REST AT BUNK prompt while waiting
+      const canRestAtBunk = Boolean(
+        curMode === "MATCH" &&
+          r &&
+          r.phase === "DROP" &&
+          r.slab.currentFloor !== r.self.floor &&
+          r.self.alive &&
+          !r.self.restedToday
+      );
+      drawBackConcreteBunk(ctx, proj, {
+        canRest: canRestAtBunk,
+        hovered: canRestAtBunk && hoverBunkRef.current,
+        perfNow,
+      });
 
       // Right wall concrete washbasin sink, mirror, and toilet block
       drawRightWallFixtures(ctx, proj);
@@ -877,14 +977,14 @@ export function ConcreteCellCanvas({
         curMode === "TITLE"
           ? TITLE_SHOWCASE_DISHES
           : r?.slab.tableDishes ?? [];
-      const clocheIntact =
-        curMode === "TITLE" ? true : r?.slab.contrabandIntact ?? false;
+      const showCloche = Boolean(r?.smugglerEnabled);
+      const clocheIntact = showCloche ? r?.slab.contrabandIntact ?? false : false;
       const rationsRemaining =
         curMode === "TITLE"
           ? TITLE_SHOWCASE_DISHES.filter((d) => !d.eaten).length
           : r?.slab.rationsRemaining ?? 0;
 
-      // Draw Slab clipped properly inside the hole when dropping below floor level
+      // Draw Slab clipped properly inside the circular hole when dropping below floor level
       const slabDrawEntry = () => {
         if (!slabVisible) return;
         const remainingMs = r ? Math.max(0, r.phaseEndsAt - wallNow) : 12000;
@@ -894,33 +994,58 @@ export function ConcreteCellCanvas({
           slabOffsetZ,
           dishesToDraw,
           clocheIntact,
+          showCloche,
           curMode === "MATCH" && isMyFloorActive,
           remainingMs,
           av,
           hoverDishIdRef.current,
-          hoverClocheRef.current,
+          showCloche && hoverClocheRef.current,
           perfNow,
-          r?.self.role === "SMUGGLER",
+          r?.self.role === "SMUGGLER" || r?.self.subRole === "SMUGGLER",
           Boolean(r?.slab.scrapedThisDrop),
           rationsRemaining
         );
       };
 
       if (slabVisible && slabOffsetZ < 0) {
-        // Descending down into the dark hole: clip to floor hole rim!
+        // Descending down into the dark circular abyss: clip strictly to upper circular rim + vertical walls!
         drawEntities.push({
           sortY: -2,
           draw: () => {
             ctx.save();
-            const tl = worldToScreen(CELL_WORLD.TABLE_RECT.minX - 4, CELL_WORLD.TABLE_RECT.minY - 4, proj);
-            const tr = worldToScreen(CELL_WORLD.TABLE_RECT.maxX + 4, CELL_WORLD.TABLE_RECT.minY - 4, proj);
-            const br = worldToScreen(CELL_WORLD.TABLE_RECT.maxX + 4, CELL_WORLD.TABLE_RECT.maxY + 40, proj);
-            const bl = worldToScreen(CELL_WORLD.TABLE_RECT.minX - 4, CELL_WORLD.TABLE_RECT.maxY + 40, proj);
+            const rim = buildCircleRingPoints(CELL_WORLD.SHAFT_RADIUS + 4, proj, 0, CIRCLE_SEGMENTS);
+            let minXIdx = 0;
+            let maxXIdx = 0;
+            for (let i = 1; i < rim.length; i++) {
+              if (rim[i].x < rim[minXIdx].x) minXIdx = i;
+              if (rim[i].x > rim[maxXIdx].x) maxXIdx = i;
+            }
+            // Choose whichever arc between minXIdx and maxXIdx has smaller average screen Y (back/upper edge)
+            const walkArc = (start: number, end: number, step: 1 | -1) => {
+              const out: { x: number; y: number }[] = [];
+              let idx = start;
+              for (let guard = 0; guard <= rim.length; guard++) {
+                out.push(rim[idx]);
+                if (idx === end) break;
+                idx = (idx + step + rim.length) % rim.length;
+              }
+              return out;
+            };
+            const arcA = walkArc(minXIdx, maxXIdx, 1);
+            const arcB = walkArc(minXIdx, maxXIdx, -1);
+            const avgY = (pts: { y: number }[]) =>
+              pts.reduce((sum, p) => sum + p.y, 0) / Math.max(1, pts.length);
+            const upperArc = avgY(arcA) <= avgY(arcB) ? arcA : arcB;
+
             ctx.beginPath();
-            ctx.moveTo(tl.x, tl.y);
-            ctx.lineTo(tr.x, tr.y);
-            ctx.lineTo(br.x, br.y + 380);
-            ctx.lineTo(bl.x, bl.y + 380);
+            ctx.moveTo(upperArc[0].x, upperArc[0].y);
+            for (let i = 1; i < upperArc.length; i++) {
+              ctx.lineTo(upperArc[i].x, upperArc[i].y);
+            }
+            const rightPt = upperArc[upperArc.length - 1];
+            const leftPt = upperArc[0];
+            ctx.lineTo(rightPt.x, rightPt.y + 420);
+            ctx.lineTo(leftPt.x, leftPt.y + 420);
             ctx.closePath();
             ctx.clip();
             slabDrawEntry();
@@ -944,8 +1069,7 @@ export function ConcreteCellCanvas({
               facing: "DOWN",
               pose: "EAT",
               nickname: "",
-              jacketColor: "#5e635b",
-              hairColor: "#464943",
+              appearance: INMATE_ARCHETYPES[3], // KOWALSKI (elder coat/mustache)
               walkCycle: perfNow * 0.004,
               isSelf: false,
               showLabel: false,
@@ -962,8 +1086,7 @@ export function ConcreteCellCanvas({
               facing: "UP",
               pose: "IDLE",
               nickname: "",
-              jacketColor: "#4f4a3c",
-              hairColor: "#1d1c18",
+              appearance: INMATE_ARCHETYPES[2], // VARGAS (braids & bandana)
               walkCycle: perfNow * 0.0016,
               isSelf: true,
               showLabel: false,
@@ -1020,12 +1143,7 @@ export function ConcreteCellCanvas({
                 facing: p.facing,
                 pose: p.isSelf && av.walking ? "WALK" : "IDLE",
                 nickname: p.nickname,
-                jacketColor: p.isSelf
-                  ? "#59523d"
-                  : p.isBot
-                    ? "#4a4f49"
-                    : "#5a6058",
-                hairColor: p.isSelf ? "#1b1a16" : "#2f312d",
+                appearance: resolveInmateAppearance(p.nickname, p.isSelf),
                 walkCycle: p.isSelf ? av.walkCycle : perfNow * 0.0018,
                 isSelf: p.isSelf,
                 showLabel: true,
@@ -1090,16 +1208,23 @@ export function ConcreteCellCanvas({
                   ? "WALK"
                   : "IDLE";
 
-          // Click-to-engage tactical hover prompt for living cellmate
+          // Restrained violence tactical hover prompt for living cellmate
           let engagePrompt: string | null = null;
+          let engageLocked = false;
           if (
             !p.isSelf &&
             p.alive &&
             r.self.alive &&
             p.floor === r.self.floor &&
-            hoverCellmateIdRef.current === p.id
+            hoverCellmateIdRef.current === p.id &&
+            (r.phase === "DROP" || r.phase === "LOCKDOWN")
           ) {
-            if (r.phase === "DROP" && !r.self.shoveUsedThisDrop) {
+            if (r.self.canAttackCellmate === false) {
+              engageLocked = true;
+              engagePrompt = "FORCE LOCKED";
+            } else if (r.self.attackGateReason) {
+              engagePrompt = r.self.attackGateReason;
+            } else if (r.phase === "DROP" && !r.self.shoveUsedThisDrop) {
               engagePrompt = "[CLICK/X] SHOVE";
             } else if (r.phase === "LOCKDOWN" && !r.self.brawlUsedThisLockdown) {
               engagePrompt = "[CLICK/X] BRAWL";
@@ -1115,8 +1240,7 @@ export function ConcreteCellCanvas({
                 facing: drawFacing,
                 pose: effectivePose,
                 nickname: p.nickname,
-                jacketColor: p.isSelf ? "#544d38" : "#5e635b",
-                hairColor: p.isSelf ? "#1b1a16" : "#3a3d37",
+                appearance: resolveInmateAppearance(p.nickname, p.isSelf),
                 walkCycle: drawWalkCycle,
                 isSelf: p.isSelf,
                 showLabel: true,
@@ -1125,6 +1249,8 @@ export function ConcreteCellCanvas({
                 bloodStained: Boolean(p.bloodStained),
                 scar: p.scar ?? null,
                 engagePrompt,
+                engageLocked,
+                repTier: p.repTier,
                 perfNow,
               }),
           });
@@ -1241,6 +1367,7 @@ export function ConcreteCellCanvas({
     cellmateId: string | null;
     hitHole: boolean;
     hitEmptySlab: boolean;
+    hitBunk: boolean;
     world: { x: number; y: number };
   } | null => {
     const canvas = canvasRef.current;
@@ -1253,15 +1380,14 @@ export function ConcreteCellCanvas({
     const r = roomRef.current;
 
     if (r && modeRef.current === "MATCH" && r.self.alive) {
-      // Check live cellmate avatar for SHOVE (DROP) / BRAWL (LOCKDOWN)
+      // Detect living cellmate hover during DROP/LOCKDOWN (shows FORCE LOCKED or active gate reason)
       const cm = r.cellmate;
-      const canEngage =
+      const showCellmateHover =
         cm !== null &&
         cm.alive &&
         cm.floor === r.self.floor &&
-        ((r.phase === "DROP" && !r.self.shoveUsedThisDrop) ||
-          (r.phase === "LOCKDOWN" && !r.self.brawlUsedThisLockdown));
-      if (canEngage && cm) {
+        (r.phase === "DROP" || r.phase === "LOCKDOWN");
+      if (showCellmateHover && cm) {
         const other = otherAvatarsRef.current.get(cm.id);
         const cx = other?.x ?? cm.posX;
         const cy = other?.y ?? cm.posY;
@@ -1273,51 +1399,83 @@ export function ConcreteCellCanvas({
             cellmateId: cm.id,
             hitHole: false,
             hitEmptySlab: false,
+            hitBunk: false,
+            world,
+          };
+        }
+      }
+
+      // Interactive BUNK REST target while waiting during DROP
+      if (
+        r.phase === "DROP" &&
+        r.slab.currentFloor !== r.self.floor &&
+        !r.self.restedToday
+      ) {
+        const { minX, maxX, minY, maxY } = CELL_WORLD.BUNK_RECT;
+        if (
+          world.x >= minX - 10 &&
+          world.x <= maxX + 10 &&
+          world.y >= minY - 18 &&
+          world.y <= maxY + 14
+        ) {
+          return {
+            dishId: null,
+            hitCloche: false,
+            cellmateId: null,
+            hitHole: false,
+            hitEmptySlab: false,
+            hitBunk: true,
             world,
           };
         }
       }
 
       if (r.phase === "DROP" && r.slab.currentFloor === r.self.floor) {
-        // Check central silver cloche first
-        if (r.slab.contrabandIntact) {
+        // Check central silver cloche ONLY when optional Smuggler mode is enabled
+        if (r.smugglerEnabled && r.slab.contrabandIntact) {
           const cScr = worldToScreen(0, 0, proj, 26);
-          if (Math.hypot(sx - cScr.x, sy - cScr.y) < 34 * cScr.scale) {
+          if (Math.hypot(sx - cScr.x, sy - cScr.y) < 30 * cScr.scale) {
             return {
               dishId: null,
               hitCloche: true,
               cellmateId: null,
               hitHole: false,
               hitEmptySlab: false,
+              hitBunk: false,
               world,
             };
           }
         }
-        // Check each uneaten dish on the banquet slab
+        // Pick closest uneaten FOOD big plate or inner DRINK carafe under pointer
+        let bestDishId: string | null = null;
+        let bestDist = Infinity;
         for (const dish of r.slab.tableDishes) {
           if (dish.eaten) continue;
           const dw = dishNormToWorld(dish.normX, dish.normY);
           const dScr = worldToScreen(dw.x, dw.y, proj, 24);
-          if (Math.hypot(sx - dScr.x, sy - dScr.y) < 30 * dScr.scale) {
-            return {
-              dishId: dish.id,
-              hitCloche: false,
-              cellmateId: null,
-              hitHole: false,
-              hitEmptySlab: false,
-              world,
-            };
+          const hitRadius = (isDrinkItem(dish) ? 26 : 35) * dScr.scale;
+          const dist = Math.hypot(sx - dScr.x, sy - dScr.y);
+          if (dist < hitRadius && dist < bestDist) {
+            bestDist = dist;
+            bestDishId = dish.id;
           }
         }
-        // Empty slab SCRAPE TRAY click target
-        const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
+        if (bestDishId) {
+          return {
+            dishId: bestDishId,
+            hitCloche: false,
+            cellmateId: null,
+            hitHole: false,
+            hitEmptySlab: false,
+            hitBunk: false,
+            world,
+          };
+        }
+        // Empty circular slab SCRAPE TRAY click target
         if (
           r.slab.rationsRemaining === 0 &&
           !r.slab.scrapedThisDrop &&
-          world.x >= minX - 10 &&
-          world.x <= maxX + 10 &&
-          world.y >= minY - 10 &&
-          world.y <= maxY + 10
+          Math.hypot(world.x, world.y) <= CELL_WORLD.SHAFT_RADIUS + 12
         ) {
           return {
             dishId: null,
@@ -1325,33 +1483,28 @@ export function ConcreteCellCanvas({
             cellmateId: null,
             hitHole: false,
             hitEmptySlab: true,
+            hitBunk: false,
             world,
           };
         }
       }
 
-      // LOCKDOWN central hole PASS DOWN hover/click target
+      // LOCKDOWN central circular shaft PASS DOWN hover/click target
       if (
         r.phase === "LOCKDOWN" &&
         r.self.pocketRations > 0 &&
-        r.self.floor < r.totalFloors
+        r.self.floor < r.totalFloors &&
+        Math.hypot(world.x, world.y) <= CELL_WORLD.SHAFT_RADIUS + 10
       ) {
-        const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
-        if (
-          world.x >= minX - 8 &&
-          world.x <= maxX + 8 &&
-          world.y >= minY - 8 &&
-          world.y <= maxY + 8
-        ) {
-          return {
-            dishId: null,
-            hitCloche: false,
-            cellmateId: null,
-            hitHole: true,
-            hitEmptySlab: false,
-            world,
-          };
-        }
+        return {
+          dishId: null,
+          hitCloche: false,
+          cellmateId: null,
+          hitHole: true,
+          hitEmptySlab: false,
+          hitBunk: false,
+          world,
+        };
       }
     }
     return {
@@ -1360,6 +1513,7 @@ export function ConcreteCellCanvas({
       cellmateId: null,
       hitHole: false,
       hitEmptySlab: false,
+      hitBunk: false,
       world,
     };
   };
@@ -1371,6 +1525,7 @@ export function ConcreteCellCanvas({
     hoverClocheRef.current = hit.hitCloche;
     hoverCellmateIdRef.current = hit.cellmateId;
     hoverHoleRef.current = hit.hitHole;
+    hoverBunkRef.current = hit.hitBunk;
     pointerWorldRef.current = hit.world;
   };
 
@@ -1385,7 +1540,34 @@ export function ConcreteCellCanvas({
     const av = localAvatarRef.current;
     const isRightClick = e.button === 2;
 
-    // Click-to-engage live cellmate (SHOVE in DROP, BRAWL in LOCKDOWN)
+    // Click-to-rest at concrete bunk while waiting during DROP
+    if (
+      hit.hitBunk &&
+      modeRef.current === "MATCH" &&
+      r.phase === "DROP" &&
+      r.slab.currentFloor !== r.self.floor &&
+      !r.self.restedToday &&
+      !isRightClick
+    ) {
+      const { minX, maxX, maxY } = CELL_WORLD.BUNK_RECT;
+      const nearBunk =
+        av.y <= maxY + 46 && av.x >= minX - 20 && av.x <= maxX + 20;
+      if (nearBunk) {
+        av.facing = "UP";
+        triggerRestFeedback(av);
+        void acts.restAtBunk?.();
+      } else {
+        const spot = clampToCellWalkable(
+          Math.max(minX + 18, Math.min(maxX - 18, hit.world.x)),
+          maxY + CELL_WORLD.PLAYER_RADIUS + 8
+        );
+        av.target = spot;
+        av.pendingAction = { kind: "REST", targetX: spot.x, targetY: spot.y };
+      }
+      return;
+    }
+
+    // Click-to-engage live cellmate (SHOVE in DROP, BRAWL in LOCKDOWN) — gated on canAttackCellmate
     if (
       hit.cellmateId &&
       r.cellmate &&
@@ -1393,6 +1575,15 @@ export function ConcreteCellCanvas({
       modeRef.current === "MATCH" &&
       !isRightClick
     ) {
+      if (r.self.canAttackCellmate === false) {
+        spawnFloatingText(av.x, av.y, 76, "FORCE LOCKED", "#858479", 900);
+        return;
+      }
+      const alreadyUsed =
+        (r.phase === "DROP" && Boolean(r.self.shoveUsedThisDrop)) ||
+        (r.phase === "LOCKDOWN" && Boolean(r.self.brawlUsedThisLockdown));
+      if (alreadyUsed) return;
+
       const other = otherAvatarsRef.current.get(r.cellmate.id);
       const tx = other?.x ?? r.cellmate.posX;
       const ty = other?.y ?? r.cellmate.posY;
@@ -1452,7 +1643,12 @@ export function ConcreteCellCanvas({
       return;
     }
 
-    if (hit.hitCloche && r.slab.contrabandIntact && modeRef.current === "MATCH") {
+    if (
+      hit.hitCloche &&
+      r.smugglerEnabled &&
+      r.slab.contrabandIntact &&
+      modeRef.current === "MATCH"
+    ) {
       if (isNearTable(av.x, av.y)) {
         pitAudio.playContrabandBreach();
         camRef.current.shake = Math.max(camRef.current.shake, 0.55);
@@ -1476,7 +1672,8 @@ export function ConcreteCellCanvas({
             pitAudio.playEat();
             const dw = dishNormToWorld(dish.normX, dish.normY);
             spawnBurst(dw.x, dw.y, 26, "#D4A72C", 10, 45);
-            spawnFloatingText(av.x, av.y, 76, `+${dish.hungerGain} HGR`, "#B8C94A");
+            const ft = formatConsumeFloat(dish);
+            spawnFloatingText(av.x, av.y, 76, ft.text, ft.color);
             void acts.takeRation(dish.id);
           } else {
             pitAudio.playClick();
@@ -1484,7 +1681,7 @@ export function ConcreteCellCanvas({
             void acts.hoardRation(dish.id);
           }
         } else {
-          // Walk automatically around the table perimeter to this dish and eat/pocket on arrival
+          // Walk automatically around the circular elevator rim to this plate/carafe
           const spot = getTablePerimeterSpot(dish.normX, dish.normY);
           av.target = { x: spot.x, y: spot.y };
           av.pendingAction = {
@@ -1798,7 +1995,11 @@ function drawConcreteRoomShell(
   }
 }
 
-function drawBackConcreteBunk(ctx: CanvasRenderingContext2D, proj: RoomProjection): void {
+function drawBackConcreteBunk(
+  ctx: CanvasRenderingContext2D,
+  proj: RoomProjection,
+  opts?: { canRest: boolean; hovered: boolean; perfNow: number }
+): void {
   const { minX, maxX, minY, maxY } = CELL_WORLD.BUNK_RECT;
   const h = 34;
 
@@ -1837,7 +2038,16 @@ function drawBackConcreteBunk(ctx: CanvasRenderingContext2D, proj: RoomProjectio
   matGrad.addColorStop(0, "#cfd4cc");
   matGrad.addColorStop(0.5, "#a6aca3");
   matGrad.addColorStop(1, "#7c847d");
-  drawPolygon(ctx, [mBL, mBR, mFR, mFL], matGrad, "#4a524c", 1);
+  const canRest = Boolean(opts?.canRest);
+  const hovered = Boolean(opts?.hovered);
+  const pulse = opts ? 0.55 + Math.sin(opts.perfNow * 0.005) * 0.35 : 0;
+  drawPolygon(
+    ctx,
+    [mBL, mBR, mFR, mFL],
+    matGrad,
+    hovered ? "#b8c94a" : canRest ? `rgba(212, 167, 44, ${pulse})` : "#4a524c",
+    hovered ? 2.4 : canRest ? 1.8 : 1
+  );
 
   // Crumpled blanket mound folds
   const f1 = worldToScreen(minX + 20, minY + 18, proj, h + 16);
@@ -1845,6 +2055,24 @@ function drawBackConcreteBunk(ctx: CanvasRenderingContext2D, proj: RoomProjectio
   const f3 = worldToScreen(maxX - 24, maxY - 16, proj, h + 12);
   const f4 = worldToScreen(minX + 18, maxY - 14, proj, h + 13);
   drawPolygon(ctx, [f1, f2, f3, f4], "#b7bdb4", "rgba(56,62,56,0.4)", 1);
+
+  if (canRest && hovered) {
+    const mid = worldToScreen(0, (minY + maxY) * 0.5, proj, h + 38);
+    const label = `[CLICK/B] REST (+${GAME_CONFIG.BUNK_REST_ENERGY} ENR)`;
+    ctx.save();
+    ctx.font = "700 10px var(--font-mono), monospace";
+    const bw = ctx.measureText(label).width + 14;
+    const bh = 18;
+    ctx.fillStyle = "rgba(12, 13, 11, 0.94)";
+    ctx.strokeStyle = "#b8c94a";
+    ctx.lineWidth = 1;
+    ctx.fillRect(mid.x - bw * 0.5, mid.y - bh, bw, bh);
+    ctx.strokeRect(mid.x - bw * 0.5, mid.y - bh, bw, bh);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#b8c94a";
+    ctx.fillText(label, mid.x, mid.y - 5.5);
+    ctx.restore();
+  }
 }
 
 function drawRightWallFixtures(ctx: CanvasRenderingContext2D, proj: RoomProjection): void {
@@ -1921,83 +2149,124 @@ function drawCentralShaftAbyss(
     passDownHovered: boolean;
   }
 ): void {
-  const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
-  const pad = 4;
-  const tl = worldToScreen(minX - pad, minY - pad, proj, 0);
-  const tr = worldToScreen(maxX + pad, minY - pad, proj, 0);
-  const br = worldToScreen(maxX + pad, maxY + pad, proj, 0);
-  const bl = worldToScreen(minX - pad, maxY + pad, proj, 0);
+  const shaftR = CELL_WORLD.SHAFT_RADIUS + 4;
+  const collarOuterR = shaftR + 11;
+  const rimRing = buildCircleRingPoints(shaftR, proj, 0, CIRCLE_SEGMENTS);
+  const outerRing = buildCircleRingPoints(collarOuterR, proj, 0, CIRCLE_SEGMENTS);
 
-  // Dark pit abyss interior clipped strictly inside the concrete floor hole rim
-  const pitGrad = ctx.createLinearGradient(0, tl.y, 0, bl.y);
-  pitGrad.addColorStop(0, "#050706");
-  pitGrad.addColorStop(0.55, "#0b0e0c");
-  pitGrad.addColorStop(1, "#020302");
-  drawPolygon(ctx, [tl, tr, br, bl], pitGrad);
+  // Outer beveled weathered concrete collar ring around the circular shaft hole
+  const collarTop = outerRing.reduce((m, p) => (p.y < m ? p.y : m), Infinity);
+  const collarBot = outerRing.reduce((m, p) => (p.y > m ? p.y : m), -Infinity);
+  const collarGrad = ctx.createLinearGradient(0, collarTop, 0, collarBot);
+  collarGrad.addColorStop(0, "#41473f");
+  collarGrad.addColorStop(0.5, "#31362f");
+  collarGrad.addColorStop(1, "#222620");
 
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(tl.x, tl.y);
-  ctx.lineTo(tr.x, tr.y);
-  ctx.lineTo(br.x, br.y);
-  ctx.lineTo(bl.x, bl.y);
+  ctx.moveTo(outerRing[0].x, outerRing[0].y);
+  for (let i = 1; i < outerRing.length; i++) ctx.lineTo(outerRing[i].x, outerRing[i].y);
+  ctx.closePath();
+  ctx.moveTo(rimRing[0].x, rimRing[0].y);
+  for (let i = rimRing.length - 1; i >= 0; i--) ctx.lineTo(rimRing[i].x, rimRing[i].y);
+  ctx.closePath();
+  ctx.fillStyle = collarGrad;
+  ctx.fill("evenodd");
+
+  // Outer collar hairline seam & radial concrete expansion ticks
+  drawPolygon(ctx, outerRing, undefined, "#151814", 1.2);
+  ctx.strokeStyle = "rgba(18, 20, 17, 0.6)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 8; i++) {
+    const idx = Math.floor((i / 8) * CIRCLE_SEGMENTS) % CIRCLE_SEGMENTS;
+    ctx.beginPath();
+    ctx.moveTo(rimRing[idx].x, rimRing[idx].y);
+    ctx.lineTo(outerRing[idx].x, outerRing[idx].y);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Dark pit abyss interior clipped strictly inside the circular floor hole rim
+  const pitGrad = ctx.createLinearGradient(0, collarTop, 0, collarBot);
+  pitGrad.addColorStop(0, "#050706");
+  pitGrad.addColorStop(0.55, "#0c0f0c");
+  pitGrad.addColorStop(1, "#020302");
+  drawPolygon(ctx, rimRing, pitGrad);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(rimRing[0].x, rimRing[0].y);
+  for (let i = 1; i < rimRing.length; i++) ctx.lineTo(rimRing[i].x, rimRing[i].y);
   ctx.closePath();
   ctx.clip();
 
-  // Inner receding vertical concrete shaft walls (top, left, right)
-  const depth = -110;
-  const dtl = worldToScreen(minX - pad, minY - pad, proj, depth);
-  const dtr = worldToScreen(maxX + pad, minY - pad, proj, depth);
-  const dbr = worldToScreen(maxX + pad, maxY + pad, proj, depth);
-  const dbl = worldToScreen(minX - pad, maxY + pad, proj, depth);
-  drawPolygon(ctx, [tl, tr, dtr, dtl], "#191e1b");
-  drawPolygon(ctx, [tl, bl, dbl, dtl], "#0f1310");
-  drawPolygon(ctx, [tr, br, dbr, dtr], "#121613");
-
-  // Horizontal concrete slab seam rings inside the dark shaft
-  ctx.strokeStyle = "rgba(42, 48, 41, 0.45)";
-  ctx.lineWidth = 1;
-  for (const rz of [-36, -72]) {
-    const rL = worldToScreen(minX - pad, minY - pad, proj, rz);
-    const rR = worldToScreen(maxX + pad, minY - pad, proj, rz);
-    ctx.beginPath();
-    ctx.moveTo(rL.x, rL.y);
-    ctx.lineTo(rR.x, rR.y);
-    ctx.stroke();
+  // Receding cylindrical inner concrete wall quads shaded by normal facing camera
+  const deepRing = buildCircleRingPoints(shaftR, proj, -124, CIRCLE_SEGMENTS);
+  for (let i = 0; i < CIRCLE_SEGMENTS; i++) {
+    const j = (i + 1) % CIRCLE_SEGMENTS;
+    const ny = Math.sin((rimRing[i].angle + rimRing[j].angle) * 0.5);
+    const shade = Math.max(0, -ny); // back wall catches cool overhead pit haze
+    const rr = Math.round(8 + shade * 24);
+    const gg = Math.round(10 + shade * 28);
+    const bb = Math.round(9 + shade * 23);
+    drawPolygon(
+      ctx,
+      [rimRing[i], rimRing[j], deepRing[j], deepRing[i]],
+      `rgb(${rr}, ${gg}, ${bb})`
+    );
   }
 
-  // 4 vertical corner steel guide rails
-  ctx.strokeStyle = opts.isHoistLocked ? "#d4a72c" : "#343b32";
-  ctx.lineWidth = opts.isHoistLocked ? 2.5 : 2;
-  for (const [cx, cy] of [
-    [minX - 1, minY - 1],
-    [maxX + 1, minY - 1],
-    [maxX + 1, maxY + 1],
-    [minX - 1, maxY + 1],
-  ]) {
-    const top = worldToScreen(cx, cy, proj, 0);
-    const bot = worldToScreen(cx, cy, proj, -160);
+  // Horizontal concrete slab seam rings descending into the dark cylindrical shaft
+  ctx.lineWidth = 1;
+  for (const rz of [-30, -64, -98]) {
+    const seam = buildCircleRingPoints(shaftR - 0.5, proj, rz, CIRCLE_SEGMENTS);
+    ctx.strokeStyle =
+      rz === -30
+        ? "rgba(85, 92, 82, 0.42)"
+        : rz === -64
+          ? "rgba(58, 64, 56, 0.34)"
+          : "rgba(38, 42, 36, 0.28)";
+    drawPolygon(ctx, seam, undefined, ctx.strokeStyle, 1);
+  }
+
+  // 4 vertical steel lift cables / guide rails inside the cylindrical shaft
+  const railAngles = [-3 * Math.PI / 4, -Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4];
+  for (const ang of railAngles) {
+    const rx = Math.cos(ang) * (shaftR - 2);
+    const ry = Math.sin(ang) * (shaftR - 2);
+    const top = worldToScreen(rx, ry, proj, 0);
+    const bot = worldToScreen(rx, ry, proj, -165);
+    ctx.strokeStyle = opts.isHoistLocked ? "#d4a72c" : "#3a4138";
+    ctx.lineWidth = opts.isHoistLocked ? 2.6 : 1.8;
     ctx.beginPath();
     ctx.moveTo(top.x, top.y);
     ctx.lineTo(bot.x, bot.y);
     ctx.stroke();
+
+    // Small steel guide bracket collar at rim lip
+    ctx.fillStyle = opts.isHoistLocked ? "#d4a72c" : "#555950";
+    ctx.fillRect(top.x - 2.5 * top.scale, top.y - 2 * top.scale, 5 * top.scale, 4 * top.scale);
   }
 
   // Hoist lock crossbar hint on LVL 01 when WINCH_LOCK is active
   if (opts.isHoistLocked) {
-    const lb0 = worldToScreen(minX, minY + 18, proj, -18);
-    const lb1 = worldToScreen(maxX, minY + 18, proj, -18);
+    const lb0 = worldToScreen(-shaftR * 0.85, -shaftR * 0.22, proj, -18);
+    const lb1 = worldToScreen(shaftR * 0.85, -shaftR * 0.22, proj, -18);
+    const lb2 = worldToScreen(-shaftR * 0.85, shaftR * 0.22, proj, -24);
+    const lb3 = worldToScreen(shaftR * 0.85, shaftR * 0.22, proj, -24);
     ctx.strokeStyle = "#d4a72c";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(lb0.x, lb0.y);
     ctx.lineTo(lb1.x, lb1.y);
+    ctx.moveTo(lb2.x, lb2.y);
+    ctx.lineTo(lb3.x, lb3.y);
     ctx.stroke();
   }
 
   ctx.restore();
 
-  // Subtle floor rim highlight around concrete hole
+  // Subtle floor steel rim bevel highlight around circular opening
   const slabActive =
     mode === "MATCH" && r !== null && r.phase === "DROP" && r.slab.currentFloor === r.self.floor;
   const rimPulse = Math.sin(perfNow * 0.008) > 0;
@@ -2011,16 +2280,16 @@ function drawCentralShaftAbyss(
         : "#6e581a"
       : opts.passDownHovered
         ? "#b8c94a"
-        : "#2a3029";
+        : "#2c3028";
   drawPolygon(
     ctx,
-    [tl, tr, br, bl],
+    rimRing,
     undefined,
     rimStroke,
-    slabActive || opts.isPreDrop || opts.passDownHovered ? 2 : 1.5
+    slabActive || opts.isPreDrop || opts.passDownHovered ? 2.2 : 1.6
   );
 
-  // Subtle stencil cue above open shaft during PRE_DROP
+  // Subtle stencil cue above open circular shaft during PRE_DROP
   if (opts.isPreDrop) {
     const mid = worldToScreen(0, 0, proj, 10);
     ctx.save();
@@ -2035,7 +2304,7 @@ function drawCentralShaftAbyss(
   if (opts.showPassDownPrompt) {
     const mid = worldToScreen(0, 12, proj, 16);
     const label = "[G] PASS DOWN";
-    const sub = "CLICK HOLE · -15 P";
+    const sub = `CLICK HOLE · +${GAME_CONFIG.TRUST_PASS_DOWN} TRST`;
     ctx.save();
     ctx.font = "700 11px var(--font-mono), monospace";
     const w1 = ctx.measureText(label).width;
@@ -2062,7 +2331,7 @@ function drawCentralShaftAbyss(
 }
 
 /* -------------------------------------------------------------------------- */
-/*                       MOVING BANQUET SLAB & DAILY FOODS                    */
+/*                 CIRCULAR ELEVATOR SLAB & BANQUET PLATTERS                  */
 /* -------------------------------------------------------------------------- */
 
 function drawBanquetSlab(
@@ -2071,6 +2340,7 @@ function drawBanquetSlab(
   offsetZ: number,
   dishes: readonly ClientSlabDishView[],
   clocheIntact: boolean,
+  showCloche: boolean,
   isInteractive: boolean,
   remainingMs: number,
   av: LocalAvatarState,
@@ -2081,71 +2351,114 @@ function drawBanquetSlab(
   scrapedThisDrop: boolean,
   rationsRemaining: number
 ): void {
-  const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
+  const slabR = CELL_WORLD.SHAFT_RADIUS;
   const slabThick = 24;
   const topZ = offsetZ + slabThick;
   const botZ = offsetZ;
 
-  // Cast shadow on concrete floor when hovering overhead
+  // Soft circular drop shadow on concrete floor while descending overhead
   if (offsetZ > 6) {
-    const shAlpha = Math.max(0.08, 0.42 - offsetZ / 1200);
-    const sTL = worldToScreen(minX, minY, proj, 0);
-    const sTR = worldToScreen(maxX, minY, proj, 0);
-    const sBR = worldToScreen(maxX, maxY, proj, 0);
-    const sBL = worldToScreen(minX, maxY, proj, 0);
-    drawPolygon(ctx, [sTL, sTR, sBR, sBL], `rgba(0,0,0,${shAlpha})`);
+    const shAlpha = Math.max(0.08, 0.44 - offsetZ / 1200);
+    const shRing = buildCircleRingPoints(slabR + 2, proj, 0, CIRCLE_SEGMENTS);
+    drawPolygon(ctx, shRing, `rgba(0,0,0,${shAlpha})`);
   }
 
-  const tTL = worldToScreen(minX, minY, proj, topZ);
-  const tTR = worldToScreen(maxX, minY, proj, topZ);
-  const tBR = worldToScreen(maxX, maxY, proj, topZ);
-  const tBL = worldToScreen(minX, maxY, proj, topZ);
+  const topRing = buildCircleRingPoints(slabR, proj, topZ, CIRCLE_SEGMENTS);
+  const botRing = buildCircleRingPoints(slabR, proj, botZ, CIRCLE_SEGMENTS);
+  const deckRing = buildCircleRingPoints(slabR - 7, proj, topZ + 0.5, CIRCLE_SEGMENTS);
 
-  const bBR = worldToScreen(maxX, maxY, proj, botZ);
-  const bBL = worldToScreen(minX, maxY, proj, botZ);
-
-  // Heavy concrete/steel slab sides
-  drawPolygon(ctx, [tBL, tBR, bBR, bBL], "#1d1b18", "#0c0c0a", 1.5);
-
-  // Banquet table stained dark surface (evoking the grim feast table from Screenshot 2)
-  const topGrad = ctx.createLinearGradient(tTL.x, tTL.y, tBR.x, tBR.y);
-  topGrad.addColorStop(0, "#4c463c");
-  topGrad.addColorStop(0.5, "#3a352c");
-  topGrad.addColorStop(1, "#2a2620");
-  drawPolygon(ctx, [tTL, tTR, tBR, tBL], topGrad, "#1a1814", 2);
-
-  // Subtle grime smears, spilled wine stains & scattered crumbs/cutlery across banquet surface
-  for (let i = 0; i < 8; i++) {
-    const sx = ((i * 53) % 146) - 73;
-    const sy = ((i * 71) % 146) - 73;
-    const sp = worldToScreen(sx, sy, proj, topZ);
-    ctx.fillStyle = i % 2 === 0 ? "rgba(44,18,14,0.28)" : "rgba(20,17,13,0.3)";
+  // Heavy cylindrical concrete/steel slab skirt (front camera-facing arc)
+  for (let i = 0; i < CIRCLE_SEGMENTS; i++) {
+    const j = (i + 1) % CIRCLE_SEGMENTS;
+    if (topRing[i].wy < -4 && topRing[j].wy < -4) continue;
+    const midAngle = (topRing[i].angle + topRing[j].angle) * 0.5;
+    const light = 0.5 + 0.5 * Math.cos(midAngle - Math.PI * 0.68);
+    const rCol = Math.round(18 + light * 28);
+    const gCol = Math.round(20 + light * 28);
+    const bCol = Math.round(17 + light * 23);
+    drawPolygon(
+      ctx,
+      [topRing[i], topRing[j], botRing[j], botRing[i]],
+      `rgb(${rCol}, ${gCol}, ${bCol})`,
+      i % 3 === 0 ? "#121410" : undefined,
+      i % 3 === 0 ? 1 : 0
+    );
+  }
+  const frontBot = botRing.filter((p) => p.wy >= -2);
+  if (frontBot.length > 1) {
     ctx.beginPath();
-    ctx.ellipse(sp.x, sp.y, 19 * sp.scale, 10 * sp.scale, i * 0.45, 0, Math.PI * 2);
+    ctx.moveTo(frontBot[0].x, frontBot[0].y);
+    for (let i = 1; i < frontBot.length; i++) {
+      ctx.lineTo(frontBot[i].x, frontBot[i].y);
+    }
+    ctx.strokeStyle = "#0c0d0b";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
+  // Outer beveled weathered steel flange rim
+  const topMinY = topRing.reduce((m, p) => (p.y < m ? p.y : m), Infinity);
+  const topMaxY = topRing.reduce((m, p) => (p.y > m ? p.y : m), -Infinity);
+  const rimGrad = ctx.createLinearGradient(0, topMinY, 0, topMaxY);
+  rimGrad.addColorStop(0, "#50544a");
+  rimGrad.addColorStop(0.5, "#33362f");
+  rimGrad.addColorStop(1, "#22251f");
+  drawPolygon(ctx, topRing, rimGrad, "#161814", 2);
+
+  // Recessed circular dark banquet surface
+  const centerPt = worldToScreen(0, 0, proj, topZ + 0.5);
+  const deckGrad = ctx.createRadialGradient(
+    centerPt.x,
+    centerPt.y - 8 * centerPt.scale,
+    8 * centerPt.scale,
+    centerPt.x,
+    centerPt.y,
+    slabR * 1.1 * centerPt.scale
+  );
+  deckGrad.addColorStop(0, "#4b453b");
+  deckGrad.addColorStop(0.62, "#342f27");
+  deckGrad.addColorStop(1, "#1f1d18");
+  drawPolygon(ctx, deckRing, deckGrad, "#181915", 1.4);
+
+  // Concentric brushed-steel inlay ring dividing outer personal plates & inner drinks centerpiece
+  const dividerRing = buildCircleRingPoints(slabR * 0.45, proj, topZ + 0.7, CIRCLE_SEGMENTS);
+  ctx.save();
+  ctx.setLineDash([5, 4]);
+  drawPolygon(ctx, dividerRing, undefined, "rgba(133, 132, 121, 0.34)", 1.1);
+  ctx.restore();
+
+  // Subtle grime smears, spilled stains & scattered crumbs/cutlery kept strictly inside circular deck
+  for (let i = 0; i < 8; i++) {
+    const ang = i * 0.83 + 0.25;
+    const rad = 26 + ((i * 23) % 58);
+    const sp = worldToScreen(Math.cos(ang) * rad, Math.sin(ang) * rad, proj, topZ + 0.8);
+    ctx.fillStyle = i % 2 === 0 ? "rgba(44,18,14,0.26)" : "rgba(20,17,13,0.3)";
+    ctx.beginPath();
+    ctx.ellipse(sp.x, sp.y, 16 * sp.scale, 8.5 * sp.scale, i * 0.45, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = "rgba(216, 208, 186, 0.35)";
-  for (let i = 0; i < 14; i++) {
-    const cx = ((i * 37 + 19) % 162) - 81;
-    const cy = ((i * 59 + 11) % 166) - 83;
-    const cp = worldToScreen(cx, cy, proj, topZ);
+  ctx.fillStyle = "rgba(216, 208, 186, 0.34)";
+  for (let i = 0; i < 16; i++) {
+    const ang = i * 2.399;
+    const rad = 18 + ((i * 31) % 72);
+    const cp = worldToScreen(Math.cos(ang) * rad, Math.sin(ang) * rad, proj, topZ + 0.8);
     ctx.fillRect(cp.x, cp.y, 2.2 * cp.scale, 1.5 * cp.scale);
   }
-  ctx.strokeStyle = "rgba(195, 198, 186, 0.45)";
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = "rgba(195, 198, 186, 0.42)";
+  ctx.lineWidth = 1.1;
   for (const [fx, fy, ang] of [
-    [-64, 34, 0.5],
-    [58, -32, -0.8],
-    [22, 68, 0.15],
+    [-58, 28, 0.5],
+    [54, -26, -0.8],
+    [16, 62, 0.15],
   ]) {
-    const fp = worldToScreen(fx, fy, proj, topZ);
+    const fp = worldToScreen(fx, fy, proj, topZ + 0.8);
     ctx.beginPath();
     ctx.moveTo(fp.x - Math.cos(ang) * 7 * fp.scale, fp.y - Math.sin(ang) * 4 * fp.scale);
     ctx.lineTo(fp.x + Math.cos(ang) * 7 * fp.scale, fp.y + Math.sin(ang) * 4 * fp.scale);
     ctx.stroke();
   }
 
-  // Corner hydraulic lock indicators on the slab
+  // 4 cardinal hydraulic lock clamps & taut vertical steel lift cables
   let lockColor = "#b8c94a";
   if (isInteractive) {
     if (remainingMs < 2500) {
@@ -2154,18 +2467,27 @@ function drawBanquetSlab(
       lockColor = "#d4a72c";
     }
   }
-  for (const [cx, cy] of [
-    [minX + 6, minY + 6],
-    [maxX - 6, minY + 6],
-    [maxX - 6, maxY - 6],
-    [minX + 6, maxY - 6],
-  ]) {
-    const lp = worldToScreen(cx, cy, proj, topZ);
+  const clampAngles = [-3 * Math.PI / 4, -Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4];
+  for (const ang of clampAngles) {
+    const cx = Math.cos(ang) * (slabR - 3);
+    const cy = Math.sin(ang) * (slabR - 3);
+    const lp = worldToScreen(cx, cy, proj, topZ + 1);
+    if (offsetZ > -10) {
+      const cableTop = worldToScreen(cx, cy, proj, topZ + 290);
+      ctx.strokeStyle = "rgba(133, 132, 121, 0.28)";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(lp.x, lp.y);
+      ctx.lineTo(cableTop.x, cableTop.y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#161814";
+    ctx.fillRect(lp.x - 4.5 * lp.scale, lp.y - 3 * lp.scale, 9 * lp.scale, 6 * lp.scale);
     ctx.fillStyle = isInteractive ? lockColor : "#5c5d54";
-    ctx.fillRect(lp.x - 3 * lp.scale, lp.y - 2 * lp.scale, 6 * lp.scale, 4 * lp.scale);
+    ctx.fillRect(lp.x - 2.6 * lp.scale, lp.y - 1.6 * lp.scale, 5.2 * lp.scale, 3.2 * lp.scale);
   }
 
-  // Render daily generated dishes (Y-sorted on slab surface)
+  // Render outer-ring big plates & inner-ring drink carafes (Y-sorted on circular slab)
   const sortedDishes = [...dishes].sort((a, b) => a.normY - b.normY);
   let promptToDraw: {
     x: number;
@@ -2181,51 +2503,80 @@ function drawBanquetSlab(
 
   for (const dish of sortedDishes) {
     const dw = dishNormToWorld(dish.normX, dish.normY);
-    const pt = worldToScreen(dw.x, dw.y, proj, topZ + 1);
+    const pt = worldToScreen(dw.x, dw.y, proj, topZ + 1.5);
     const reachable = isInteractive && isDishReachable(av.x, av.y, dish);
     const hovered = isInteractive && hoverDishId === dish.id && !dish.eaten;
 
     drawTableDish(ctx, pt.x, pt.y, pt.scale, dish, reachable || hovered);
 
     if ((hovered || (reachable && !promptToDraw && !hoverDishId)) && !dish.eaten) {
-      const perkParts = [`+${dish.hungerGain} HGR`];
-      if (dish.hpGain > 0) perkParts.push(`+${dish.hpGain} HP`);
-      if (dish.panicDelta < 0) perkParts.push(`${dish.panicDelta} P`);
+      const drink = isDrinkItem(dish);
+      const pot = (dish.effectivePotencyPct ?? 100) / 100;
+      const perkParts: string[] = [];
+      if (drink) {
+        if ((dish.energyGain ?? 0) > 0) perkParts.push(`+${Math.round((dish.energyGain ?? 0) * pot)} ENR`);
+        if (dish.hpGain > 0) perkParts.push(`+${Math.round(dish.hpGain * pot)} HP`);
+        if ((dish.trustDelta ?? 0) > 0) perkParts.push(`+${Math.round((dish.trustDelta ?? 0) * pot)} TRST`);
+        if (dish.effectivePotencyPct !== undefined && dish.effectivePotencyPct < 100) {
+          perkParts.push(`${dish.effectivePotencyPct}% POT`);
+        }
+      } else {
+        perkParts.push(`+${dish.hungerGain} HGR`);
+        if ((dish.energyGain ?? 0) > 0) perkParts.push(`+${dish.energyGain} ENR`);
+        if (dish.hpGain > 0) perkParts.push(`+${dish.hpGain} HP`);
+        if ((dish.trustDelta ?? 0) > 0) perkParts.push(`+${dish.trustDelta} TRST`);
+      }
 
-      const badge = dish.isOwnDish
-        ? "★ YOURS"
-        : dish.ownerLabel
-          ? `[${dish.ownerLabel}]`
-          : undefined;
-      const badgeColor = dish.isOwnDish ? "#b8c94a" : "#858479";
+      const badge = drink
+        ? "SHARED CARAFE"
+        : dish.isOwnDish
+          ? "★ YOURS"
+          : dish.ownerLabel
+            ? `[${dish.ownerLabel}]`
+            : undefined;
+      const badgeColor = drink
+        ? dish.kind === "BITTER_TEA"
+          ? "#b8c94a"
+          : "#d4a72c"
+        : dish.isOwnDish
+          ? "#b8c94a"
+          : "#858479";
 
       promptToDraw = {
         x: pt.x,
-        y: pt.y - 24 * pt.scale,
+        y: pt.y - (drink ? 30 : 28) * pt.scale,
         badge,
         badgeColor,
         text: dish.label,
         perks: perkParts.join(" · "),
-        sub: reachable ? "[E] EAT · [R] POCKET" : "CLICK TO WALK & EAT",
+        sub: drink
+          ? reachable
+            ? "[E] DRINK"
+            : "CLICK TO WALK & DRINK"
+          : reachable
+            ? "[E] EAT · [R] POCKET"
+            : "CLICK TO WALK & EAT",
         color: hovered ? "#b8c94a" : dish.isOwnDish ? "#b8c94a" : "#e4e0d3",
         poisonedBySelf: Boolean(dish.poisonedBySelf),
       };
     }
   }
 
-  // Draw sealed silver Cloche (CONTRABAND TRAY) dead-center (0, 0)
+  // Draw sealed silver Cloche ONLY when optional Smuggler mode is enabled!
   const clochePt = worldToScreen(0, 0, proj, topZ + 2);
-  drawContrabandCloche(
-    ctx,
-    clochePt.x,
-    clochePt.y,
-    clochePt.scale,
-    clocheIntact,
-    isInteractive && hoverCloche,
-    perfNow
-  );
+  if (showCloche) {
+    drawContrabandCloche(
+      ctx,
+      clochePt.x,
+      clochePt.y,
+      clochePt.scale,
+      clocheIntact,
+      isInteractive && hoverCloche,
+      perfNow
+    );
+  }
 
-  if (isInteractive && hoverCloche && clocheIntact) {
+  if (showCloche && isInteractive && hoverCloche && clocheIntact) {
     promptToDraw = {
       x: clochePt.x,
       y: clochePt.y - 32 * clochePt.scale,
@@ -2243,13 +2594,13 @@ function drawBanquetSlab(
       x: clochePt.x,
       y: clochePt.y - 28 * clochePt.scale,
       text: "[E] SCRAPE TRAY",
-      perks: `+${GAME_CONFIG.SCRAPE_HUNGER_GAIN} HGR · +${GAME_CONFIG.SCRAPE_PANIC_GAIN} P`,
+      perks: `+${GAME_CONFIG.SCRAPE_HUNGER_GAIN} HGR SCRAP`,
       sub: "CLICK EMPTY SLAB",
       color: "#d4a72c",
     };
   }
 
-  // Draw crisp diegetic hover/proximity prompt above active dish or empty slab
+  // Draw crisp diegetic hover/proximity prompt above active plate, carafe, or empty slab
   if (promptToDraw && Math.abs(offsetZ) < 12) {
     ctx.save();
     const lines: { text: string; font: string; color: string; dot?: boolean }[] = [];
@@ -2329,18 +2680,172 @@ function drawTableDish(
   ctx.save();
   ctx.translate(x, y);
 
-  // Subtle rim highlight ring if reachable / hovered / own favorite dish
+  // Inner-ring shared DRINK carafes (strictly L4D2 palette — ZERO cyan!)
+  if (isDrinkItem(dish)) {
+    if (highlighted && !dish.eaten) {
+      ctx.strokeStyle = "#b8c94a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 1 * s, 16 * s, 9.2 * s, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Steel coaster shadow
+    ctx.fillStyle = "rgba(0,0,0,0.48)";
+    ctx.beginPath();
+    ctx.ellipse(1.5 * s, 2.2 * s, 12.5 * s, 7 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Base coaster plate
+    ctx.fillStyle = dish.eaten ? "#2c3028" : "#44483f";
+    ctx.strokeStyle = "#161814";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 0.5 * s, 11.5 * s, 6.2 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (dish.eaten) {
+      // Drained ring stain + fallen vessel stub
+      ctx.fillStyle = "rgba(22, 24, 20, 0.72)";
+      ctx.beginPath();
+      ctx.ellipse(-1 * s, 0, 6.5 * s, 3.2 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#5a574f";
+      ctx.fillRect(-5 * s, -4 * s, 10 * s, 4 * s);
+      ctx.restore();
+      return;
+    }
+
+    if (dish.kind === "BLACK_COFFEE") {
+      // Dark weathered steel thermal carafe
+      ctx.fillStyle = "#161814";
+      ctx.strokeStyle = "#858479";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-8 * s, 0);
+      ctx.lineTo(-6.2 * s, -18 * s);
+      ctx.lineTo(6.2 * s, -18 * s);
+      ctx.lineTo(8 * s, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Amber band stripe + lid
+      ctx.fillStyle = "#d4a72c";
+      ctx.fillRect(-6.8 * s, -9 * s, 13.6 * s, 3 * s);
+      ctx.fillStyle = "#2c3028";
+      ctx.fillRect(-5.5 * s, -21 * s, 11 * s, 3.5 * s);
+      // Handle
+      ctx.strokeStyle = "#858479";
+      ctx.lineWidth = 1.8 * s;
+      ctx.beginPath();
+      ctx.moveTo(6.5 * s, -16 * s);
+      ctx.lineTo(11 * s, -12 * s);
+      ctx.lineTo(7.5 * s, -5 * s);
+      ctx.stroke();
+      // Subtle steam ticks
+      ctx.strokeStyle = "rgba(228, 224, 211, 0.45)";
+      ctx.lineWidth = 1 * s;
+      ctx.beginPath();
+      ctx.moveTo(-2 * s, -23 * s);
+      ctx.lineTo(-1 * s, -27 * s);
+      ctx.moveTo(2 * s, -22 * s);
+      ctx.lineTo(3 * s, -26 * s);
+      ctx.stroke();
+    } else if (dish.kind === "BONE_TONIC") {
+      // Amber glass apothecary bottle with bone label + crimson cross tick
+      ctx.fillStyle = "#7a5b14";
+      ctx.strokeStyle = "#d4a72c";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-6.5 * s, 0);
+      ctx.lineTo(-6 * s, -14 * s);
+      ctx.lineTo(-3 * s, -19 * s);
+      ctx.lineTo(-3 * s, -24 * s);
+      ctx.lineTo(3 * s, -24 * s);
+      ctx.lineTo(3 * s, -19 * s);
+      ctx.lineTo(6 * s, -14 * s);
+      ctx.lineTo(6.5 * s, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Highlight sheen & bone label
+      ctx.fillStyle = "#d4a72c";
+      ctx.fillRect(-4.5 * s, -13 * s, 2 * s, 10 * s);
+      ctx.fillStyle = "#e4e0d3";
+      ctx.fillRect(-5.2 * s, -11 * s, 10.4 * s, 6.5 * s);
+      ctx.fillStyle = "#c62828";
+      ctx.fillRect(-0.8 * s, -10 * s, 1.6 * s, 4.5 * s);
+      ctx.fillRect(-2.2 * s, -8.6 * s, 4.4 * s, 1.6 * s);
+      // Cork stopper
+      ctx.fillStyle = "#858479";
+      ctx.fillRect(-2.8 * s, -26.5 * s, 5.6 * s, 2.8 * s);
+    } else {
+      // BITTER_TEA — bone-clay kettle with olive-signal herb band
+      ctx.fillStyle = "#c7c2b3";
+      ctx.strokeStyle = "#2c3028";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(0, -8 * s, 8.5 * s, 7.8 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Herb band
+      ctx.fillStyle = "#b8c94a";
+      ctx.fillRect(-8 * s, -9.5 * s, 16 * s, 3 * s);
+      // Spout & arched handle
+      ctx.strokeStyle = "#e4e0d3";
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.moveTo(-7.5 * s, -9 * s);
+      ctx.lineTo(-12.5 * s, -13 * s);
+      ctx.stroke();
+      ctx.strokeStyle = "#858479";
+      ctx.lineWidth = 1.6 * s;
+      ctx.beginPath();
+      ctx.arc(0, -13 * s, 6.2 * s, Math.PI, 0, false);
+      ctx.stroke();
+      // Lid knob
+      ctx.fillStyle = "#2c3028";
+      ctx.beginPath();
+      ctx.arc(0, -16.5 * s, 2.2 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Potency decay badge below carafe when mid-pit penalty applies (< 100%)
+    if (dish.effectivePotencyPct !== undefined && dish.effectivePotencyPct < 100) {
+      const potText = `${dish.effectivePotencyPct}%`;
+      const potColor = dish.effectivePotencyPct <= 40 ? "#c62828" : "#d4a72c";
+      ctx.font = `700 ${Math.max(8, Math.round(8.5 * s))}px var(--font-mono), monospace`;
+      const tw = ctx.measureText(potText).width + 6;
+      ctx.fillStyle = "rgba(12, 13, 11, 0.9)";
+      ctx.strokeStyle = potColor;
+      ctx.lineWidth = 1;
+      ctx.fillRect(-tw * 0.5, 4 * s, tw, 11);
+      ctx.strokeRect(-tw * 0.5, 4 * s, tw, 11);
+      ctx.textAlign = "center";
+      ctx.fillStyle = potColor;
+      ctx.fillText(potText, 0, 4 * s + 8.5);
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // Outer-ring 1.35x scaled hero FOOD personal platter
+  const ps = 1.35;
+
+  // Rim highlight ring if reachable / hovered / own personal plate
   if (highlighted && !dish.eaten) {
     ctx.strokeStyle = "#b8c94a";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.ellipse(0, 0, 21 * s, 12 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 20.5 * ps * s, 11.4 * ps * s, 0, 0, Math.PI * 2);
     ctx.stroke();
   } else if (dish.isOwnDish && !dish.eaten) {
-    ctx.strokeStyle = "rgba(184, 201, 74, 0.52)";
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = "rgba(184, 201, 74, 0.72)";
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.ellipse(0, 0, 20 * s, 11.2 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 19.6 * ps * s, 10.8 * ps * s, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -2350,26 +2855,44 @@ function drawTableDish(
     ctx.strokeStyle = "#0c0d0b";
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(15 * s, -9 * s, 3.2 * s, 0, Math.PI * 2);
+    ctx.arc(14 * ps * s, -8.5 * ps * s, 3.4 * s, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
 
-  // Base plate shadow & porcelain/steel platter
-  ctx.fillStyle = "rgba(0,0,0,0.42)";
+  // Base plate shadow & crisp dual-bevel porcelain/steel hero platter
+  ctx.fillStyle = "rgba(0,0,0,0.45)";
   ctx.beginPath();
-  ctx.ellipse(2 * s, 2 * s, 18 * s, 10 * s, 0, 0, Math.PI * 2);
+  ctx.ellipse(2 * s, 2.5 * s, 18.2 * ps * s, 10.1 * ps * s, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = dish.eaten ? "#5a574f" : "#c7c3b5";
-  ctx.strokeStyle = "#262520";
-  ctx.lineWidth = 1;
+  ctx.fillStyle = dish.eaten ? "#5a574f" : "#d8d3c3";
+  ctx.strokeStyle = "#1c1d18";
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.ellipse(0, 0, 17 * s, 9.5 * s, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, 17 * ps * s, 9.5 * ps * s, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
+  // Inner plate well bevel
+  ctx.fillStyle = dish.eaten ? "#4a4740" : "#b8b2a2";
+  ctx.beginPath();
+  ctx.ellipse(0, 0.4 * s, 13.4 * ps * s, 7.2 * ps * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp subtle ★ marker on self plate so owner spots it immediately from across the cell
+  if (dish.isOwnDish && !dish.eaten) {
+    ctx.font = `700 ${Math.max(8, Math.round(9 * s))}px var(--font-mono), monospace`;
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#0c0d0b";
+    ctx.fillText("★", 0.5, 11.5 * ps * s + 0.5);
+    ctx.fillStyle = "#b8c94a";
+    ctx.fillText("★", 0, 11.5 * ps * s);
+  }
+
   if (dish.eaten) {
+    ctx.save();
+    ctx.scale(ps * 0.92, ps * 0.92);
     // Ravaged dirty plate: spilled grease/sauce stains, gnawed bone & stray cutlery
     ctx.fillStyle = "rgba(74, 42, 26, 0.55)";
     ctx.beginPath();
@@ -2387,10 +2910,13 @@ function drawTableDish(
     ctx.arc(7 * s, 3 * s, 1.8 * s, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+    ctx.restore();
     return;
   }
 
-  // Distinct 2D food art per DishKind
+  // Distinct 2D food art per DishKind scaled proportionally for the big hero platter
+  ctx.save();
+  ctx.scale(1.28, 1.28);
   switch (dish.kind) {
     case "ROAST_FOWL":
       ctx.fillStyle = "#8a4d22";
@@ -2496,6 +3022,7 @@ function drawTableDish(
       ctx.fill();
       break;
   }
+  ctx.restore();
 
   ctx.restore();
 }
@@ -2589,8 +3116,7 @@ function drawInmateCharacter(
     facing: PlayerFacing;
     pose: "IDLE" | "WALK" | "EAT" | "STRIKE" | "RESTRAINED" | "DEAD";
     nickname: string;
-    jacketColor: string;
-    hairColor: string;
+    appearance: InmateAppearance;
     walkCycle: number;
     isSelf: boolean;
     showLabel: boolean;
@@ -2599,14 +3125,31 @@ function drawInmateCharacter(
     bloodStained?: boolean;
     scar?: "SCORCHED" | "FROSTBIT" | null;
     engagePrompt?: string | null;
+    engageLocked?: boolean;
+    repTier?: "CLEAN" | "SUSPECT" | "FLAGGED";
     perfNow?: number;
   }
 ): void {
+  const app = opts.appearance;
   const base = worldToScreen(opts.x, opts.y, proj, 0);
-  const s = base.scale;
-  const bob = opts.pose === "WALK" ? Math.abs(Math.sin(opts.walkCycle)) * 4.5 * s : Math.sin(opts.walkCycle) * 1.1 * s;
+  const s = base.scale * app.heightScale;
+  const bob =
+    opts.pose === "WALK"
+      ? Math.abs(Math.sin(opts.walkCycle)) * 4.5 * s
+      : Math.sin(opts.walkCycle) * 1.1 * s;
   const swing = opts.pose === "WALK" ? Math.sin(opts.walkCycle) * 7 * s : 0;
   const perfNow = opts.perfNow ?? 0;
+
+  const shoulderW =
+    app.build === "BROAD"
+      ? 17.5 * s
+      : app.build === "SLIM"
+        ? 13.5 * s
+        : app.build === "COMPACT"
+          ? 14.5 * s
+          : 15.5 * s;
+  const waistW = app.taperedTorso ? shoulderW * 0.78 : shoulderW * 0.96;
+  const elderStoop = app.age === "ELDER" ? 2.5 * s : 0;
 
   ctx.save();
   ctx.translate(base.x, base.y);
@@ -2614,7 +3157,7 @@ function drawInmateCharacter(
   // Soft floor contact shadow
   ctx.fillStyle = "rgba(4, 6, 4, 0.56)";
   ctx.beginPath();
-  ctx.ellipse(0, 2 * s, 18 * s, 8 * s, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 2 * s, shoulderW * 1.12, 8 * s, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (opts.pose === "DEAD") {
@@ -2624,11 +3167,11 @@ function drawInmateCharacter(
     ctx.ellipse(-4 * s, 1 * s, 24 * s, 11 * s, 0.2, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#3c3a34";
+    ctx.fillStyle = app.jacketColor;
     ctx.beginPath();
     ctx.ellipse(0, -4 * s, 21 * s, 10 * s, -0.15, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "#8a7a68";
+    ctx.fillStyle = app.skinShadow;
     ctx.beginPath();
     ctx.arc(16 * s, -6 * s, 7 * s, 0, Math.PI * 2);
     ctx.fill();
@@ -2636,21 +3179,40 @@ function drawInmateCharacter(
     return;
   }
 
-  // Tactical click-to-engage ring on hovered cellmate (SHOVE / BRAWL)
-  if (opts.engagePrompt) {
-    const isBrawl = opts.engagePrompt.includes("BRAWL");
-    ctx.strokeStyle = isBrawl ? "#c62828" : "#d4a72c";
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.ellipse(0, 2 * s, 24 * s, 11 * s, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([4 * s, 3 * s]);
-    ctx.beginPath();
-    ctx.ellipse(0, 2 * s, 29 * s, 13.5 * s, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+  const engageAccent = opts.engagePrompt
+    ? opts.engageLocked
+      ? "#858479"
+      : opts.engagePrompt.includes("JUSTICE")
+        ? "#b8c94a"
+        : opts.engagePrompt.includes("BRAWL") || opts.engagePrompt.includes("AMBUSH")
+          ? "#c62828"
+          : "#d4a72c"
+    : null;
+
+  // Tactical ring on hovered cellmate (subtle gray FORCE LOCKED or active V3 gate ring)
+  if (opts.engagePrompt && engageAccent) {
+    if (opts.engageLocked) {
+      ctx.strokeStyle = "rgba(133, 132, 121, 0.62)";
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4 * s, 4 * s]);
+      ctx.beginPath();
+      ctx.ellipse(0, 2 * s, 23 * s, 10.5 * s, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.strokeStyle = engageAccent;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 2 * s, 24 * s, 11 * s, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([4 * s, 3 * s]);
+      ctx.beginPath();
+      ctx.ellipse(0, 2 * s, 29 * s, 13.5 * s, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
   } else if (opts.isSelf && opts.showLabel) {
-    // Self highlight ring under feet (ultra-subtle bone-green ring, no bubbly glow)
+    // Self highlight ring under feet (ultra-subtle bone-green ring)
     ctx.strokeStyle = "rgba(184, 201, 74, 0.55)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -2658,15 +3220,27 @@ function drawInmateCharacter(
     ctx.stroke();
   }
 
-  // Legs / dark boots
-  ctx.fillStyle = "#262520";
-  ctx.fillRect((-10 + swing * 0.4) * s, -18 * s, 7.5 * s, 20 * s);
-  ctx.fillRect((2.5 - swing * 0.4) * s, -18 * s, 7.5 * s, 20 * s);
+  // Legs / dark weathered boots
+  const legSpread = waistW * 0.42;
+  ctx.fillStyle = app.pantsColor;
+  ctx.fillRect(-legSpread - 3.5 * s + swing * 0.4, -18 * s, 7 * s, 20 * s);
+  ctx.fillRect(legSpread - 3.5 * s - swing * 0.4, -18 * s, 7 * s, 20 * s);
 
-  const hunch = opts.pose === "EAT" ? 10 * s : 0;
+  const hunch = (opts.pose === "EAT" ? 10 * s : 0) + elderStoop;
+  const torsoTop = -52 * s - bob + hunch;
+  const torsoBot = -16 * s - bob + hunch * 0.65;
 
-  // Torso (weathered prison drab jacket/shoulders)
-  ctx.fillStyle = opts.jacketColor;
+  // Back-draping long hair / braids behind torso when facing DOWN/LEFT/RIGHT
+  const headY = -61 * s - bob + hunch * 1.15;
+  if (app.hairStyle === "LONG" && opts.facing !== "UP") {
+    ctx.fillStyle = app.hairColor;
+    ctx.beginPath();
+    ctx.roundRect(-11.5 * s, headY - 1 * s, 23 * s, 20 * s, 5 * s);
+    ctx.fill();
+  }
+
+  // Torso (distinct silhouette per build & gender)
+  ctx.fillStyle = app.jacketColor;
   ctx.strokeStyle =
     opts.scar === "FROSTBIT"
       ? "#e4e0d3"
@@ -2675,65 +3249,144 @@ function drawInmateCharacter(
         : "#181713";
   ctx.lineWidth = opts.scar ? 1.8 : 1.4;
   ctx.beginPath();
-  ctx.roundRect(-16 * s, -52 * s - bob + hunch, 32 * s, 36 * s - hunch * 0.35, 8 * s);
+  ctx.moveTo(-shoulderW, torsoTop + 6 * s);
+  ctx.quadraticCurveTo(-shoulderW, torsoTop, -shoulderW + 6 * s, torsoTop);
+  ctx.lineTo(shoulderW - 6 * s, torsoTop);
+  ctx.quadraticCurveTo(shoulderW, torsoTop, shoulderW, torsoTop + 6 * s);
+  ctx.lineTo(waistW, torsoBot);
+  ctx.lineTo(-waistW, torsoBot);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
+
+  // Outfit style details (collars, lapels, rolled sleeves / sleeveless arms)
+  if (app.outfitStyle === "HEAVY_COAT") {
+    ctx.fillStyle = app.trimColor;
+    ctx.beginPath();
+    ctx.moveTo(-6 * s, torsoTop);
+    ctx.lineTo(0, torsoTop + 12 * s);
+    ctx.lineTo(6 * s, torsoTop);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(12,13,11,0.55)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, torsoTop + 11 * s);
+    ctx.lineTo(0, torsoBot);
+    ctx.stroke();
+  } else if (app.outfitStyle === "WORK_JACKET") {
+    ctx.fillStyle = app.trimColor;
+    ctx.fillRect(-shoulderW * 0.45, torsoTop, shoulderW * 0.9, 4 * s);
+    ctx.strokeStyle = "rgba(12,13,11,0.45)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, torsoTop + 4 * s);
+    ctx.lineTo(0, torsoBot);
+    ctx.stroke();
+  } else if (app.outfitStyle === "HENLEY") {
+    ctx.fillStyle = app.trimColor;
+    ctx.fillRect(-2 * s, torsoTop + 2 * s, 4 * s, 9 * s);
+    ctx.fillStyle = "#c8c3b4";
+    ctx.fillRect(-0.8 * s, torsoTop + 4 * s, 1.6 * s, 1.6 * s);
+    ctx.fillRect(-0.8 * s, torsoTop + 8 * s, 1.6 * s, 1.6 * s);
+  }
+
+  // Sleeveless vest / rolled-sleeves exposed forearms in character's skin tone
+  if (
+    opts.pose !== "EAT" &&
+    (app.outfitStyle === "SLEEVELESS_VEST" || app.outfitStyle === "ROLLED_SLEEVES")
+  ) {
+    const armTop =
+      app.outfitStyle === "SLEEVELESS_VEST" ? torsoTop + 6 * s : torsoTop + 16 * s;
+    const armLen = app.outfitStyle === "SLEEVELESS_VEST" ? 21 * s : 12 * s;
+    ctx.fillStyle = app.skinColor;
+    ctx.strokeStyle = "#181713";
+    ctx.lineWidth = 1;
+    ctx.fillRect(-shoulderW - 2.2 * s, armTop, 4.5 * s, armLen);
+    ctx.strokeRect(-shoulderW - 2.2 * s, armTop, 4.5 * s, armLen);
+    ctx.fillRect(shoulderW - 2.3 * s, armTop, 4.5 * s, armLen);
+    ctx.strokeRect(shoulderW - 2.3 * s, armTop, 4.5 * s, armLen);
+  }
+
+  // Chest inmate stencil patch or weathered neck bandana
+  if (app.accessory === "CHEST_PATCH" && opts.facing !== "UP") {
+    ctx.fillStyle = "#d8d4c5";
+    ctx.fillRect(shoulderW * 0.22, torsoTop + 9 * s, 7 * s, 4.5 * s);
+    ctx.fillStyle = "#161814";
+    ctx.fillRect(shoulderW * 0.26, torsoTop + 10.6 * s, 5 * s, 1.4 * s);
+  } else if (app.accessory === "NECK_BANDANA") {
+    ctx.fillStyle = "#6e382b";
+    ctx.beginPath();
+    ctx.moveTo(-7.5 * s, torsoTop - 1 * s);
+    ctx.lineTo(7.5 * s, torsoTop - 1 * s);
+    ctx.lineTo(0, torsoTop + 8.5 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#261612";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
 
   // Bone-steel frost rime outline on FROSTBIT scar (zero cyan!)
   if (opts.scar === "FROSTBIT") {
     ctx.strokeStyle = "rgba(228, 224, 211, 0.55)";
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.roundRect(-18 * s, -54 * s - bob + hunch, 36 * s, 39 * s - hunch * 0.35, 9 * s);
+    ctx.roundRect(
+      -shoulderW - 2 * s,
+      torsoTop - 2 * s,
+      (shoulderW + 2 * s) * 2,
+      torsoBot - torsoTop + 4 * s,
+      9 * s
+    );
     ctx.stroke();
     ctx.fillStyle = "rgba(228, 224, 211, 0.25)";
-    ctx.fillRect(-13 * s, -51 * s - bob + hunch, 6 * s, 3 * s);
-    ctx.fillRect(6 * s, -48 * s - bob + hunch, 5 * s, 3 * s);
+    ctx.fillRect(-12 * s, torsoTop + 2 * s, 6 * s, 3 * s);
+    ctx.fillRect(6 * s, torsoTop + 5 * s, 5 * s, 3 * s);
   }
 
   // Crimson hand/torso smudge receipt when bloodStained
   if (opts.bloodStained) {
     ctx.fillStyle = "rgba(198, 40, 40, 0.72)";
     ctx.beginPath();
-    ctx.ellipse(-6 * s, -32 * s - bob + hunch, 6.5 * s, 4.2 * s, 0.35, 0, Math.PI * 2);
+    ctx.ellipse(-6 * s, torsoTop + 20 * s, 6.5 * s, 4.2 * s, 0.35, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#c62828";
-    ctx.fillRect(7 * s, -28 * s - bob + hunch, 4.5 * s, 4.5 * s);
-    ctx.fillRect(-13 * s, -25 * s - bob + hunch, 3.8 * s, 4.5 * s);
+    ctx.fillRect(7 * s, torsoTop + 24 * s, 4.5 * s, 4.5 * s);
+    ctx.fillRect(-13 * s, torsoTop + 26 * s, 3.8 * s, 4.5 * s);
   }
 
   // Flickering amber scorch embers on SCORCHED scar
   if (opts.scar === "SCORCHED") {
     const ePulse = 0.5 + Math.sin(perfNow * 0.012 + opts.x) * 0.45;
     ctx.fillStyle = `rgba(212, 167, 44, ${0.45 + ePulse * 0.4})`;
-    ctx.fillRect(-12 * s, -46 * s - bob + hunch - ((perfNow * 0.01) % 6) * s, 2.5 * s, 2.5 * s);
+    ctx.fillRect(-12 * s, torsoTop + 6 * s - ((perfNow * 0.01) % 6) * s, 2.5 * s, 2.5 * s);
     ctx.fillStyle = `rgba(198, 40, 40, ${0.5 + ePulse * 0.35})`;
-    ctx.fillRect(9 * s, -42 * s - bob + hunch - ((perfNow * 0.014 + 3) % 7) * s, 2.5 * s, 2.5 * s);
+    ctx.fillRect(9 * s, torsoTop + 10 * s - ((perfNow * 0.014 + 3) % 7) * s, 2.5 * s, 2.5 * s);
     ctx.fillStyle = "rgba(38, 22, 14, 0.55)";
-    ctx.fillRect(-14 * s, -50 * s - bob + hunch, 8 * s, 10 * s);
+    ctx.fillRect(-13 * s, torsoTop + 2 * s, 8 * s, 10 * s);
   }
 
   // Subtle fabric shoulder highlight
   ctx.fillStyle = "rgba(228, 224, 211, 0.08)";
   ctx.beginPath();
-  ctx.ellipse(0, -49 * s - bob + hunch, 14 * s, 5 * s, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, torsoTop + 3 * s, shoulderW * 0.85, 4.5 * s, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Arms / Pose variation
   if (opts.pose === "EAT") {
-    // Hunched forward gripping food toward the slab (matching top inmate in Screenshot 2!)
     const chew = Math.sin(opts.walkCycle * 3.5) * 2.5 * s;
-    ctx.strokeStyle = opts.jacketColor;
-    ctx.lineWidth = 7 * s;
+    ctx.strokeStyle =
+      app.outfitStyle === "SLEEVELESS_VEST" ? app.skinColor : app.jacketColor;
+    ctx.lineWidth = 6.5 * s;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(-14 * s, -42 * s + hunch);
-    ctx.lineTo(-9 * s, -32 * s + hunch + chew);
-    ctx.moveTo(14 * s, -42 * s + hunch);
-    ctx.lineTo(9 * s, -32 * s + hunch - chew);
+    ctx.moveTo(-shoulderW * 0.9, torsoTop + 10 * s);
+    ctx.lineTo(-9 * s, torsoTop + 20 * s + chew);
+    ctx.moveTo(shoulderW * 0.9, torsoTop + 10 * s);
+    ctx.lineTo(9 * s, torsoTop + 20 * s - chew);
     ctx.stroke();
   } else if (opts.pose === "STRIKE") {
-    // Extended crowbar swing arc
     ctx.strokeStyle = "#c62828";
     ctx.lineWidth = 3 * s;
     ctx.beginPath();
@@ -2747,28 +3400,219 @@ function drawInmateCharacter(
     ctx.stroke();
   }
 
-  // Head
-  const headY = -61 * s - bob + hunch * 1.15;
-  ctx.fillStyle = "#9b8977";
+  // Head (diverse skin tone + jaw shadow)
+  const headR = app.build === "SLIM" ? 10 * s : 10.6 * s;
+  ctx.fillStyle = app.skinColor;
   ctx.beginPath();
-  ctx.arc(0, headY, 10.5 * s, 0, Math.PI * 2);
+  ctx.arc(0, headY, headR, 0, Math.PI * 2);
   ctx.fill();
+  // Subtle lower-face shading for depth
+  ctx.fillStyle = app.skinShadow;
+  ctx.globalAlpha = 0.25;
+  ctx.beginPath();
+  ctx.arc(0, headY + 1.4 * s, headR * 0.92, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.fill();
+  ctx.globalAlpha = 1;
   ctx.strokeStyle = opts.scar === "FROSTBIT" ? "#e4e0d3" : "#1d1b16";
   ctx.lineWidth = opts.scar === "FROSTBIT" ? 1.5 : 1.2;
+  ctx.beginPath();
+  ctx.arc(0, headY, headR, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Hair / hood crown oriented by facing
-  ctx.fillStyle = opts.hairColor;
-  if (opts.facing === "UP") {
-    // Back of head (foreground inmate facing table like Screenshot 2)
+  // Face details when not turned away (facing DOWN / LEFT / RIGHT)
+  const faceShiftX =
+    opts.facing === "LEFT" ? -2.8 * s : opts.facing === "RIGHT" ? 2.8 * s : 0;
+  if (opts.facing !== "UP") {
+    // Eyes
+    ctx.fillStyle = "#141310";
+    const eyeY = headY + 0.4 * s;
     ctx.beginPath();
-    ctx.arc(0, headY - 1 * s, 10.8 * s, 0, Math.PI * 2);
+    ctx.arc(faceShiftX - 3.3 * s, eyeY, 1.35 * s, 0, Math.PI * 2);
+    ctx.arc(faceShiftX + 3.3 * s, eyeY, 1.35 * s, 0, Math.PI * 2);
     ctx.fill();
-  } else {
+
+    // Elder / veteran brow crease
+    if (app.age === "ELDER" || app.age === "VETERAN") {
+      ctx.strokeStyle = app.skinShadow;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(faceShiftX - 5 * s, eyeY - 2.6 * s);
+      ctx.lineTo(faceShiftX - 1.5 * s, eyeY - 2.3 * s);
+      ctx.moveTo(faceShiftX + 1.5 * s, eyeY - 2.3 * s);
+      ctx.lineTo(faceShiftX + 5 * s, eyeY - 2.6 * s);
+      ctx.stroke();
+    }
+
+    // Facial hair
+    if (app.facialHair === "FULL_BEARD") {
+      ctx.fillStyle = app.hairColor;
+      ctx.beginPath();
+      ctx.arc(faceShiftX * 0.6, headY + 2.2 * s, headR * 0.88, 0.12 * Math.PI, 0.88 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+    } else if (app.facialHair === "MUSTACHE") {
+      ctx.fillStyle = app.hairColor;
+      ctx.beginPath();
+      ctx.roundRect(faceShiftX - 4.5 * s, headY + 3.4 * s, 9 * s, 2.6 * s, 1.2 * s);
+      ctx.fill();
+    } else if (app.facialHair === "GOATEE") {
+      ctx.fillStyle = app.hairColor;
+      ctx.beginPath();
+      ctx.ellipse(faceShiftX, headY + 6.4 * s, 3.2 * s, 2.8 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (app.facialHair === "STUBBLE") {
+      ctx.fillStyle = "rgba(22, 20, 18, 0.28)";
+      ctx.beginPath();
+      ctx.arc(faceShiftX * 0.5, headY + 2.5 * s, headR * 0.82, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.fill();
+    }
+
+    // Facial accessories: Glasses, Eye Patch, Cheek Scar
+    if (app.accessory === "GLASSES") {
+      ctx.strokeStyle = "#d8d4c5";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(faceShiftX - 6.2 * s, eyeY - 2 * s, 5 * s, 3.8 * s);
+      ctx.strokeRect(faceShiftX + 1.2 * s, eyeY - 2 * s, 5 * s, 3.8 * s);
+      ctx.beginPath();
+      ctx.moveTo(faceShiftX - 1.2 * s, eyeY - 0.2 * s);
+      ctx.lineTo(faceShiftX + 1.2 * s, eyeY - 0.2 * s);
+      ctx.stroke();
+    } else if (app.accessory === "EYE_PATCH") {
+      ctx.strokeStyle = "#161614";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(faceShiftX - 8 * s, eyeY - 4 * s);
+      ctx.lineTo(faceShiftX + 8 * s, eyeY + 2 * s);
+      ctx.stroke();
+      ctx.fillStyle = "#161614";
+      ctx.beginPath();
+      ctx.ellipse(faceShiftX + 3.3 * s, eyeY, 2.6 * s, 2.1 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (app.accessory === "CHEEK_SCAR") {
+      ctx.strokeStyle = "#7a2c24";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(faceShiftX + 2 * s, eyeY + 1.5 * s);
+      ctx.lineTo(faceShiftX + 5.6 * s, eyeY + 5.2 * s);
+      ctx.stroke();
+    }
+  }
+
+  // Hairstyles (10 distinct silhouettes, facing-aware)
+  ctx.fillStyle = app.hairColor;
+  if (app.hairStyle === "AFRO") {
     ctx.beginPath();
-    ctx.arc(0, headY - 2 * s, 10.6 * s, Math.PI, 0, false);
+    ctx.arc(0, headY - 3.5 * s, headR * 1.22, opts.facing === "UP" ? 0 : Math.PI * 0.85, opts.facing === "UP" ? Math.PI * 2 : Math.PI * 2.15);
+    ctx.fill();
+  } else if (app.hairStyle === "HIGH_BUN") {
+    if (opts.facing === "UP") {
+      ctx.beginPath();
+      ctx.arc(0, headY - 1 * s, headR * 1.03, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, headY - 2 * s, headR * 1.04, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(0, headY - headR - 2.6 * s, 4.6 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#858479";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-4 * s, headY - headR - 0.3 * s);
+    ctx.lineTo(4 * s, headY - headR - 0.3 * s);
+    ctx.stroke();
+  } else if (app.hairStyle === "BRAIDS") {
+    if (opts.facing === "UP") {
+      ctx.beginPath();
+      ctx.arc(0, headY - 1 * s, headR * 1.04, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, headY - 2 * s, headR * 1.05, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Twin hanging braids
+    for (const side of [-1, 1]) {
+      ctx.fillRect(side * (headR - 2.5 * s) - 2 * s, headY - 2 * s, 4 * s, 17 * s);
+      ctx.fillStyle = "#858479";
+      ctx.fillRect(side * (headR - 2.5 * s) - 2 * s, headY + 12.5 * s, 4 * s, 1.5 * s);
+      ctx.fillStyle = app.hairColor;
+    }
+  } else if (app.hairStyle === "LONG") {
+    if (opts.facing === "UP") {
+      ctx.beginPath();
+      ctx.arc(0, headY - 1 * s, headR * 1.06, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.roundRect(-11.5 * s, headY - 1 * s, 23 * s, 22 * s, 5 * s);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, headY - 2 * s, headR * 1.06, Math.PI * 0.95, Math.PI * 2.05, false);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (app.hairStyle === "BOB") {
+    if (opts.facing === "UP") {
+      ctx.beginPath();
+      ctx.arc(0, headY - 1 * s, headR * 1.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(-11 * s, headY, 22 * s, 11 * s);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, headY - 2 * s, headR * 1.08, Math.PI * 0.9, Math.PI * 2.1, false);
+      ctx.fill();
+      ctx.fillRect(-11 * s, headY - 2 * s, 3.2 * s, 11 * s);
+      ctx.fillRect(7.8 * s, headY - 2 * s, 3.2 * s, 11 * s);
+    }
+  } else if (app.hairStyle === "MOHAWK") {
+    ctx.beginPath();
+    ctx.roundRect(-3.2 * s, headY - headR - 4.5 * s, 6.4 * s, 11 * s, 2 * s);
+    ctx.fill();
+  } else if (app.hairStyle === "BEANIE") {
+    ctx.fillStyle = "#33362f";
+    ctx.beginPath();
+    ctx.arc(0, headY - 2.5 * s, headR * 1.08, Math.PI, 0, false);
     ctx.closePath();
     ctx.fill();
+    ctx.fillStyle = "#484d42";
+    ctx.fillRect(-headR * 1.08, headY - 4.5 * s, headR * 2.16, 4 * s);
+    ctx.strokeStyle = "#181a16";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-headR * 1.08, headY - 4.5 * s, headR * 2.16, 4 * s);
+  } else if (app.hairStyle === "BALD") {
+    // Subtle specular sheen on shaved crown + side fringe
+    ctx.fillStyle = "rgba(228, 224, 211, 0.18)";
+    ctx.beginPath();
+    ctx.ellipse(-2.5 * s, headY - 5 * s, 3.5 * s, 2 * s, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (app.hairStyle === "BUZZ") {
+    if (opts.facing === "UP") {
+      ctx.beginPath();
+      ctx.arc(0, headY - 1 * s, headR * 0.98, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, headY - 3 * s, headR * 0.98, Math.PI * 1.05, Math.PI * 1.95, false);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else {
+    // SWEPT
+    if (opts.facing === "UP") {
+      ctx.beginPath();
+      ctx.arc(0, headY - 1 * s, headR * 1.06, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, headY - 2.5 * s, headR * 1.1, Math.PI * 0.95, Math.PI * 2.05, false);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   // Bound wrists indicator (Zip-Ties)
@@ -2783,36 +3627,43 @@ function drawInmateCharacter(
     ctx.stroke();
   }
 
-  // Minimal floating stencil name tag
+  // Minimal floating stencil name tag + public repTier indicator (FLAGGED/SUSPECT)
   if (opts.showLabel && opts.nickname) {
+    const repSuffix =
+      opts.repTier === "FLAGGED"
+        ? " [!]"
+        : opts.repTier === "SUSPECT"
+          ? " [?]"
+          : "";
+    const displayTag = `${opts.nickname}${repSuffix}`;
     ctx.textAlign = "center";
     ctx.font = `700 ${Math.max(9, Math.round(10 * s))}px var(--font-mono), monospace`;
-    const tagY = headY - 17 * s;
+    const tagY = headY - 18.5 * s;
     ctx.fillStyle = "rgba(8, 10, 9, 0.72)";
-    ctx.fillText(opts.nickname, 1, tagY + 1);
+    ctx.fillText(displayTag, 1, tagY + 1);
     ctx.fillStyle = opts.isSelf
       ? "#b8c94a"
-      : opts.intimidated
+      : opts.repTier === "FLAGGED" || opts.intimidated
         ? "#c62828"
-        : "#e4e0d3";
-    ctx.fillText(opts.nickname, 0, tagY);
+        : opts.repTier === "SUSPECT"
+          ? "#d4a72c"
+          : "#e4e0d3";
+    ctx.fillText(displayTag, 0, tagY);
   }
 
-  // Tactical engage micro-tag above hovered cellmate
-  if (opts.engagePrompt) {
-    const isBrawl = opts.engagePrompt.includes("BRAWL");
-    const accent = isBrawl ? "#c62828" : "#d4a72c";
+  // Tactical engage micro-tag above hovered cellmate (FORCE LOCKED or V3 gate reason)
+  if (opts.engagePrompt && engageAccent) {
     const py = headY - 34 * s;
     ctx.font = "700 10px var(--font-mono), monospace";
     const bw = ctx.measureText(opts.engagePrompt).width + 12;
     const bh = 16;
     ctx.fillStyle = "rgba(12, 13, 11, 0.94)";
-    ctx.strokeStyle = accent;
+    ctx.strokeStyle = engageAccent;
     ctx.lineWidth = 1;
     ctx.fillRect(-bw * 0.5, py - bh, bw, bh);
     ctx.strokeRect(-bw * 0.5, py - bh, bw, bh);
     ctx.textAlign = "center";
-    ctx.fillStyle = accent;
+    ctx.fillStyle = engageAccent;
     ctx.fillText(opts.engagePrompt, 0, py - 4);
   }
 

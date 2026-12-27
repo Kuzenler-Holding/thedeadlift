@@ -6,6 +6,8 @@ import {
   GAME_TITLE,
   RANK_THRESHOLDS,
   formatDayCode,
+  type AlignmentId,
+  type SubRoleId,
 } from "@/config/game";
 import type { ClientRoomState, GameActions, RoleId } from "@/types/game";
 import {
@@ -38,6 +40,51 @@ function roleBadgeClass(role: RoleId): string {
   }
 }
 
+function alignmentBadgeClass(alignment: AlignmentId): string {
+  return alignment === "ORDER"
+    ? "border-pit-signal text-pit-signal"
+    : "border-pit-blood text-pit-blood";
+}
+
+function subRoleBadgeClass(subRole: SubRoleId): string {
+  switch (subRole) {
+    case "WITNESS":
+    case "ENFORCER":
+    case "HONEST_HAND":
+      return "border-pit-signal/80 text-pit-signal";
+    case "GLUTTON":
+    case "SABOTEUR":
+    case "SMUGGLER":
+      return "border-pit-amber text-pit-amber";
+    case "SCAVENGER":
+    default:
+      return "border-pit-blood/80 text-pit-blood";
+  }
+}
+
+function formatSubRoleLabel(subRole: SubRoleId): string {
+  return subRole.replaceAll("_", " ");
+}
+
+function getSubRoleBrief(subRole: SubRoleId): string {
+  switch (subRole) {
+    case "WITNESS":
+      return "Your CCTV PEEK also reports [STOLEN PLATES: 0 | 1+] without naming roles.";
+    case "ENFORCER":
+      return "Once per day issue a JUSTICE WARRANT strike (0 TRUST loss) on a FLAGGED suspect.";
+    case "HONEST_HAND":
+      return "Eating your own plate or honoring a Pact restores bonus TRUST and ENERGY.";
+    case "GLUTTON":
+      return "Stealing a rival's plate gives +15 extra ENERGY and halved TRUST drain.";
+    case "SABOTEUR":
+      return "Once per match trigger Plate Frame to swap owner labels on 2 uneaten dishes.";
+    case "SCAVENGER":
+      return "Full win credit requires 2+ hostile acts (steals, frames, Pact breaks, ambushes, or hoards).";
+    case "SMUGGLER":
+      return "Keep the optional Contraband Cloche sealed to claim your secret delivery payout.";
+  }
+}
+
 function getRankColor(grade: string | undefined): string {
   return RANK_THRESHOLDS.find((t) => t.grade === grade)?.color ?? "#858479";
 }
@@ -64,8 +111,10 @@ export function ChapterCardOverlay({
       0,
       Math.min(100, (remainingMs / GAME_CONFIG.CHAPTER_CARD_MS) * 100)
     );
+    const alignment = room.self.alignment;
+    const subRole = room.self.subRole;
     const role = room.self.role;
-    const isSmuggler = role === "SMUGGLER";
+    const isSmuggler = role === "SMUGGLER" || subRole === "SMUGGLER";
     const isGlutton = role === "GLUTTON";
     const isKeeper = role === "KEEPER";
     const shortcutEligible =
@@ -96,7 +145,38 @@ export function ChapterCardOverlay({
             )}
           </div>
 
-          {room.self.alive && isSmuggler && (
+          {/* V3 Classified Self-Only Alignment & Sub-Role Briefing Card */}
+          {room.self.alive && alignment && subRole && (
+            <div
+              className={`mx-auto max-w-lg border bg-pit-void px-5 py-3.5 text-left space-y-1.5 font-mono ${
+                alignment === "ORDER" ? "border-pit-signal" : "border-pit-blood"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.22em]">
+                <span
+                  className={`font-bold ${
+                    alignment === "ORDER" ? "text-pit-signal" : "text-pit-blood"
+                  }`}
+                >
+                  CLASSIFIED // {alignment === "ORDER" ? "THE ORDER" : "BLIND RAVAGERS"}
+                </span>
+                <span className={`border px-1.5 py-0.5 text-[9px] font-bold ${subRoleBadgeClass(subRole)}`}>
+                  {formatSubRoleLabel(subRole)}
+                </span>
+              </div>
+              <p className="text-xs text-pit-bone leading-relaxed">
+                {getSubRoleBrief(subRole)}
+              </p>
+              {alignment === "RAVAGERS" && (
+                <div className="text-[10px] uppercase tracking-wider text-pit-amber tabular-nums pt-0.5">
+                  QUOTA: {room.totalHostileActs ?? 0}/{Math.ceil(room.totalCount * 1.25)} TEAM · {room.self.hostileActs ?? 0}/2 SELF
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Legacy/Optional Smuggler briefing when SMUGGLER toggle is active */}
+          {room.self.alive && isSmuggler && (!alignment || room.smugglerEnabled) && (
             <div className="inline-flex items-center gap-2 border border-pit-amber bg-pit-void px-4 py-1.5 font-mono text-xs uppercase text-pit-amber tabular-nums">
               <ContrabandTrayIcon className="w-4 h-4 shrink-0" />
               <span>
@@ -109,7 +189,7 @@ export function ChapterCardOverlay({
             </div>
           )}
 
-          {room.self.alive && isGlutton && (
+          {room.self.alive && !alignment && isGlutton && (
             <div className="inline-flex items-center gap-2 border border-pit-blood bg-pit-void px-4 py-1.5 font-mono text-xs uppercase text-pit-blood tabular-nums">
               <GluttonIcon className="w-4 h-4 shrink-0" />
               <span>
@@ -119,7 +199,7 @@ export function ChapterCardOverlay({
             </div>
           )}
 
-          {room.self.alive && isKeeper && (
+          {room.self.alive && !alignment && isKeeper && (
             <div className="inline-flex items-center gap-2 border border-pit-signal bg-pit-void px-4 py-1.5 font-mono text-xs uppercase text-pit-signal tabular-nums">
               <KeeperIcon className="w-4 h-4 shrink-0" />
               <span>KEEPER · CCTV CODE CHECK</span>
@@ -149,26 +229,32 @@ export function ChapterCardOverlay({
             GAS BLACKOUT
           </div>
           <div className="font-mono text-xs uppercase tracking-[0.25em] text-pit-bone/90 tabular-nums">
-            -{GAME_CONFIG.PURGE_HUNGER_DRAIN} HUNGER · LEVEL RESHUFFLE
+            -{GAME_CONFIG.PURGE_HUNGER_DRAIN} HGR · -{GAME_CONFIG.PURGE_ENERGY_DRAIN} ENR · LEVEL RESHUFFLE
           </div>
         </div>
       </div>
     );
   }
 
-  // ENDED — L4D2 Finale Credits & S–F Rank Dossier
+  // ENDED — L4D2 Finale Credits & Full V3 Alignment Reveal + S–F Rank Dossier
   const headline =
-    room.winnerType === "ALL_DEAD"
-      ? "PIT WIPED // NO SURVIVORS"
-      : room.winnerType === "GLUTTON_DOMINANT"
-        ? "GLUTTON DOMINANT"
-        : room.winnerType === "SMUGGLER"
-          ? "SMUGGLER ESCAPED"
-          : room.winnerType === "LAST_ALIVE"
-            ? "LAST INMATE ALIVE"
-            : `DAY ${String(room.maxDays).padStart(2, "0")} SURVIVED`;
+    room.winnerType === "ORDER_WIN"
+      ? "THE ORDER PREVAILS"
+      : room.winnerType === "RAVAGERS_WIN"
+        ? "RAVAGERS TAKE THE PIT"
+        : room.winnerType === "ALL_DEAD"
+          ? "PIT WIPED // NO SURVIVORS"
+          : room.winnerType === "GLUTTON_DOMINANT"
+            ? "GLUTTON DOMINANT"
+            : room.winnerType === "SMUGGLER"
+              ? "SMUGGLER ESCAPED"
+              : room.winnerType === "LAST_ALIVE"
+                ? "LAST INMATE ALIVE"
+                : `DAY ${String(room.maxDays).padStart(2, "0")} SURVIVED`;
   const headlineColor =
-    room.winnerType === "ALL_DEAD" || room.winnerType === "GLUTTON_DOMINANT"
+    room.winnerType === "RAVAGERS_WIN" ||
+    room.winnerType === "ALL_DEAD" ||
+    room.winnerType === "GLUTTON_DOMINANT"
       ? "text-pit-blood"
       : room.winnerType === "SMUGGLER"
         ? "text-pit-amber"
@@ -177,9 +263,17 @@ export function ChapterCardOverlay({
   const dossierById = new Map(
     (room.dossier ?? []).map((row) => [row.playerId, row])
   );
-  const specialRoles = room.players.filter(
-    (p) => p.role === "SMUGGLER" || p.role === "GLUTTON" || p.role === "KEEPER"
-  );
+  const hasAlignments = room.players.some((p) => p.alignment === "ORDER" || p.alignment === "RAVAGERS");
+  const orderAlive = room.players.filter((p) => p.alignment === "ORDER" && p.alive).length;
+  const orderTotal = room.players.filter((p) => p.alignment === "ORDER").length;
+  const ravagersAlive = room.players.filter((p) => p.alignment === "RAVAGERS" && p.alive).length;
+  const ravagersTotal = room.players.filter((p) => p.alignment === "RAVAGERS").length;
+
+  const specialRoles = !hasAlignments
+    ? room.players.filter(
+        (p) => p.role === "SMUGGLER" || p.role === "GLUTTON" || p.role === "KEEPER"
+      )
+    : [];
   const orderedPlayers = room.dossier && room.dossier.length > 0
     ? [...room.players].sort((a, b) => {
         const sa = dossierById.get(a.id)?.score ?? a.score ?? 0;
@@ -191,6 +285,7 @@ export function ChapterCardOverlay({
   const formattedTags = (room.winnerTags ?? []).map((tag) =>
     tag.replaceAll("_", " ")
   );
+  const totalHostileActs = room.totalHostileActs ?? 0;
 
   return (
     <div className="fixed inset-0 z-40 bg-pit-void/94 flex items-center justify-center p-4 sm:p-8">
@@ -204,6 +299,24 @@ export function ChapterCardOverlay({
           >
             {headline}
           </h1>
+
+          {/* V3 Match Totals & Faction Split */}
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-0.5 font-mono text-[11px] uppercase tabular-nums">
+            <span className="border border-pit-amber/80 px-2 py-0.5 text-pit-amber">
+              TOTAL HOSTILE ACTS: {totalHostileActs}
+            </span>
+            {hasAlignments && (
+              <>
+                <span className="border border-pit-signal/70 px-2 py-0.5 text-pit-signal">
+                  ORDER {orderAlive}/{orderTotal}
+                </span>
+                <span className="border border-pit-blood/70 px-2 py-0.5 text-pit-blood">
+                  RAVAGERS {ravagersAlive}/{ravagersTotal}
+                </span>
+              </>
+            )}
+          </div>
+
           {formattedTags.length > 0 && (
             <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 font-mono text-[11px] uppercase tracking-[0.18em] text-pit-amber">
               {formattedTags.map((tag) => (
@@ -245,6 +358,8 @@ export function ChapterCardOverlay({
             const rank = dRow?.rank ?? p.rank;
             const score = dRow?.score ?? p.score;
             const rankColor = getRankColor(rank);
+            const pAlignment = p.alignment;
+            const pSubRole = p.subRole;
 
             return (
               <div
@@ -253,7 +368,7 @@ export function ChapterCardOverlay({
                   p.isSelf ? "bg-pit-slab/65" : ""
                 }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-wrap sm:flex-nowrap">
                   {rank && (
                     <div
                       className="w-7 h-7 border flex items-center justify-center font-display text-lg leading-none shrink-0"
@@ -273,7 +388,21 @@ export function ChapterCardOverlay({
                   <span className="font-display text-base uppercase tracking-wide text-pit-bone truncate">
                     {p.nickname}
                   </span>
-                  {role && (
+                  {pAlignment && (
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 border uppercase font-bold shrink-0 ${alignmentBadgeClass(pAlignment)}`}
+                    >
+                      {pAlignment}
+                    </span>
+                  )}
+                  {pSubRole && (
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 border uppercase font-bold shrink-0 ${subRoleBadgeClass(pSubRole)}`}
+                    >
+                      {formatSubRoleLabel(pSubRole)}
+                    </span>
+                  )}
+                  {!pAlignment && !pSubRole && role && (
                     <span
                       className={`text-[9px] px-1.5 py-0.5 border uppercase font-bold shrink-0 ${roleBadgeClass(role)}`}
                     >

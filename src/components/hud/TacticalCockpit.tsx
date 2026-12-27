@@ -6,9 +6,12 @@ import {
   QUICK_PINGS,
   formatDayCode,
   formatFloorCode,
+  type PactKind,
   type QuickPingText,
+  type RepTier,
 } from "@/config/game";
 import type {
+  ClientPactView,
   ClientRoomState,
   GameActions,
   IntercomChannel,
@@ -46,6 +49,28 @@ export interface TacticalCockpitProps {
   error: string | null;
 }
 
+const PACT_KINDS: readonly { kind: PactKind; label: string }[] = [
+  { kind: "SAVE_MY_PLATE", label: "SAVE PLATE" },
+  { kind: "SEND_DRINK", label: "SEND DRINK" },
+  { kind: "HOLD_THIEF", label: "HOLD THIEF" },
+];
+
+function repTierBadgeClass(tier: RepTier): string {
+  switch (tier) {
+    case "FLAGGED":
+      return "border-pit-blood bg-pit-blood/20 text-pit-blood animate-pulse";
+    case "SUSPECT":
+      return "border-pit-amber text-pit-amber";
+    case "CLEAN":
+    default:
+      return "border-pit-border text-pit-stencil";
+  }
+}
+
+function formatPactKindLabel(kind: PactKind): string {
+  return kind.replaceAll("_", " ");
+}
+
 function formatTimer(ms: number): string {
   const clamped = Math.max(0, ms);
   if (clamped < 10000) return `${(clamped / 1000).toFixed(1)}s`;
@@ -61,6 +86,9 @@ export function TacticalCockpit({
 }: TacticalCockpitProps) {
   const [muted, setMuted] = useState(false);
   const [shoutOpen, setShoutOpen] = useState(false);
+  const [pactsOpen, setPactsOpen] = useState(false);
+  const [pactDir, setPactDir] = useState<"ABOVE" | "BELOW">("ABOVE");
+  const [pactKind, setPactKind] = useState<PactKind>("SAVE_MY_PLATE");
   const [shoutChannel, setShoutChannel] = useState<IntercomChannel>("CELL");
   const [shoutText, setShoutText] = useState("");
   const [nearestDishId, setNearestDishId] = useState<string | null>(null);
@@ -152,23 +180,35 @@ export function TacticalCockpit({
     prevThermalRef.current = pendingThermalActive;
   }, [pendingThermalActive, thermalIsFreeze, now]);
 
+  const selfEnergy = room.self.energy ?? 60;
+  const selfTrust = room.self.trust ?? 50;
+  const selfRepTier: RepTier = room.self.repTier ?? "CLEAN";
+  const selfAlignment = room.self.alignment ?? null;
+  const selfSubRole = room.self.subRole ?? null;
+  const attackAllowed = room.self.canAttackCellmate !== false;
+  const attackGateLabel = room.self.attackGateReason ?? (attackAllowed ? "" : "FORCE LOCKED");
+
   const isLowHp =
     room.self.alive &&
     room.self.hp < GAME_CONFIG.LOW_HP_THRESHOLD &&
     room.phase !== "ENDED";
   const isLowHunger =
     room.self.alive &&
-    room.self.hunger < GAME_CONFIG.HUNGER_WARN_THRESHOLD &&
+    room.self.hunger < GAME_CONFIG.HUNGER_RAGE_THRESHOLD &&
     room.phase !== "ENDED";
-  const isHighPanic =
+  const isHighCrt =
     room.self.alive &&
-    room.self.panic >= GAME_CONFIG.HIGH_PANIC_THRESHOLD &&
-    room.phase !== "ENDED";
-  const isElevatedPanic =
+    room.phase !== "ENDED" &&
+    ((selfTrust < GAME_CONFIG.TRUST_FLAGGED_THRESHOLD &&
+      selfEnergy < GAME_CONFIG.LOW_ENERGY_THRESHOLD) ||
+      selfTrust < 20 ||
+      selfEnergy < 10);
+  const isMildCrt =
     room.self.alive &&
-    room.self.panic >= GAME_CONFIG.SHAKEN_PANIC_THRESHOLD &&
-    room.self.panic < GAME_CONFIG.HIGH_PANIC_THRESHOLD &&
-    room.phase !== "ENDED";
+    room.phase !== "ENDED" &&
+    !isHighCrt &&
+    (selfTrust < GAME_CONFIG.TRUST_FLAGGED_THRESHOLD ||
+      selfEnergy < GAME_CONFIG.LOW_ENERGY_THRESHOLD);
 
   useEffect(() => {
     if (!isLowHp) return;
@@ -190,6 +230,11 @@ export function TacticalCockpit({
     else if (shoutChannel === "BELOW" && !canBelow) setShoutChannel("CELL");
   }, [room.self.alive, canAbove, canBelow, shoutChannel]);
 
+  useEffect(() => {
+    if (pactDir === "ABOVE" && !canAbove && canBelow) setPactDir("BELOW");
+    else if (pactDir === "BELOW" && !canBelow && canAbove) setPactDir("ABOVE");
+  }, [pactDir, canAbove, canBelow]);
+
   const isSlabHere =
     room.self.alive &&
     room.phase === "DROP" &&
@@ -210,6 +255,24 @@ export function TacticalCockpit({
   const cellmateAlive = Boolean(room.cellmate && room.cellmate.alive);
   const selfFloorView = room.floors.find((f) => f.floor === room.self.floor);
   const aboveFloorView = room.floors.find((f) => f.floor === room.self.floor - 1);
+  const belowFloorView = room.floors.find((f) => f.floor === room.self.floor + 1);
+
+  const pactList: ClientPactView[] = room.activePacts ?? [];
+  const incomingPendingPacts = pactList.filter(
+    (p) => p.status === "PENDING" && p.toId === room.self.id
+  );
+  const otherPacts = pactList.filter(
+    (p) => !(p.status === "PENDING" && p.toId === room.self.id)
+  );
+  const aboveTargets = (aboveFloorView?.inmates ?? []).filter((m) => m.alive && !m.isSelf);
+  const belowTargets = (belowFloorView?.inmates ?? []).filter((m) => m.alive && !m.isSelf);
+  const activePactTargets = pactDir === "ABOVE" ? aboveTargets : belowTargets;
+  const canProposePact =
+    room.self.alive &&
+    (room.phase === "PRE_DROP" || room.phase === "DROP" || room.phase === "LOCKDOWN") &&
+    selfEnergy >= GAME_CONFIG.ENERGY_COST_PACT &&
+    activePactTargets.length > 0 &&
+    !busy;
 
   const primaryItemAction = useMemo((): {
     mode: ItemUseMode | null;
@@ -225,7 +288,10 @@ export function TacticalCockpit({
         return {
           mode: "STRIKE",
           label: "STRIKE",
-          enabled: cellmateAlive && (room.phase === "DROP" || room.phase === "LOCKDOWN"),
+          enabled:
+            cellmateAlive &&
+            s.canAttackCellmate !== false &&
+            (room.phase === "DROP" || room.phase === "LOCKDOWN"),
         };
       case "PILLS":
         return {
@@ -310,6 +376,8 @@ export function TacticalCockpit({
     room.self.alive &&
     isSlabHere &&
     cellmateAlive &&
+    attackAllowed &&
+    selfEnergy >= GAME_CONFIG.ENERGY_COST_SHOVE &&
     !Boolean(room.self.shoveUsedThisDrop) &&
     now >= room.self.restrainedUntil &&
     !busy;
@@ -317,9 +385,30 @@ export function TacticalCockpit({
     room.self.alive &&
     room.phase === "LOCKDOWN" &&
     cellmateAlive &&
+    attackAllowed &&
+    selfEnergy >= GAME_CONFIG.ENERGY_COST_BRAWL &&
     !Boolean(room.self.brawlUsedThisLockdown) &&
     now >= room.self.restrainedUntil &&
     !busy;
+  const showRest = room.self.alive && room.phase === "DROP" && !isSlabHere;
+  const canRest = showRest && !Boolean(room.self.restedToday) && !busy;
+  const showWarrant =
+    room.self.alive &&
+    selfSubRole === "ENFORCER" &&
+    cellmateAlive &&
+    room.cellmate?.repTier === "FLAGGED" &&
+    (room.phase === "DROP" || room.phase === "LOCKDOWN");
+  const canWarrant = showWarrant && !Boolean(room.self.warrantUsedToday) && !busy;
+  const uneatenFoodDishes = room.slab.tableDishes.filter(
+    (d) => !d.eaten && (d.itemCategory ?? "FOOD") === "FOOD"
+  );
+  const showFrame =
+    room.self.alive &&
+    selfSubRole === "SABOTEUR" &&
+    isSlabHere &&
+    !Boolean(room.self.frameUsed);
+  const canFrame = showFrame && uneatenFoodDishes.length >= 2 && !busy;
+
   const showScrape =
     room.self.alive &&
     isSlabHere &&
@@ -334,12 +423,17 @@ export function TacticalCockpit({
   const canToggleReady =
     showReady && !(pendingThermalActive && !room.self.lockdownReady) && !busy;
 
+  const cctvCost =
+    selfTrust >= GAME_CONFIG.TRUST_HIGH_THRESHOLD
+      ? GAME_CONFIG.ENERGY_COST_CCTV_TRUSTED
+      : GAME_CONFIG.ENERGY_COST_CCTV;
   const canPeekCctv =
     room.self.alive &&
     room.phase === "DROP" &&
     !isSlabHere &&
     room.self.cctvChargesLeft > 0 &&
     !room.self.cctvUsedThisDrop &&
+    selfEnergy >= cctvCost &&
     !busy;
 
   const canEatPocket =
@@ -376,13 +470,37 @@ export function TacticalCockpit({
     }
   };
 
+  const triggerRest = () => {
+    if (!canRest) return;
+    pitAudio.playClick();
+    void actions.restAtBunk?.();
+  };
+
+  const triggerWarrant = () => {
+    if (!canWarrant) return;
+    pitAudio.playBrawlImpact();
+    void actions.issueWarrant?.();
+  };
+
+  const triggerFrame = () => {
+    if (!canFrame) return;
+    const own = uneatenFoodDishes.find((d) => d.isOwnDish);
+    const other = uneatenFoodDishes.find((d) => d.id !== own?.id);
+    const d1 = own ?? uneatenFoodDishes[0];
+    const d2 = other ?? uneatenFoodDishes.find((d) => d.id !== d1.id);
+    if (!d1 || !d2) return;
+    pitAudio.playClick();
+    void actions.frameDishes?.(d1.id, d2.id);
+  };
+
   const triggerReady = () => {
     if (!canToggleReady) return;
     pitAudio.playReadyLatch();
     void actions.toggleReady?.();
   };
 
-  // Hotkeys: 1/2/3 (Thermal when active), Q (item), 2 (secondary), F (pocket), C (CCTV), X (SHOVE/BRAWL), Space (READY), Enter (shout)
+  // Hotkeys: 1/2/3 (Thermal when active), Q (item), 2 (secondary), F (pocket), C (CCTV),
+  // X (SHOVE/BRAWL), B (REST), P (PACTS), V (FRAME), Shift+W (WARRANT — unadorned W stays WASD north), Space (READY), Enter (shout)
   // NOTE: E (EAT / empty-slab SCRAPE) and G (CLOCHE / LOCKDOWN PASS DOWN) live solely in ConcreteCellCanvas to prevent double-fire!
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -390,6 +508,7 @@ export function TacticalCockpit({
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) {
         if (e.key === "Escape") {
           setShoutOpen(false);
+          setPactsOpen(false);
           t.blur();
         }
         return;
@@ -426,6 +545,17 @@ export function TacticalCockpit({
         triggerItem(secondaryItemAction.mode);
       } else if (k === "x" && (canShove || canBrawl)) {
         triggerShoveOrBrawl();
+      } else if (k === "b" && canRest) {
+        triggerRest();
+      } else if (k === "v" && canFrame) {
+        triggerFrame();
+      } else if (k === "w" && e.shiftKey && canWarrant) {
+        e.preventDefault();
+        triggerWarrant();
+      } else if (k === "p") {
+        pitAudio.playClick();
+        setShoutOpen(false);
+        setPactsOpen((prev) => !prev);
       } else if (k === "f" && canEatPocket) {
         pitAudio.playEat();
         void actions.eatPocketRation();
@@ -434,8 +564,12 @@ export function TacticalCockpit({
         void actions.peekCctv();
       } else if (k === "enter") {
         e.preventDefault();
+        setPactsOpen(false);
         setShoutOpen(true);
         window.setTimeout(() => shoutInputRef.current?.focus(), 20);
+      } else if (e.key === "Escape") {
+        setPactsOpen(false);
+        setShoutOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -468,7 +602,7 @@ export function TacticalCockpit({
     : "0.0";
 
   const sealHpCost =
-    room.self.role === "GLUTTON"
+    room.self.role === "GLUTTON" || selfSubRole === "GLUTTON"
       ? GAME_CONFIG.GLUTTON_THERMAL_SEAL_HP
       : GAME_CONFIG.THERMAL_SEAL_HP;
   const thermalLeftMs =
@@ -488,7 +622,12 @@ export function TacticalCockpit({
         : `${room.phase === "CHAPTER_CARD" ? "DROP" : room.phase} · ${formatTimer(remainingMs)}`;
 
   const hasCondition = Boolean(
-    room.self.scar || room.self.bloodStained || room.self.poisonedPending || room.self.poisonedLingering
+    selfRepTier !== "CLEAN" ||
+      room.self.scar ||
+      room.self.bloodStained ||
+      room.self.poisonedPending ||
+      room.self.poisonedLingering ||
+      room.self.hasGrudgeOnCellmate
   );
 
   return (
@@ -573,20 +712,45 @@ export function TacticalCockpit({
         )}
       </div>
 
-      {/* Top-Right Minimal Audio, Role Indicator & Exit Icons */}
+      {/* Top-Right Minimal Audio, Secret Alignment/Sub-Role & Exit Icons */}
       <div className="fixed top-3 right-3 z-20 flex items-center gap-1.5">
-        {room.self.role === "SMUGGLER" && (
+        {selfAlignment && selfSubRole && (
           <div
-            title={`Smuggler — Keep Cloche Sealed (${room.smugglerDeliveries}/${GAME_CONFIG.SMUGGLER_DELIVERIES_REQUIRED})`}
-            className="h-8 px-2 border border-pit-amber bg-pit-void/85 flex items-center gap-1.5 text-[10px] font-mono font-bold text-pit-amber tabular-nums"
+            title={`Secret Alignment: ${selfAlignment === "ORDER" ? "THE ORDER" : "BLIND RAVAGERS"} · ${selfSubRole.replaceAll("_", " ")}`}
+            className={`h-8 px-2 border bg-pit-void/85 flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tabular-nums ${
+              selfAlignment === "ORDER"
+                ? "border-pit-signal text-pit-signal"
+                : selfSubRole === "GLUTTON" || selfSubRole === "SABOTEUR"
+                  ? "border-pit-amber text-pit-amber"
+                  : "border-pit-blood text-pit-blood"
+            }`}
           >
-            <ContrabandTrayIcon className="w-3.5 h-3.5" />
-            <span>
-              {room.smugglerDeliveries}/{GAME_CONFIG.SMUGGLER_DELIVERIES_REQUIRED}
-            </span>
+            <span>{selfAlignment}</span>
+            <span className="text-pit-border">·</span>
+            <span className="hidden sm:inline">{selfSubRole.replaceAll("_", " ")}</span>
+            {selfAlignment === "RAVAGERS" && (
+              <>
+                <span className="text-pit-border hidden md:inline">·</span>
+                <span className="hidden md:inline text-pit-blood">
+                  HOSTILE {room.totalHostileActs ?? 0}/{Math.ceil(room.totalCount * 1.25)}
+                </span>
+              </>
+            )}
           </div>
         )}
-        {room.self.role === "GLUTTON" && (
+        {(room.smugglerEnabled || (!selfAlignment && room.self.role === "SMUGGLER")) &&
+          (room.self.role === "SMUGGLER" || selfSubRole === "SMUGGLER") && (
+            <div
+              title={`Smuggler — Keep Cloche Sealed (${room.smugglerDeliveries}/${GAME_CONFIG.SMUGGLER_DELIVERIES_REQUIRED})`}
+              className="h-8 px-2 border border-pit-amber bg-pit-void/85 flex items-center gap-1.5 text-[10px] font-mono font-bold text-pit-amber tabular-nums"
+            >
+              <ContrabandTrayIcon className="w-3.5 h-3.5" />
+              <span>
+                {room.smugglerDeliveries}/{GAME_CONFIG.SMUGGLER_DELIVERIES_REQUIRED}
+              </span>
+            </div>
+          )}
+        {!selfAlignment && room.self.role === "GLUTTON" && (
           <div
             title={`Glutton — Reach Quota ${GAME_CONFIG.GLUTTON_QUOTA}+`}
             className="h-8 px-2 border border-pit-blood bg-pit-void/85 flex items-center gap-1.5 text-[10px] font-mono font-bold text-pit-blood tabular-nums"
@@ -597,7 +761,7 @@ export function TacticalCockpit({
             </span>
           </div>
         )}
-        {room.self.role === "KEEPER" && (
+        {!selfAlignment && room.self.role === "KEEPER" && (
           <div
             title="Keeper — CCTV Code Check"
             className="h-8 px-2 border border-pit-signal bg-pit-void/85 flex items-center gap-1.5 text-[10px] font-mono font-bold text-pit-signal"
@@ -726,7 +890,7 @@ export function TacticalCockpit({
             pitAudio.playClick();
             void actions.peekCctv();
           }}
-          title="Peek active Slab floor via CCTV [C]"
+          title={`Peek active Slab floor via CCTV [C] (-${cctvCost} ENR)`}
           className="w-11 h-10 border border-pit-border bg-pit-void/85 hover:border-pit-signal disabled:opacity-35 flex flex-col items-center justify-center text-pit-signal transition-colors"
         >
           <CctvLensIcon className="w-4 h-4" />
@@ -753,6 +917,11 @@ export function TacticalCockpit({
               {room.self.alive ? `${cctvLeftSec}s` : "SPEC"}
             </span>
           </div>
+          {room.activeCctv.stolenPlatesCount !== undefined && (
+            <div className="text-[10px] font-bold border-t border-pit-border/60 pt-1 text-pit-amber tabular-nums">
+              [STOLEN PLATES: {room.activeCctv.stolenPlatesCount}]
+            </div>
+          )}
           {room.activeCctv.codeStatus && (
             <div
               className={`text-[10px] font-bold border-t border-pit-border/60 pt-1 ${
@@ -785,7 +954,7 @@ export function TacticalCockpit({
 
       {/* ---------------- 10s THERMAL CONTAINMENT OVERRIDE DILEMMA -------------- */}
       {pendingThermalActive && (
-        <div className="fixed bottom-20 sm:bottom-24 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-24px)] max-w-xl bg-pit-void/95 border border-pit-border p-2.5 space-y-2 font-mono">
+        <div className="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-24px)] max-w-xl bg-pit-void/95 border border-pit-border p-2.5 space-y-2 font-mono">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {thermalIsFreeze ? (
@@ -826,7 +995,7 @@ export function TacticalCockpit({
                 [1] DUMP DOWN HOLE
               </div>
               <div className="text-[9px] text-pit-stencil tabular-nums mt-0.5">
-                0 HP · -{GAME_CONFIG.THERMAL_DUMP_PANIC_RELIEF} P
+                0 HP · NO SCAR
               </div>
             </button>
             <button
@@ -861,9 +1030,9 @@ export function TacticalCockpit({
 
       {/* ------------------ BOTTOM HUD DOCK (ZERO OVERLAP ALL VIEWPORTS) ----- */}
       <div className="pointer-events-none fixed bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2">
-        {/* Left: L4D2 Survivor & Cellmate Bars + Role & Condition Chips */}
+        {/* Left: L4D2 4-Bar Vitals (HP, HGR, ENR, TRST) + Secret Role & Public repTier */}
         <div className="flex items-end gap-2 min-w-0">
-          <div className="w-[144px] sm:w-52 bg-pit-void/84 border border-pit-border p-1.5 sm:p-2 space-y-1 sm:space-y-1.5 font-mono shrink-0">
+          <div className="w-[156px] sm:w-56 bg-pit-void/86 border border-pit-border p-1.5 sm:p-2 space-y-1 font-mono shrink-0">
             <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px]">
               <span className="font-display text-xs sm:text-sm uppercase tracking-wider text-pit-bone truncate">
                 {room.self.nickname}
@@ -882,6 +1051,8 @@ export function TacticalCockpit({
                 <SkullIcon className="w-3.5 h-3.5 text-pit-blood shrink-0" />
               )}
             </div>
+
+            {/* 1. HP Bar */}
             <div className="w-full h-2 sm:h-2.5 bg-pit-steel border border-pit-border/70 overflow-hidden">
               <div
                 className={`h-full transition-all duration-150 ${
@@ -900,12 +1071,14 @@ export function TacticalCockpit({
                 }}
               />
             </div>
+
+            {/* 2. HGR Bar */}
             <div className="flex items-center gap-1.5 text-[9px] tabular-nums">
-              <span className="text-pit-stencil">HGR</span>
+              <span className="text-pit-stencil w-6">HGR</span>
               <div className="flex-1 h-1.5 bg-pit-steel overflow-hidden">
                 <div
                   className={`h-full transition-all duration-150 ${
-                    room.self.hunger < GAME_CONFIG.PANIC_STARVE_HUNGER_THRESHOLD
+                    room.self.hunger < GAME_CONFIG.HUNGER_RAGE_THRESHOLD
                       ? "bg-pit-blood"
                       : "bg-pit-amber"
                   }`}
@@ -914,72 +1087,124 @@ export function TacticalCockpit({
               </div>
               <span className="text-pit-bone w-5 text-right">{room.self.hunger}</span>
             </div>
+
+            {/* 3. ENR Bar */}
             <div className="flex items-center gap-1.5 text-[9px] tabular-nums">
-              <span className="text-pit-stencil">PNC</span>
-              <div className="flex-1 h-1 bg-pit-steel overflow-hidden">
+              <span className="text-pit-stencil w-6">ENR</span>
+              <div className="flex-1 h-1.5 bg-pit-steel overflow-hidden">
                 <div
                   className={`h-full transition-all duration-150 ${
-                    room.self.panic >= GAME_CONFIG.HIGH_PANIC_THRESHOLD
-                      ? "bg-pit-blood"
-                      : "bg-pit-stencil"
+                    selfEnergy < GAME_CONFIG.LOW_ENERGY_THRESHOLD
+                      ? "bg-pit-blood animate-pulse"
+                      : "bg-pit-amber"
                   }`}
-                  style={{ width: `${Math.max(0, Math.min(100, room.self.panic))}%` }}
+                  style={{ width: `${Math.max(0, Math.min(100, selfEnergy))}%` }}
                 />
               </div>
-              <span className="text-pit-stencil w-5 text-right">{room.self.panic}</span>
+              <span
+                className={`w-5 text-right ${
+                  selfEnergy < GAME_CONFIG.LOW_ENERGY_THRESHOLD
+                    ? "text-pit-blood font-bold"
+                    : "text-pit-amber"
+                }`}
+              >
+                {selfEnergy}
+              </span>
             </div>
 
-            {/* Compact Role & Physical Condition Stencil Chips */}
-            {(room.self.role && room.self.role !== "INMATE" || hasCondition) && (
-              <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[8px] font-bold uppercase tabular-nums">
-                {room.self.role === "SMUGGLER" && (
-                  <span className="inline-flex items-center gap-0.5 border border-pit-amber px-1 py-0.5 text-pit-amber">
-                    <ContrabandTrayIcon className="w-2.5 h-2.5" />
-                    SMUGGLER
-                  </span>
-                )}
-                {room.self.role === "GLUTTON" && (
-                  <span className="inline-flex items-center gap-0.5 border border-pit-blood px-1 py-0.5 text-pit-blood">
-                    <GluttonIcon className="w-2.5 h-2.5" />
-                    QUOTA {room.self.gluttonQuota ?? 0}/{GAME_CONFIG.GLUTTON_QUOTA}
-                  </span>
-                )}
-                {room.self.role === "KEEPER" && (
-                  <span className="inline-flex items-center gap-0.5 border border-pit-signal px-1 py-0.5 text-pit-signal">
-                    <KeeperIcon className="w-2.5 h-2.5" />
-                    KEEPER
-                  </span>
-                )}
-                {room.self.scar === "SCORCHED" && (
-                  <span className="inline-flex items-center gap-0.5 border border-pit-amber px-1 py-0.5 text-pit-amber">
-                    <ScorchedIcon className="w-2.5 h-2.5" />
-                    SCORCHED
-                  </span>
-                )}
-                {room.self.scar === "FROSTBIT" && (
-                  <span className="inline-flex items-center gap-0.5 border border-pit-bone/80 px-1 py-0.5 text-pit-bone">
-                    <FrostbitIcon className="w-2.5 h-2.5" />
-                    FROSTBIT
-                  </span>
-                )}
-                {room.self.bloodStained && (
-                  <span className="inline-flex items-center gap-0.5 border border-pit-blood px-1 py-0.5 text-pit-blood">
-                    <BloodStainedIcon className="w-2.5 h-2.5" />
-                    BLOOD
-                  </span>
-                )}
-                {(room.self.poisonedPending || room.self.poisonedLingering) && (
-                  <span className="inline-flex items-center gap-0.5 border border-pit-blood bg-pit-blood/20 px-1 py-0.5 text-pit-blood animate-pulse">
-                    POISONED
-                  </span>
-                )}
+            {/* 4. TRST Bar (private self-only!) */}
+            <div className="flex items-center gap-1.5 text-[9px] tabular-nums">
+              <span className="text-pit-stencil w-6">TRST</span>
+              <div className="flex-1 h-1.5 bg-pit-steel overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-150 ${
+                    selfTrust >= GAME_CONFIG.TRUST_HIGH_THRESHOLD
+                      ? "bg-pit-signal"
+                      : selfTrust < GAME_CONFIG.TRUST_FLAGGED_THRESHOLD
+                        ? "bg-pit-blood"
+                        : "bg-pit-bone"
+                  }`}
+                  style={{ width: `${Math.max(0, Math.min(100, selfTrust))}%` }}
+                />
               </div>
-            )}
+              <span
+                className={`w-5 text-right ${
+                  selfTrust >= GAME_CONFIG.TRUST_HIGH_THRESHOLD
+                    ? "text-pit-signal"
+                    : selfTrust < GAME_CONFIG.TRUST_FLAGGED_THRESHOLD
+                      ? "text-pit-blood font-bold"
+                      : "text-pit-bone"
+                }`}
+              >
+                {selfTrust}
+              </span>
+            </div>
+
+            {/* Public repTier, Secret Alignment/Sub-Role & Condition Chips */}
+            <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[8px] font-bold uppercase tabular-nums">
+              <span
+                title="Public reputation tier visible to everyone"
+                className={`border px-1 py-0.5 ${repTierBadgeClass(selfRepTier)}`}
+              >
+                {selfRepTier}
+              </span>
+              {selfAlignment && selfSubRole && (
+                <span
+                  className={`border px-1 py-0.5 ${
+                    selfAlignment === "ORDER"
+                      ? "border-pit-signal text-pit-signal"
+                      : selfSubRole === "GLUTTON" || selfSubRole === "SABOTEUR"
+                        ? "border-pit-amber text-pit-amber"
+                        : "border-pit-blood text-pit-blood"
+                  }`}
+                >
+                  {selfAlignment === "ORDER" ? "ORDER" : "RAV"} ·{" "}
+                  {selfSubRole.replaceAll("_", " ")}
+                </span>
+              )}
+              {selfAlignment === "RAVAGERS" && (
+                <span className="border border-pit-blood/70 px-1 py-0.5 text-pit-blood sm:hidden">
+                  {room.totalHostileActs ?? 0}/{Math.ceil(room.totalCount * 1.25)}
+                </span>
+              )}
+              {room.self.hasGrudgeOnCellmate && (
+                <span className="border border-pit-amber px-1 py-0.5 text-pit-amber">
+                  GRUDGE
+                </span>
+              )}
+              {hasCondition && (
+                <>
+                  {room.self.scar === "SCORCHED" && (
+                    <span className="inline-flex items-center gap-0.5 border border-pit-amber px-1 py-0.5 text-pit-amber">
+                      <ScorchedIcon className="w-2.5 h-2.5" />
+                      SCORCHED
+                    </span>
+                  )}
+                  {room.self.scar === "FROSTBIT" && (
+                    <span className="inline-flex items-center gap-0.5 border border-pit-bone/80 px-1 py-0.5 text-pit-bone">
+                      <FrostbitIcon className="w-2.5 h-2.5" />
+                      FROSTBIT
+                    </span>
+                  )}
+                  {room.self.bloodStained && (
+                    <span className="inline-flex items-center gap-0.5 border border-pit-blood px-1 py-0.5 text-pit-blood">
+                      <BloodStainedIcon className="w-2.5 h-2.5" />
+                      BLOOD
+                    </span>
+                  )}
+                  {(room.self.poisonedPending || room.self.poisonedLingering) && (
+                    <span className="inline-flex items-center gap-0.5 border border-pit-blood bg-pit-blood/20 px-1 py-0.5 text-pit-blood animate-pulse">
+                      POISONED
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
           </div>
 
-          {/* Compact Cellmate Status Bar (shown xl+ so mid-widths never touch center belt) */}
+          {/* Compact Cellmate Status Bar (shown xl+) with public repTier */}
           {room.cellmate && (
-            <div className="hidden xl:block w-32 bg-pit-void/72 border border-pit-border/80 p-1.5 space-y-1 font-mono shrink-0">
+            <div className="hidden xl:block w-36 bg-pit-void/76 border border-pit-border/80 p-1.5 space-y-1 font-mono shrink-0">
               <div className="flex items-center justify-between gap-1 text-[10px]">
                 <span className="truncate text-pit-bone/90 uppercase">
                   {room.cellmate.nickname}
@@ -1008,11 +1233,20 @@ export function TacticalCockpit({
                   }}
                 />
               </div>
+              {room.cellmate.repTier && (
+                <div className="pt-0.5">
+                  <span
+                    className={`inline-block text-[8px] font-bold uppercase border px-1 py-0.5 ${repTierBadgeClass(room.cellmate.repTier)}`}
+                  >
+                    {room.cellmate.repTier}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* Center: Equipped Item, Pocket Ration & V2.0 Spatial Triggers Belt */}
+        {/* Center: Equipped Item, Pocket Ration & V3 Tactical Action Belt */}
         {room.self.alive && (
           <div className="pointer-events-auto flex items-end gap-1 sm:gap-1.5 shrink-0">
             <button
@@ -1048,26 +1282,102 @@ export function TacticalCockpit({
               </button>
             )}
 
-            {/* [X] SHOVE (DROP) / BRAWL (LOCKDOWN) */}
+            {/* [B] REST AT BUNK (waiting during DROP while Slab is elsewhere) */}
+            {showRest && (
+              <button
+                type="button"
+                disabled={!canRest}
+                onClick={triggerRest}
+                title={
+                  room.self.restedToday
+                    ? "Already rested at bunk today"
+                    : `Rest at bunk (+${GAME_CONFIG.BUNK_REST_ENERGY} ENR, cap ${GAME_CONFIG.BUNK_REST_CAP}) [B]`
+                }
+                className="w-11 h-12 sm:w-[54px] sm:h-14 border border-pit-amber/80 bg-pit-void/85 hover:border-pit-signal disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-pit-amber font-mono transition-colors"
+              >
+                <span className="font-display text-xs uppercase leading-none">
+                  {room.self.restedToday ? "RESTED" : "REST"}
+                </span>
+                <span className="text-[7px] sm:text-[8px] uppercase text-pit-stencil leading-none tabular-nums">
+                  {room.self.restedToday ? "DONE" : `[B] +${GAME_CONFIG.BUNK_REST_ENERGY}`}
+                </span>
+              </button>
+            )}
+
+            {/* ENFORCER [W] JUSTICE WARRANT (click or Shift+W; W moves UP!) */}
+            {showWarrant && (
+              <button
+                type="button"
+                disabled={!canWarrant}
+                onClick={triggerWarrant}
+                title="Issue Justice Warrant strike (0 TRUST loss) on FLAGGED cellmate [Shift+W]"
+                className="w-12 h-12 sm:w-[60px] sm:h-14 border border-pit-signal bg-pit-void/90 hover:bg-pit-signal/20 disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-pit-signal font-mono transition-colors"
+              >
+                <span className="font-display text-[11px] uppercase leading-none">
+                  WARRANT
+                </span>
+                <span className="text-[7px] sm:text-[8px] uppercase leading-none">
+                  {room.self.warrantUsedToday ? "USED" : "[W]"}
+                </span>
+              </button>
+            )}
+
+            {/* SABOTEUR [V] PLATE FRAME */}
+            {showFrame && (
+              <button
+                type="button"
+                disabled={!canFrame}
+                onClick={triggerFrame}
+                title="Plate Frame: swap owner labels on 2 uneaten FOOD plates (1x/match) [V]"
+                className="w-11 h-12 sm:w-[54px] sm:h-14 border border-pit-amber bg-pit-void/90 hover:border-pit-blood disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-pit-amber font-mono transition-colors"
+              >
+                <span className="font-display text-[11px] uppercase leading-none">
+                  FRAME
+                </span>
+                <span className="text-[7px] sm:text-[8px] uppercase leading-none">
+                  [V] SWAP
+                </span>
+              </button>
+            )}
+
+            {/* [X] SHOVE (DROP) / BRAWL (LOCKDOWN) — gated cleanly when FORCE LOCKED */}
             {(room.phase === "DROP" || room.phase === "LOCKDOWN") && cellmateAlive && (
               <button
                 type="button"
                 disabled={!(canShove || canBrawl)}
                 onClick={triggerShoveOrBrawl}
                 title={
-                  room.phase === "DROP"
-                    ? "Shove cellmate (-10 HP, 2s lock) [X]"
-                    : "Brawl cellmate (-15 HP) [X]"
+                  !attackAllowed
+                    ? attackGateLabel || "FORCE LOCKED"
+                    : attackGateLabel
+                      ? `${attackGateLabel} [X]`
+                      : room.phase === "DROP"
+                        ? `Shove cellmate (-${GAME_CONFIG.SHOVE_DROP_DMG} HP, -${GAME_CONFIG.ENERGY_COST_SHOVE} ENR) [X]`
+                        : `Brawl cellmate (-${GAME_CONFIG.BRAWL_LOCKDOWN_DMG} HP, -${GAME_CONFIG.ENERGY_COST_BRAWL} ENR) [X]`
                 }
-                className="w-11 h-12 sm:w-[52px] sm:h-14 border border-pit-border bg-pit-void/85 hover:border-pit-blood disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-pit-bone transition-colors"
+                className={`w-11 h-12 sm:w-[54px] sm:h-14 border bg-pit-void/85 disabled:opacity-40 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                  attackAllowed
+                    ? "border-pit-border hover:border-pit-blood text-pit-bone"
+                    : "border-pit-border/60 text-pit-stencil"
+                }`}
               >
                 {room.phase === "DROP" ? (
-                  <ShoveIcon className="w-4 h-4 sm:w-5 sm:h-5 text-pit-amber" />
+                  <ShoveIcon
+                    className={`w-4 h-4 sm:w-5 sm:h-5 ${
+                      attackAllowed ? "text-pit-amber" : "text-pit-stencil"
+                    }`}
+                  />
                 ) : (
-                  <BrawlIcon className="w-4 h-4 sm:w-5 sm:h-5 text-pit-blood" />
+                  <BrawlIcon
+                    className={`w-4 h-4 sm:w-5 sm:h-5 ${
+                      attackAllowed ? "text-pit-blood" : "text-pit-stencil"
+                    }`}
+                  />
                 )}
-                <span className="text-[7px] sm:text-[8px] font-mono uppercase text-pit-bone leading-none">
-                  [X] {room.phase === "DROP" ? "SHOVE" : "BRAWL"}
+                <span className="text-[7px] sm:text-[8px] font-mono uppercase leading-none">
+                  {attackAllowed
+                    ? `[X] ${room.phase === "DROP" ? "SHOVE" : "BRAWL"}`
+                    : "LOCKED"}
                 </span>
               </button>
             )}
@@ -1100,7 +1410,7 @@ export function TacticalCockpit({
                   pitAudio.playClick();
                   void actions.passRationDown?.();
                 }}
-                title="Pass 1 pocket ration down shaft [G]"
+                title={`Pass 1 pocket ration down shaft (+${GAME_CONFIG.TRUST_PASS_DOWN} TRST) [G]`}
                 className="w-11 h-12 sm:w-[52px] sm:h-14 border border-pit-border bg-pit-void/85 hover:border-pit-signal disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-pit-signal transition-colors"
               >
                 <PassRationIcon className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1153,8 +1463,178 @@ export function TacticalCockpit({
           </div>
         )}
 
-        {/* Right: Collapsible Radio / Shout Toggle */}
-        <div className="pointer-events-auto relative flex flex-col items-end shrink-0">
+        {/* Right: Collapsible [P] PACTS + [ENTER] Radio / Shout Toggles */}
+        <div className="pointer-events-auto relative flex items-end gap-1.5 shrink-0">
+          {pactsOpen && (
+            <div className="absolute bottom-14 right-0 w-72 sm:w-80 border border-pit-border bg-pit-void/95 p-2.5 space-y-2 font-mono text-[10px]">
+              <div className="flex items-center justify-between border-b border-pit-border pb-1">
+                <span className="font-display text-sm uppercase tracking-wider text-pit-signal">
+                  VERTICAL PACTS
+                </span>
+                <span className="text-[9px] text-pit-stencil tabular-nums">
+                  -{GAME_CONFIG.ENERGY_COST_PACT} ENR
+                </span>
+              </div>
+
+              {/* Incoming PENDING pacts with instant Accept/Refuse */}
+              {incomingPendingPacts.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[9px] uppercase text-pit-amber font-bold">
+                    INCOMING ({incomingPendingPacts.length})
+                  </div>
+                  {incomingPendingPacts.map((pact) => (
+                    <div
+                      key={pact.id}
+                      className="border border-pit-amber/80 bg-pit-slab p-1.5 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-pit-bone">
+                        <span className="font-bold truncate">
+                          {formatFloorCode(pact.fromFloor)} {pact.fromName}
+                        </span>
+                        <span className="text-pit-amber shrink-0">
+                          {formatPactKindLabel(pact.kind)}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            pitAudio.playClick();
+                            void actions.respondPact?.(pact.id, true);
+                          }}
+                          className="border border-pit-signal text-pit-signal hover:bg-pit-signal hover:text-pit-void py-0.5 font-bold uppercase transition-colors disabled:opacity-40"
+                        >
+                          [ACCEPT]
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            pitAudio.playClick();
+                            void actions.respondPact?.(pact.id, false);
+                          }}
+                          className="border border-pit-blood text-pit-blood hover:bg-pit-blood hover:text-pit-bone py-0.5 font-bold uppercase transition-colors disabled:opacity-40"
+                        >
+                          [REFUSE]
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Active / Sent / History Pacts */}
+              {otherPacts.length > 0 && (
+                <div className="space-y-1 max-h-24 overflow-y-auto pit-scroll">
+                  <div className="text-[9px] uppercase text-pit-stencil">
+                    ACTIVE &amp; LOG ({otherPacts.length})
+                  </div>
+                  {otherPacts.map((pact) => (
+                    <div
+                      key={pact.id}
+                      className="flex items-center justify-between gap-1 border border-pit-border/70 px-1.5 py-1 text-[9px]"
+                    >
+                      <span className="text-pit-bone truncate">
+                        {formatFloorCode(pact.fromFloor)}→{formatFloorCode(pact.toFloor)}{" "}
+                        {formatPactKindLabel(pact.kind)}
+                      </span>
+                      <span
+                        className={`font-bold shrink-0 ${
+                          pact.status === "HONORED"
+                            ? "text-pit-signal"
+                            : pact.status === "BROKEN"
+                              ? "text-pit-blood"
+                              : pact.status === "ACTIVE"
+                                ? "text-pit-amber"
+                                : "text-pit-stencil"
+                        }`}
+                      >
+                        {pact.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* 1-Tap Propose Pact */}
+              {room.self.alive && (
+                <div className="space-y-1.5 border-t border-pit-border pt-1.5">
+                  <div className="text-[9px] uppercase text-pit-stencil">
+                    PROPOSE PACT (-{GAME_CONFIG.ENERGY_COST_PACT} ENR)
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 text-[9px]">
+                    <button
+                      type="button"
+                      disabled={!canAbove || aboveTargets.length === 0}
+                      onClick={() => setPactDir("ABOVE")}
+                      className={`py-0.5 border ${
+                        pactDir === "ABOVE"
+                          ? "border-pit-signal text-pit-signal bg-pit-slab"
+                          : "border-pit-border text-pit-stencil disabled:opacity-30"
+                      }`}
+                    >
+                      ▲ ABOVE ({aboveTargets.length})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canBelow || belowTargets.length === 0}
+                      onClick={() => setPactDir("BELOW")}
+                      className={`py-0.5 border ${
+                        pactDir === "BELOW"
+                          ? "border-pit-signal text-pit-signal bg-pit-slab"
+                          : "border-pit-border text-pit-stencil disabled:opacity-30"
+                      }`}
+                    >
+                      ▼ BELOW ({belowTargets.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 text-[9px]">
+                    {PACT_KINDS.map((pk) => (
+                      <button
+                        key={pk.kind}
+                        type="button"
+                        onClick={() => setPactKind(pk.kind)}
+                        className={`py-1 px-0.5 border truncate ${
+                          pactKind === pk.kind
+                            ? "border-pit-amber text-pit-amber bg-pit-slab"
+                            : "border-pit-border text-pit-stencil hover:text-pit-bone"
+                        }`}
+                      >
+                        {pk.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    {activePactTargets.length > 0 ? (
+                      activePactTargets.map((target) => (
+                        <button
+                          key={target.id}
+                          type="button"
+                          disabled={!canProposePact}
+                          onClick={() => {
+                            pitAudio.playClick();
+                            void actions.proposePact?.(target.id, pactKind);
+                          }}
+                          className="w-full py-1 px-2 border border-pit-signal bg-pit-slab hover:bg-pit-signal hover:text-pit-void text-pit-signal font-bold uppercase text-[9px] flex items-center justify-between transition-colors disabled:opacity-35"
+                        >
+                          <span className="truncate">
+                            SEND TO {formatFloorCode(target.floor)} {target.nickname}
+                          </span>
+                          <span>-{GAME_CONFIG.ENERGY_COST_PACT}</span>
+                        </button>
+                      ))
+                    ) : (
+                      <div className="text-[9px] text-pit-stencil text-center py-0.5">
+                        NO LIVING INMATE {pactDir}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {shoutOpen && (
             <div className="absolute bottom-14 right-0 w-64 sm:w-72 border border-pit-border bg-pit-void/92 p-2 space-y-1.5 font-mono">
               {room.self.alive ? (
@@ -1241,10 +1721,37 @@ export function TacticalCockpit({
             </div>
           )}
 
+          {/* [P] PACTS Toggle Button w/ Pending Badge */}
           <button
             type="button"
             onClick={() => {
               pitAudio.playClick();
+              setShoutOpen(false);
+              setPactsOpen((prev) => !prev);
+            }}
+            aria-label="Toggle vertical pacts"
+            className={`relative h-12 px-2.5 border flex items-center gap-1.5 font-mono text-[10px] uppercase transition-colors ${
+              pactsOpen
+                ? "border-pit-signal bg-pit-slab text-pit-signal"
+                : incomingPendingPacts.length > 0
+                  ? "border-pit-amber bg-pit-void/90 text-pit-amber animate-pulse"
+                  : "border-pit-border bg-pit-void/85 text-pit-bone hover:border-pit-signal"
+            }`}
+          >
+            <span>[P]</span>
+            <span className="hidden sm:inline">PACTS</span>
+            {incomingPendingPacts.length > 0 && (
+              <span className="bg-pit-amber text-pit-void font-bold px-1 text-[9px] tabular-nums leading-tight">
+                {incomingPendingPacts.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              pitAudio.playClick();
+              setPactsOpen(false);
               setShoutOpen((prev) => {
                 const next = !prev;
                 if (next) window.setTimeout(() => shoutInputRef.current?.focus(), 20);
@@ -1264,7 +1771,7 @@ export function TacticalCockpit({
         </div>
       </div>
 
-      {/* L4D2 Grindhouse Progressive Vital, Thermal & Panic Edge Overlays */}
+      {/* L4D2 Grindhouse Progressive Vital, Thermal & Low Trust/Energy CRT Overlays */}
       {pendingThermalActive && (
         <div
           className={thermalIsFreeze ? "pit-thermal-freeze" : "pit-thermal-scorch"}
@@ -1275,10 +1782,10 @@ export function TacticalCockpit({
         <div className="pit-hunger-warn" aria-hidden="true" />
       )}
       {isLowHp && <div className="pit-bleedout" aria-hidden="true" />}
-      {isElevatedPanic && (
+      {isMildCrt && (
         <div className="pit-panic-crt-mild" aria-hidden="true" />
       )}
-      {isHighPanic && <div className="pit-panic-crt" aria-hidden="true" />}
+      {isHighCrt && <div className="pit-panic-crt" aria-hidden="true" />}
 
       {/* Chapter Card / Purge Banner / Match Finale */}
       <ChapterCardOverlay

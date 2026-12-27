@@ -19,6 +19,11 @@ import {
   VolumeOnIcon,
 } from "@/components/icons/PrisonIcons";
 import { ConcreteCellCanvas } from "@/components/game/ConcreteCellCanvas";
+import {
+  INMATE_ARCHETYPES,
+  getSavedSelfAppearanceIndex,
+  setSavedSelfAppearanceIndex,
+} from "@/components/game/inmateAppearance";
 import { pitAudio } from "@/lib/audio";
 
 export interface LobbyViewProps {
@@ -49,12 +54,25 @@ export function LobbyView({
   const [localPreferredDish, setLocalPreferredDish] = useState<DishKind>(
     SLAB_DISH_CATALOG[0].kind
   );
+  const [selfLookIdx, setSelfLookIdx] = useState<number>(0);
 
   useEffect(() => {
     setMuted(pitAudio.isMuted());
+    const saved = getSavedSelfAppearanceIndex();
+    if (saved !== null) setSelfLookIdx(saved);
     const id = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(id);
   }, []);
+
+  const handleCycleLook = (delta: 1 | -1) => {
+    pitAudio.playClick();
+    setSelfLookIdx((prev) => {
+      const next =
+        (prev + delta + INMATE_ARCHETYPES.length) % INMATE_ARCHETYPES.length;
+      setSavedSelfAppearanceIndex(next);
+      return next;
+    });
+  };
 
   const handleToggleMute = () => {
     const next = pitAudio.toggleMute();
@@ -133,11 +151,8 @@ export function LobbyView({
     await handleSelectDish(SLAB_DISH_CATALOG[nextIdx].kind);
   };
 
-  const formatDishPerk = (dish: DishDef): string => {
-    const parts = [`+${dish.hungerGain} HGR`];
-    if (dish.hpGain > 0) parts.push(`+${dish.hpGain} HP`);
-    if (dish.panicDelta < 0) parts.push(`${dish.panicDelta} P`);
-    return parts.join(" · ");
+  const formatDishPerk = (_dish: DishDef): string => {
+    return `+${GAME_CONFIG.OWN_PLATE_HUNGER_GAIN} HGR · +${GAME_CONFIG.OWN_PLATE_ENERGY_GAIN} ENR · +${GAME_CONFIG.OWN_PLATE_HP_GAIN} HP · +${GAME_CONFIG.OWN_PLATE_TRUST_GAIN} TRST`;
   };
 
   const selectedItemDef =
@@ -188,12 +203,17 @@ export function LobbyView({
           />
 
           <div className="pointer-events-auto relative z-10 max-w-md space-y-6">
-            <h1
-              className="font-display text-6xl sm:text-7xl lg:text-8xl uppercase tracking-wide text-pit-bone leading-[0.9] select-none"
-              style={{ textShadow: "0 4px 20px rgba(0,0,0,0.9)" }}
-            >
-              {GAME_TITLE}
-            </h1>
+            <div className="space-y-2">
+              <div className="inline-block border border-pit-signal/70 bg-pit-void/80 px-2 py-0.5 text-[10px] font-mono uppercase tracking-[0.22em] text-pit-signal">
+                V3 · 4v4 SECRET ALIGNMENTS
+              </div>
+              <h1
+                className="font-display text-6xl sm:text-7xl lg:text-8xl uppercase tracking-wide text-pit-bone leading-[0.9] select-none"
+                style={{ textShadow: "0 4px 20px rgba(0,0,0,0.9)" }}
+              >
+                {GAME_TITLE}
+              </h1>
+            </div>
 
             {error && (
               <div
@@ -377,24 +397,30 @@ export function LobbyView({
               BOTS {room.fillWithBots ? "ON" : "OFF"} · {totalProjected}
             </button>
 
-            {/* Lobby Preset Toggle (HYBRID / PURIST) */}
+            <span className="border border-pit-signal/60 bg-pit-void/80 px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-pit-signal">
+              V3 · 4v4 SECRET ALIGNMENTS
+            </span>
+
+            {/* Optional Smuggler Toggle (10-12p veteran toggle or host override) */}
             <button
               type="button"
               disabled={!room.self.isHost || busy}
               onClick={() => {
                 pitAudio.playClick();
-                const next =
-                  (room.lobbyPreset ?? "HYBRID") === "HYBRID" ? "PURIST" : "HYBRID";
-                void actions.setLobbyPreset?.(next);
+                void actions.setSmugglerEnabled?.(!Boolean(room.smugglerEnabled));
               }}
-              title="Toggle HYBRID (Glutton/Keeper at 8-9p+) vs PURIST (Inmate+Smuggler only)"
+              title={
+                totalProjected >= GAME_CONFIG.SMUGGLER_SHORTCUT_MIN_PLAYERS
+                  ? "Toggle optional SMUGGLER role & sealed Contraband Cloche"
+                  : "Optional SMUGGLER & Contraband Cloche (recommended for 10p+, host toggle)"
+              }
               className={`border px-2 py-0.5 text-[11px] font-mono uppercase transition-colors ${
-                (room.lobbyPreset ?? "HYBRID") === "HYBRID"
-                  ? "border-pit-amber bg-pit-void/80 text-pit-amber"
-                  : "border-pit-border bg-pit-void/75 text-pit-bone/80"
+                room.smugglerEnabled
+                  ? "border-pit-amber bg-pit-void/85 text-pit-amber"
+                  : "border-pit-border bg-pit-void/75 text-pit-stencil hover:text-pit-bone"
               } disabled:opacity-70`}
             >
-              {room.lobbyPreset ?? "HYBRID"}
+              SMUGGLER {room.smugglerEnabled ? "ON" : "OFF"}
             </button>
 
             {/* Comms Mode Toggle (DISCORD / STRICT) */}
@@ -495,8 +521,8 @@ export function LobbyView({
                     title="Cycle preferred dish placed on The Slab"
                     className="h-full px-3 flex flex-col items-start justify-center min-w-[144px] sm:min-w-[158px] text-left hover:bg-pit-slab/60 transition-colors"
                   >
-                    <span className="text-[9px] font-mono uppercase tracking-[0.18em] text-pit-stencil leading-none">
-                      ★ FAVORITE DISH
+                    <span className="text-[9px] font-mono uppercase tracking-[0.15em] text-pit-signal leading-none">
+                      ★ YOUR BIG PLATE ON THE CIRCULAR SLAB
                     </span>
                     <span className="font-display text-sm sm:text-base uppercase tracking-wide text-pit-bone leading-tight mt-0.5">
                       {selectedDishDef.label}
@@ -516,6 +542,62 @@ export function LobbyView({
                   <span className="text-pit-amber font-bold">
                     {formatDishPerk(selectedDishDef)}
                   </span>
+                </div>
+              </div>
+
+              {/* Compact Inmate Look / Style Cycler */}
+              <div className="space-y-1.5">
+                <div className="flex items-center border border-pit-border bg-pit-void/82 h-12 sm:h-14">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleCycleLook(-1)}
+                    aria-label="Previous inmate style"
+                    className="h-full px-2 border-r border-pit-border text-pit-stencil hover:text-pit-bone hover:bg-pit-slab transition-colors font-mono text-sm"
+                  >
+                    ◂
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleCycleLook(1)}
+                    title="Cycle character appearance (ethnicity, age, hair, outfit)"
+                    className="h-full px-2.5 flex flex-col items-start justify-center min-w-[130px] text-left hover:bg-pit-slab/60 transition-colors"
+                  >
+                    <span className="text-[9px] font-mono uppercase tracking-[0.14em] text-pit-stencil leading-none">
+                      INMATE LOOK ({selfLookIdx + 1}/{INMATE_ARCHETYPES.length})
+                    </span>
+                    <span className="flex items-center gap-1.5 mt-1">
+                      <span
+                        className="inline-block w-3 h-3 border border-pit-border shrink-0"
+                        style={{
+                          backgroundColor: INMATE_ARCHETYPES[selfLookIdx].skinColor,
+                        }}
+                      />
+                      <span
+                        className="inline-block w-3 h-3 border border-pit-border shrink-0"
+                        style={{
+                          backgroundColor: INMATE_ARCHETYPES[selfLookIdx].hairColor,
+                        }}
+                      />
+                      <span className="font-display text-xs sm:text-sm uppercase tracking-wide text-pit-bone leading-none">
+                        {INMATE_ARCHETYPES[selfLookIdx].age} ·{" "}
+                        {INMATE_ARCHETYPES[selfLookIdx].hairStyle}
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleCycleLook(1)}
+                    aria-label="Next inmate style"
+                    className="h-full px-2 border-l border-pit-border text-pit-stencil hover:text-pit-bone hover:bg-pit-slab transition-colors font-mono text-sm"
+                  >
+                    ▸
+                  </button>
+                </div>
+                <div className="text-[10px] font-mono text-pit-stencil bg-pit-void/65 px-2 py-0.5 inline-block uppercase">
+                  {INMATE_ARCHETYPES[selfLookIdx].label}
                 </div>
               </div>
             </div>

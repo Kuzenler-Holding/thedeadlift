@@ -11,21 +11,31 @@ import {
   getTablePerimeterSpot,
   formatFloorCode,
   GAME_CONFIG,
+  type PactKind,
   type QuickPingText,
 } from "../src/config/game";
 import {
   addBloodyFloor,
+  applyDishTheftSideEffects,
+  calcDrinkPotencyPct,
   clamp,
   computeMeleeSpot,
   computeShoveKnockback,
   consumeManifestPlate,
+  evaluateAttackGate,
+  executeFrameDishesCore,
+  executeIssueWarrantCore,
   executePassRationDownCore,
+  executeProposePactCore,
   executeQuickPingCore,
+  executeRespondPactCore,
+  executeRestAtBunkCore,
+  flagThievesCaughtOnCctv,
   getPlateLabel,
   getStats,
   getThermalMode,
   handleKillAndLoot,
-  isSelfDefenseAction,
+  isSmugglerModeActive,
   logEvent,
   markVictimDishesGhost,
   markVictimManifestGhost,
@@ -58,7 +68,7 @@ const CHATTER_ABOVE = [
 
 const CHATTER_BELOW = [
   "DON'T BLAME US — THE TOP LEVELS ALREADY STRIPPED IT.",
-  "KEEP YOUR HANDS OFF THE CONTRABAND TRAY.",
+  "KEEP YOUR HANDS OFF THE CENTER CARAFE.",
   "WE LEFT A RATION. DON'T WASTE IT.",
   "SAVE YOUR STRENGTH. GAS BLACKOUT HITS HARDER THAN HUNGER.",
   "STOP POUNDING THE PIPES. NOTHING LEFT TO SEND DOWN.",
@@ -69,7 +79,7 @@ const CHATTER_CELL = [
   "WATCH THE CAMERA TALLY. SOMEONE'S PEEPING THIS LEVEL.",
   "EAT YOUR OWN PLATE. DON'T BREAK THE CODE.",
   "KEEP YOUR DISTANCE UNTIL LOCKDOWN CLEARS.",
-  "IF THAT CONTRABAND TRAY REACHES THE BOTTOM AGAIN, WE ALL LOSE.",
+  "PROPOSE A PACT IF YOU WANT YOUR PLATE SAVED.",
   "HEAR THE HYDRAULICS? SLAB IS DROPPING FAST.",
 ] as const;
 
@@ -88,6 +98,70 @@ function pick<T>(arr: readonly T[]): T {
 function appendUniqueId(list: PlayerId[] | undefined, id: PlayerId): PlayerId[] {
   const current = list ?? [];
   return current.includes(id) ? current : [...current, id];
+}
+
+function isDrinkDish(d: TableDishDoc): boolean {
+  return d.itemCategory === "DRINK";
+}
+
+async function processBotPacts(
+  ctx: MutationCtx,
+  room: RoomDoc,
+  players: PlayerDoc[],
+  bots: PlayerDoc[],
+  now: number,
+  maxProposals = 2
+): Promise<void> {
+  // 1. Respond to any PENDING pacts targeting bots
+  const pendingForBots = (room.activePacts ?? []).filter(
+    (p) => p.day === room.day && p.status === "PENDING"
+  );
+  for (const pact of pendingForBots) {
+    const targetBot = bots.find((b) => b._id === pact.toId && b.alive);
+    if (!targetBot) continue;
+    const acceptChance = targetBot.alignment === "ORDER" ? 0.78 : 0.62;
+    const accept = Math.random() < acceptChance;
+    try {
+      await executeRespondPactCore(ctx, room, targetBot, pact.id, accept, now);
+    } catch {
+      // Ignore stale/invalid pact errors
+    }
+  }
+
+  // 2. Propose up to maxProposals new vertical pacts
+  let proposed = 0;
+  for (const bot of bots) {
+    if (proposed >= maxProposals) break;
+    if (!bot.alive || bot.floor <= 0 || now < bot.restrainedUntil) continue;
+    if ((bot.energy ?? GAME_CONFIG.START_ENERGY) < 25) continue;
+    if ((room.activePacts ?? []).some((p) => p.day === room.day && p.fromId === bot._id)) {
+      continue;
+    }
+    if (Math.random() > 0.28) continue;
+
+    const adj = players.filter(
+      (p) =>
+        p.alive &&
+        p._id !== bot._id &&
+        Math.abs(p.floor - bot.floor) === 1
+    );
+    if (adj.length === 0) continue;
+    const target = pick(adj);
+    const kind: PactKind =
+      bot.floor > target.floor
+        ? Math.random() < 0.65
+          ? "SAVE_MY_PLATE"
+          : "SEND_DRINK"
+        : Math.random() < 0.65
+        ? "HOLD_THIEF"
+        : "SAVE_MY_PLATE";
+    try {
+      await executeProposePactCore(ctx, room, bot, target, kind, now + proposed);
+      proposed += 1;
+    } catch {
+      // Ignore validation edge cases
+    }
+  }
 }
 
 async function postBotIntercom(
@@ -129,11 +203,10 @@ async function postBotIntercom(
   });
 }
 
-
 function consumeBotTableDish(
   room: RoomDoc,
   bot: PlayerDoc,
-  preferOwn: boolean
+  mode: "DRINK" | "OWN" | "RIVAL" | "FOOD_ANY"
 ): {
   tableDishes: RoomDoc["tableDishes"];
   dish: TableDishDoc | null;
@@ -156,13 +229,27 @@ function consumeBotTableDish(
   const pool = safeAvailable.length > 0 ? safeAvailable : available;
 
   let chosen: { d: TableDishDoc; idx: number } | undefined;
-  if (preferOwn) {
-    chosen = pool.find(({ d }) => d.ownerId === bot._id);
+  if (mode === "DRINK") {
+    chosen = pool.find(({ d }) => isDrinkDish(d));
+    if (!chosen) return { tableDishes: dishes, dish: null, index: -1 };
   } else {
-    chosen = pool.find(({ d }) => d.ownerId && d.ownerId !== bot._id);
-  }
-  if (!chosen) {
-    chosen = pick(pool);
+    const foodPool = pool.filter(({ d }) => !isDrinkDish(d));
+    if (foodPool.length === 0) {
+      return { tableDishes: dishes, dish: null, index: -1 };
+    }
+    if (mode === "OWN") {
+      chosen = foodPool.find(({ d }) => d.ownerId === bot._id);
+      if (!chosen) return { tableDishes: dishes, dish: null, index: -1 };
+    } else if (mode === "RIVAL") {
+      const rivals = foodPool.filter(({ d }) => d.ownerId && d.ownerId !== bot._id);
+      chosen = rivals.length > 0 ? pick(rivals) : undefined;
+      if (!chosen) return { tableDishes: dishes, dish: null, index: -1 };
+    } else {
+      chosen =
+        foodPool.find(({ d }) => !d.ownerId) ??
+        foodPool.find(({ d }) => d.ownerId && d.ownerId !== bot._id) ??
+        pick(foodPool);
+    }
   }
 
   const nextDishes = dishes.map((d, idx) =>
@@ -199,7 +286,7 @@ function laceBotTableDish(
     return { tableDishes: dishes, dish: null };
   }
   const rivalPool = available.filter(
-    ({ d }) => d.ownerId && d.ownerId !== bot._id
+    ({ d }) => !isDrinkDish(d) && d.ownerId && d.ownerId !== bot._id
   );
   const chosen = rivalPool.length > 0 ? pick(rivalPool) : pick(available);
   const nextDishes = dishes.map((d, idx) =>
@@ -238,13 +325,15 @@ export const runBotTick = internalMutation({
       .withIndex("by_room", (q) => q.eq("roomId", room._id))
       .collect();
 
-    // PRE_DROP: occasional contextual Quick Pings from bots
+    // PRE_DROP: occasional contextual Quick Pings & vertical Pact proposals/responses
     if (room.phase === "PRE_DROP") {
       const aliveBots = players.filter((p) => p.isBot && p.alive && p.floor > 0);
+      await processBotPacts(ctx, room, players, aliveBots, now, 2);
+
       const tableDishes = room.tableDishes ?? [];
       const manifest = (room.manifest as ManifestEntry[] | undefined) ?? [];
       const anyMarked = players.some(
-        (p) => p.alive && (p.scar || p.bloodStained)
+        (p) => p.alive && (p.repTier === "FLAGGED" || p.scar || p.bloodStained)
       );
       let pinged = 0;
 
@@ -261,7 +350,11 @@ export const runBotTick = internalMutation({
               );
         if (ownsSlabPlate && bot.floor >= Math.ceil(room.totalFloors / 2)) {
           chosenPing = "SAVE MINE";
-        } else if (room.smugglerDeliveries >= 1 && bot.role !== "SMUGGLER") {
+        } else if (
+          isSmugglerModeActive(room, players.length) &&
+          room.smugglerDeliveries >= 1 &&
+          bot.subRole !== "SMUGGLER"
+        ) {
           chosenPing = "CRACK TRAY";
         } else if (bot.hunger < 45) {
           chosenPing = "MERCY";
@@ -288,31 +381,68 @@ export const runBotTick = internalMutation({
     let matchEnded = false;
 
     if (room.phase === "DROP") {
-      // Bot CCTV peeks (KEEPER peeks more eagerly; Solo Cell peeks free even at 0 charges)
-      const watcherBots = players.filter((p) => {
-        if (!p.isBot || !p.alive || p.floor === room.slabFloor || p.cctvUsedThisDrop) {
-          return false;
+      // Waiting-floor bots: respond/propose pacts & REST AT BUNK when energy < 55
+      const waitingBots = players.filter(
+        (p) => p.isBot && p.alive && p.floor > 0 && p.floor !== room.slabFloor
+      );
+      await processBotPacts(ctx, room, players, waitingBots, now, 1);
+
+      for (const wb of waitingBots) {
+        if (
+          !wb.restedToday &&
+          now >= wb.restrainedUntil &&
+          (wb.energy ?? GAME_CONFIG.START_ENERGY) < 55 &&
+          Math.random() < 0.7
+        ) {
+          try {
+            await executeRestAtBunkCore(ctx, room, wb, now);
+          } catch {
+            // Skip if cap/constraint changed
+          }
         }
+      }
+
+      // Bot CCTV peeks (WITNESS/KEEPER peeks eagerly; enforces energy cost & catches thieves)
+      const watcherBots = waitingBots.filter((p) => {
+        if (p.cctvUsedThisDrop) return false;
+        const cost =
+          (p.trust ?? GAME_CONFIG.START_TRUST) >= GAME_CONFIG.TRUST_HIGH_THRESHOLD
+            ? GAME_CONFIG.ENERGY_COST_CCTV_TRUSTED
+            : GAME_CONFIG.ENERGY_COST_CCTV;
+        if ((p.energy ?? GAME_CONFIG.START_ENERGY) < cost) return false;
         const isSolo =
           players.filter((q) => q.alive && q.floor === p.floor).length === 1;
         return isSolo || p.cctvChargesLeft > 0;
       });
       if (watcherBots.length > 0) {
-        const keeper = watcherBots.find((p) => p.role === "KEEPER");
-        const watcher = keeper && Math.random() < 0.65 ? keeper : pick(watcherBots);
-        const peekChance = watcher.role === "KEEPER" ? 0.65 : 0.25;
+        const witness = watcherBots.find(
+          (p) => p.subRole === "WITNESS" || p.role === "KEEPER"
+        );
+        const watcher = witness && Math.random() < 0.65 ? witness : pick(watcherBots);
+        const peekChance =
+          watcher.subRole === "WITNESS" || watcher.role === "KEEPER" ? 0.65 : 0.25;
         if (Math.random() < peekChance) {
           const isSolo =
             players.filter((q) => q.alive && q.floor === watcher.floor).length === 1;
+          const cost =
+            (watcher.trust ?? GAME_CONFIG.START_TRUST) >= GAME_CONFIG.TRUST_HIGH_THRESHOLD
+              ? GAME_CONFIG.ENERGY_COST_CCTV_TRUSTED
+              : GAME_CONFIG.ENERGY_COST_CCTV;
           const st = getStats(watcher);
           watcher.cctvChargesLeft = isSolo
             ? watcher.cctvChargesLeft
             : watcher.cctvChargesLeft - 1;
           watcher.cctvUsedThisDrop = true;
+          watcher.energy = clamp(
+            (watcher.energy ?? GAME_CONFIG.START_ENERGY) - cost,
+            0,
+            GAME_CONFIG.MAX_ENERGY
+          );
           watcher.stats = { ...st, cctvScans: st.cctvScans + 1 };
           await ctx.db.patch(watcher._id, {
             cctvChargesLeft: watcher.cctvChargesLeft,
             cctvUsedThisDrop: true,
+            energy: watcher.energy,
             stats: watcher.stats,
           });
           await ctx.db.insert("cctvPeeks", {
@@ -321,6 +451,14 @@ export const runBotTick = internalMutation({
             targetFloor: room.slabFloor,
             expiresAt: now + GAME_CONFIG.CCTV_DURATION_MS,
           });
+          await flagThievesCaughtOnCctv(
+            ctx,
+            room,
+            room.slabFloor,
+            watcher._id,
+            players,
+            now
+          );
         }
       }
 
@@ -349,6 +487,8 @@ export const runBotTick = internalMutation({
           )
         : [];
 
+      const smugglerActive = isSmugglerModeActive(room, players.length);
+
       for (const bot of floorBots) {
         if (matchEnded || !bot.alive) break;
         if (
@@ -362,6 +502,49 @@ export const runBotTick = internalMutation({
         const cellmate = players.find(
           (p) => p._id !== bot._id && p.alive && p.floor === bot.floor
         );
+
+        // 0. ENFORCER Justice Warrant vs FLAGGED cellmate
+        if (
+          bot.subRole === "ENFORCER" &&
+          !bot.warrantUsedToday &&
+          cellmate &&
+          cellmate.repTier === "FLAGGED"
+        ) {
+          try {
+            matchEnded = await executeIssueWarrantCore(ctx, room, bot, players, now);
+            if (matchEnded) return null;
+            if (!cellmate.alive) {
+              manifest = markVictimManifestGhost(manifest, cellmate);
+              room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
+            }
+          } catch {
+            // Skip if warrant invalid
+          }
+        }
+
+        // 0b. SABOTEUR 1x/match Plate Frame (-25 ENR)
+        if (
+          bot.subRole === "SABOTEUR" &&
+          !bot.frameUsed &&
+          (bot.energy ?? GAME_CONFIG.START_ENERGY) >= GAME_CONFIG.ENERGY_COST_LACE &&
+          Math.random() < 0.7
+        ) {
+          const uneatenFood = (room.tableDishes ?? []).filter(
+            (d) => !d.eaten && !isDrinkDish(d)
+          );
+          if (uneatenFood.length >= 2) {
+            const first = uneatenFood.find((d) => d.ownerId === bot._id) ?? uneatenFood[0];
+            const second = uneatenFood.find((d) => d.id !== first.id);
+            if (second) {
+              try {
+                await executeFrameDishesCore(ctx, room, bot, first.id, second.id, now);
+                manifest = (room.manifest as ManifestEntry[] | undefined) ?? manifest;
+              } catch {
+                // Skip if framing failed
+              }
+            }
+          }
+        }
 
         // 1. Tactical item usage during DROP
         if (bot.itemChargesLeft > 0) {
@@ -396,112 +579,21 @@ export const runBotTick = internalMutation({
               lastAction: bot.lastAction,
             });
           } else if (
-            bot.item === "ZIP_TIES" &&
-            cellmate &&
-            rationsRemaining <= 1 &&
-            bot.hunger < 65 &&
-            Math.random() < 0.55
-          ) {
-            const until = Math.max(
-              room.phaseEndsAt,
-              now + GAME_CONFIG.DROP_FLOOR_MS
-            );
-            bot.itemChargesLeft -= 1;
-            bot.lastAction = "ZIP-TIED CELLMATE";
-            cellmate.restrainedUntil = until;
-            cellmate.panic = clamp(
-              cellmate.panic + GAME_CONFIG.PANIC_ATTACK_GAIN,
-              0,
-              GAME_CONFIG.MAX_PANIC
-            );
-            cellmate.attackedByIdsToday = appendUniqueId(
-              cellmate.attackedByIdsToday,
-              bot._id
-            );
-            cellmate.lastAction = "RESTRAINED";
-
-            const melee = computeMeleeSpot(cellmate);
-            await ctx.db.patch(bot._id, {
-              itemChargesLeft: bot.itemChargesLeft,
-              lastAction: bot.lastAction,
-              posX: melee.x,
-              posY: melee.y,
-              facing: melee.facing,
-              pose: "STRIKE",
-              poseUntil: now + 900,
-            });
-            await ctx.db.patch(cellmate._id, {
-              restrainedUntil: until,
-              panic: cellmate.panic,
-              attackedByIdsToday: cellmate.attackedByIdsToday,
-              lastAction: cellmate.lastAction,
-              pose: "RESTRAINED",
-              poseUntil: until,
-            });
-            await logEvent(ctx, {
-              roomId: room._id,
-              day: room.day,
-              type: "VIOLENCE",
-              text: `${bot.nickname} RESTRAINED ${cellmate.nickname} WITH ZIP-TIES ON ${formatFloorCode(bot.floor)} (${Math.round((until - now) / 1000)}S).`,
-              floor: bot.floor,
-              createdAt: now,
-            });
-          } else if (
-            bot.item === "CROWBAR" &&
-            cellmate &&
-            rationsRemaining <= 1 &&
-            bot.hunger < 55 &&
-            Math.random() < 0.4
-          ) {
-            bot.itemChargesLeft = 0;
-            bot.panic = clamp(
-              bot.panic + GAME_CONFIG.CROWBAR_INTIMIDATE_ATTACKER_PANIC,
-              0,
-              GAME_CONFIG.MAX_PANIC
-            );
-            bot.lastAction = "INTIMIDATED CELLMATE";
-            cellmate.intimidatedUntil = now + GAME_CONFIG.CROWBAR_INTIMIDATE_MS;
-            cellmate.panic = clamp(
-              cellmate.panic + GAME_CONFIG.CROWBAR_INTIMIDATE_VICTIM_PANIC,
-              0,
-              GAME_CONFIG.MAX_PANIC
-            );
-            cellmate.lastAction = "INTIMIDATED";
-
-            const melee = computeMeleeSpot(cellmate);
-            await ctx.db.patch(bot._id, {
-              itemChargesLeft: 0,
-              panic: bot.panic,
-              lastAction: bot.lastAction,
-              posX: melee.x,
-              posY: melee.y,
-              facing: melee.facing,
-              pose: "STRIKE",
-              poseUntil: now + 900,
-            });
-            await ctx.db.patch(cellmate._id, {
-              intimidatedUntil: cellmate.intimidatedUntil,
-              panic: cellmate.panic,
-              lastAction: cellmate.lastAction,
-            });
-            await logEvent(ctx, {
-              roomId: room._id,
-              day: room.day,
-              type: "VIOLENCE",
-              text: `THREAT ON ${formatFloorCode(bot.floor)} — ${bot.nickname} INTIMIDATED ${cellmate.nickname} WITH A CROWBAR (${Math.round(GAME_CONFIG.CROWBAR_INTIMIDATE_MS / 1000)}S).`,
-              floor: bot.floor,
-              createdAt: now,
-            });
-          } else if (
             bot.item === "TAINTED_CAN" &&
             rationsRemaining >= 2 &&
             room.slabFloor < room.totalFloors &&
-            bot.role !== "KEEPER" &&
+            bot.alignment === "RAVAGERS" &&
+            (bot.energy ?? GAME_CONFIG.START_ENERGY) >= GAME_CONFIG.ENERGY_COST_LACE &&
             Math.random() < 0.45
           ) {
             const laced = laceBotTableDish(room, bot);
             if (laced.dish) {
               bot.itemChargesLeft -= 1;
+              bot.energy = clamp(
+                (bot.energy ?? GAME_CONFIG.START_ENERGY) - GAME_CONFIG.ENERGY_COST_LACE,
+                0,
+                GAME_CONFIG.MAX_ENERGY
+              );
               bot.lastAction = `LACED ${laced.dish.label}`;
               const spot = getTablePerimeterSpot(laced.dish.normX, laced.dish.normY);
               bot.posX = spot.x;
@@ -510,6 +602,7 @@ export const runBotTick = internalMutation({
               await ctx.db.patch(room._id, { tableDishes: laced.tableDishes });
               await ctx.db.patch(bot._id, {
                 itemChargesLeft: bot.itemChargesLeft,
+                energy: bot.energy,
                 lastAction: bot.lastAction,
                 posX: spot.x,
                 posY: spot.y,
@@ -517,399 +610,467 @@ export const runBotTick = internalMutation({
                 pose: "EAT",
                 poseUntil: now + 800,
               });
-            } else if (!poisonedNextRation) {
-              bot.itemChargesLeft -= 1;
-              bot.lastAction = "LACED THE SLAB";
-              poisonedNextRation = true;
-              poisonedByPlayerId = bot._id;
-              await ctx.db.patch(room._id, {
-                poisonedNextRation: true,
-                poisonedByPlayerId: bot._id,
-              });
-              await ctx.db.patch(bot._id, {
-                itemChargesLeft: bot.itemChargesLeft,
-                lastAction: bot.lastAction,
-                pose: "EAT",
-                poseUntil: now + 800,
-              });
             }
           }
         }
 
-        // 1b. Occasional SHOVE over the last plate
+        // 1b. V3 Restrained SHOVE (strictly gated by evaluateAttackGate + energy)
         if (
           cellmate &&
           cellmate.alive &&
           !bot.shoveUsedThisDrop &&
-          rationsRemaining === 1 &&
-          bot.hunger < 55 &&
-          bot.hp > 35 &&
-          bot.role !== "KEEPER" &&
-          Math.random() < 0.3
+          bot.hp > 35
         ) {
-          const selfDef = isSelfDefenseAction(bot, cellmate);
-          const recoil =
-            now >= cellmate.restrainedUntil &&
-            cellmate.hp >= GAME_CONFIG.SHOVE_HIGH_HP_THRESHOLD
-              ? GAME_CONFIG.SHOVE_RECOIL_HIGH_HP
-              : GAME_CONFIG.SHOVE_RECOIL_HP;
-          const vicHp = clamp(
-            cellmate.hp - GAME_CONFIG.SHOVE_DROP_DMG,
-            0,
-            GAME_CONFIG.MAX_TEMP_HP
-          );
-          const attkHp = clamp(bot.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
-          const st = getStats(bot);
-          const melee = computeMeleeSpot(cellmate);
-
-          bot.shoveUsedThisDrop = true;
-          bot.hp = attkHp;
-          bot.panic = clamp(
-            bot.panic + GAME_CONFIG.SHOVE_ATTACKER_PANIC,
-            0,
-            GAME_CONFIG.MAX_PANIC
-          );
-          bot.codeBroken = Boolean(bot.codeBroken) || !selfDef;
-          bot.stats = { ...st, damageDealt: st.damageDealt + GAME_CONFIG.SHOVE_DROP_DMG };
-          bot.lastAction = `SHOVED ${cellmate.nickname}`;
-          bot.posX = melee.x;
-          bot.posY = melee.y;
-          bot.facing = melee.facing;
-
-          await ctx.db.patch(bot._id, {
-            shoveUsedThisDrop: true,
-            hp: bot.hp,
-            panic: bot.panic,
-            codeBroken: bot.codeBroken,
-            stats: bot.stats,
-            lastAction: bot.lastAction,
-            posX: melee.x,
-            posY: melee.y,
-            facing: melee.facing,
-            pose: "STRIKE",
-            poseUntil: now + 700,
-          });
-          await logEvent(ctx, {
-            roomId: room._id,
-            day: room.day,
-            type: "VIOLENCE",
-            text: `THUD ON ${formatFloorCode(bot.floor)} — ${bot.nickname} SHOVED ${cellmate.nickname} (-${GAME_CONFIG.SHOVE_DROP_DMG} HP, 2S LOCK, -${recoil} RECOIL).`,
-            floor: bot.floor,
-            createdAt: now,
-          });
-
-          if (vicHp <= 0) {
-            await handleKillAndLoot(
-              ctx,
-              { ...room, manifest, bloodyFloors },
-              bot,
-              cellmate,
-              `SHOVE IMPACT (${bot.nickname})`,
-              now + 1
-            );
-            cellmate.alive = false;
-            cellmate.hp = 0;
-            manifest = markVictimManifestGhost(manifest, cellmate);
-            room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
-            bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
-          } else {
-            const kb = computeShoveKnockback(cellmate);
-            const shovedUntil = now + GAME_CONFIG.SHOVE_KNOCKBACK_MS;
-            cellmate.hp = vicHp;
-            cellmate.panic = clamp(
-              cellmate.panic + GAME_CONFIG.SHOVE_VICTIM_PANIC,
-              0,
-              GAME_CONFIG.MAX_PANIC
-            );
-            cellmate.shovedUntil = shovedUntil;
-            cellmate.posX = kb.x;
-            cellmate.posY = kb.y;
-            cellmate.facing = kb.facing;
-            cellmate.attackedByIdsToday = appendUniqueId(
-              cellmate.attackedByIdsToday,
-              bot._id
-            );
-            cellmate.lastAction = `SHOVED (-${GAME_CONFIG.SHOVE_DROP_DMG} HP)`;
-            await ctx.db.patch(cellmate._id, {
-              hp: cellmate.hp,
-              panic: cellmate.panic,
-              shovedUntil,
-              posX: kb.x,
-              posY: kb.y,
-              facing: kb.facing,
-              pose: "RESTRAINED",
-              poseUntil: shovedUntil,
-              attackedByIdsToday: cellmate.attackedByIdsToday,
-              lastAction: cellmate.lastAction,
-            });
-          }
-
-          if (attkHp <= 0) {
-            bot.alive = false;
-            manifest = markVictimManifestGhost(manifest, bot);
-            room.tableDishes = markVictimDishesGhost(room.tableDishes, bot);
-            await ctx.db.patch(bot._id, {
-              hp: 0,
-              alive: false,
-              pendingThermal: false,
-              lastAction: "COLLAPSED",
-              deathReason: "SHOVE RECOIL COLLAPSE",
-            });
-            await ctx.db.patch(room._id, { manifest, tableDishes: room.tableDishes });
-            await logEvent(ctx, {
-              roomId: room._id,
-              day: room.day,
-              type: "DEATH",
-              text: `FLATLINE DETECTED — ${formatFloorCode(bot.floor)} // ${bot.nickname} COLLAPSED FROM RECOIL.`,
-              floor: bot.floor,
-              createdAt: now + 2,
-            });
-          }
-
-          matchEnded = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
-          if (matchEnded) return null;
-          if (!bot.alive) continue;
-        }
-
-        // 2. Smart 2D Dish Ration consumption / hoarding / scraping
-        const isGlutton = bot.role === "GLUTTON";
-        const isKeeper = bot.role === "KEEPER";
-        const wantsRation =
-          (isGlutton && (bot.gluttonQuota ?? 0) < GAME_CONFIG.GLUTTON_QUOTA && bot.hunger < 100) ||
-          bot.hunger < 75 ||
-          (!isKeeper && bot.hunger < 90 && Math.random() < 0.35);
-
-        const ownPlateOnSlab =
-          room.tableDishes && room.tableDishes.length > 0
-            ? room.tableDishes.some((d) => !d.eaten && d.ownerId === bot._id)
-            : manifest.some(
-                (m) => m.status === "ON_SLAB" && m.ownerId === bot._id
-              );
-        const canEatClean = !isKeeper || ownPlateOnSlab || bot.hunger <= 35;
-
-        if (rationsRemaining > 0 && wantsRation && bot.hunger < GAME_CONFIG.MAX_HUNGER && canEatClean) {
-          const preferOwn = !isGlutton;
-          const { tableDishes: nextDishes, dish, index } = consumeBotTableDish(
+          const gate = evaluateAttackGate(
             room,
             bot,
-            preferOwn
+            cellmate,
+            GAME_CONFIG.ENERGY_COST_SHOVE
           );
-          const dishPoisoned = Boolean(dish?.poisoned);
-          const globalPoisoned = Boolean(poisonedNextRation);
-          const gotPoisoned = dishPoisoned || globalPoisoned;
+          const hasEnergy =
+            (bot.energy ?? GAME_CONFIG.START_ENERGY) >= gate.energyCost;
+          const wantsShove =
+            gate.allowed &&
+            hasEnergy &&
+            ((gate.reason === "PROVEN JUSTICE" && Math.random() < 0.45) ||
+              (gate.reason === "GRUDGE TOKEN" && Math.random() < 0.5) ||
+              (gate.reason === "STARVATION RAGE" &&
+                bot.alignment === "RAVAGERS" &&
+                rationsRemaining <= 2 &&
+                Math.random() < 0.35) ||
+              (gate.isAmbush && Math.random() < 0.25));
 
-          let isOwnDish = false;
-          let isRivalDish = false;
-          let rivalOwnerId: PlayerId | undefined;
-          let dishLabel = "RATION PLATE";
-          let baseHungerGain: number = GAME_CONFIG.RATION_HUNGER_GAIN;
-          let hpGain = 0;
-          let panicDelta = 0;
+          if (wantsShove) {
+            const recoil =
+              now >= cellmate.restrainedUntil &&
+              cellmate.hp >= GAME_CONFIG.SHOVE_HIGH_HP_THRESHOLD
+                ? GAME_CONFIG.SHOVE_RECOIL_HIGH_HP
+                : GAME_CONFIG.SHOVE_RECOIL_HP;
+            const vicHp = clamp(
+              cellmate.hp - GAME_CONFIG.SHOVE_DROP_DMG,
+              0,
+              GAME_CONFIG.MAX_TEMP_HP
+            );
+            const attkHp = clamp(bot.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
+            const st = getStats(bot);
+            const melee = computeMeleeSpot(cellmate);
 
-          if (dish && index !== -1) {
-            manifest = syncManifestForDish(manifest, index, bot.floor);
-            dishLabel = dish.label;
-            baseHungerGain = dish.hungerGain;
-            hpGain = dish.hpGain;
-            panicDelta = dish.panicDelta;
-            if (dish.ownerId === bot._id) {
-              isOwnDish = true;
-            } else if (dish.ownerId) {
-              isRivalDish = true;
-              rivalOwnerId = dish.ownerId;
-            }
-          } else {
-            const consumed = consumeManifestPlate(manifest, bot, preferOwn);
-            manifest = consumed.updated;
-            isOwnDish = consumed.isOwnPlate;
-            isRivalDish = consumed.isRivalPlate;
-            rivalOwnerId = consumed.plate?.ownerId;
-            if (consumed.plate) dishLabel = getPlateLabel(consumed.plate.plateId);
-          }
-
-          rationsRemaining =
-            nextDishes && nextDishes.length > 0
-              ? nextDishes.filter((d) => !d.eaten).length
-              : Math.max(0, rationsRemaining - 1);
-          if (globalPoisoned) {
-            poisonedNextRation = false;
-            poisonedByPlayerId = undefined;
-          }
-          if (gotPoisoned) {
-            bot.poisonedPending = true;
-          }
-
-          const ownPlateBonus =
-            GAME_CONFIG.OWN_PLATE_HUNGER_GAIN - GAME_CONFIG.RATION_HUNGER_GAIN;
-          const totalHungerGain = baseHungerGain + (isOwnDish ? ownPlateBonus : 0);
-          bot.hunger = clamp(bot.hunger + totalHungerGain, 0, GAME_CONFIG.MAX_HUNGER);
-          if (hpGain > 0 && bot.hp < GAME_CONFIG.MAX_HP) {
-            bot.hp = Math.min(GAME_CONFIG.MAX_HP, bot.hp + hpGain);
-          }
-          bot.panic = clamp(bot.panic + panicDelta, 0, GAME_CONFIG.MAX_PANIC);
-
-          if (isOwnDish) {
+            bot.shoveUsedThisDrop = true;
+            bot.hp = attkHp;
+            bot.energy = clamp(
+              (bot.energy ?? GAME_CONFIG.START_ENERGY) - gate.energyCost,
+              0,
+              GAME_CONFIG.MAX_ENERGY
+            );
+            bot.trust = clamp(
+              (bot.trust ?? GAME_CONFIG.START_TRUST) - gate.trustPenalty,
+              0,
+              GAME_CONFIG.MAX_TRUST
+            );
             bot.panic = clamp(
-              bot.panic - GAME_CONFIG.OWN_PLATE_PANIC_RELIEF,
+              bot.panic + GAME_CONFIG.SHOVE_ATTACKER_PANIC,
               0,
               GAME_CONFIG.MAX_PANIC
             );
-            bot.lastAction = "ATE OWN DISH";
-          } else if (isRivalDish && rivalOwnerId) {
-            bot.codeBroken = true;
-            if (isGlutton) bot.gluttonQuota = (bot.gluttonQuota ?? 0) + 1;
-            bot.lastAction = "ATE RIVAL DISH";
+            if (gate.isUnprovoked) {
+              bot.unprovokedStrikes = (bot.unprovokedStrikes ?? 0) + 1;
+              bot.codeBroken = true;
+            }
+            if (gate.isAmbush) {
+              bot.hostileActs = (bot.hostileActs ?? 0) + 1;
+              room.totalHostileActs = (room.totalHostileActs ?? 0) + 1;
+              bot.bloodStained = true;
+              bot.repTier = "FLAGGED";
+              bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+              await ctx.db.patch(room._id, {
+                totalHostileActs: room.totalHostileActs,
+                bloodyFloors,
+              });
+            }
+            bot.stats = {
+              ...st,
+              damageDealt: st.damageDealt + GAME_CONFIG.SHOVE_DROP_DMG,
+            };
+            bot.lastAction = gate.isAmbush
+              ? `AMBUSHED ${cellmate.nickname}`
+              : `SHOVED ${cellmate.nickname}`;
+            bot.posX = melee.x;
+            bot.posY = melee.y;
+            bot.facing = melee.facing;
+
+            await ctx.db.patch(bot._id, {
+              shoveUsedThisDrop: true,
+              hp: bot.hp,
+              energy: bot.energy,
+              trust: bot.trust,
+              panic: bot.panic,
+              unprovokedStrikes: bot.unprovokedStrikes ?? 0,
+              hostileActs: bot.hostileActs ?? 0,
+              bloodStained: Boolean(bot.bloodStained),
+              repTier: bot.repTier ?? "CLEAN",
+              codeBroken: bot.codeBroken,
+              stats: bot.stats,
+              lastAction: bot.lastAction,
+              posX: melee.x,
+              posY: melee.y,
+              facing: melee.facing,
+              pose: "STRIKE",
+              poseUntil: now + 700,
+            });
             await logEvent(ctx, {
               roomId: room._id,
               day: room.day,
-              type: "ALARM",
-              text: `THEFT RECEIPT // YOUR ${dishLabel} WAS EATEN ON ${formatFloorCode(bot.floor)}.`,
+              type: "VIOLENCE",
+              text: `${gate.isAmbush ? "AMBUSH" : "THUD"} ON ${formatFloorCode(bot.floor)} — ${bot.nickname} SHOVED ${cellmate.nickname} (-${GAME_CONFIG.SHOVE_DROP_DMG} HP, ${gate.reason}, -${recoil} RECOIL).`,
               floor: bot.floor,
-              visibleOnlyTo: rivalOwnerId,
-              createdAt: now + 1,
+              createdAt: now,
             });
-          } else {
-            bot.panic = clamp(bot.panic + 10, 0, GAME_CONFIG.MAX_PANIC);
-            bot.lastAction = "ATE EMPTY SEAT DISH";
-          }
 
-          const spot = dish ? getTablePerimeterSpot(dish.normX, dish.normY) : null;
-          if (spot) {
+            if (vicHp <= 0) {
+              await handleKillAndLoot(
+                ctx,
+                { ...room, manifest, bloodyFloors },
+                bot,
+                cellmate,
+                `SHOVE IMPACT (${bot.nickname})`,
+                now + 1
+              );
+              cellmate.alive = false;
+              cellmate.hp = 0;
+              manifest = markVictimManifestGhost(manifest, cellmate);
+              room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
+              bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+            } else {
+              const kb = computeShoveKnockback(cellmate);
+              const shovedUntil = now + GAME_CONFIG.SHOVE_KNOCKBACK_MS;
+              cellmate.hp = vicHp;
+              cellmate.panic = clamp(
+                cellmate.panic + GAME_CONFIG.SHOVE_VICTIM_PANIC,
+                0,
+                GAME_CONFIG.MAX_PANIC
+              );
+              cellmate.shovedUntil = shovedUntil;
+              cellmate.posX = kb.x;
+              cellmate.posY = kb.y;
+              cellmate.facing = kb.facing;
+              cellmate.attackedByIdsToday = appendUniqueId(
+                cellmate.attackedByIdsToday,
+                bot._id
+              );
+              if (gate.isUnprovoked || gate.isAmbush) {
+                cellmate.grudgeTargetIds = appendUniqueId(
+                  cellmate.grudgeTargetIds,
+                  bot._id
+                );
+              }
+              cellmate.lastAction = `SHOVED (-${GAME_CONFIG.SHOVE_DROP_DMG} HP)`;
+              await ctx.db.patch(cellmate._id, {
+                hp: cellmate.hp,
+                panic: cellmate.panic,
+                shovedUntil,
+                posX: kb.x,
+                posY: kb.y,
+                facing: kb.facing,
+                pose: "RESTRAINED",
+                poseUntil: shovedUntil,
+                attackedByIdsToday: cellmate.attackedByIdsToday,
+                grudgeTargetIds: cellmate.grudgeTargetIds ?? [],
+                lastAction: cellmate.lastAction,
+              });
+            }
+
+            if (attkHp <= 0) {
+              bot.alive = false;
+              manifest = markVictimManifestGhost(manifest, bot);
+              room.tableDishes = markVictimDishesGhost(room.tableDishes, bot);
+              await ctx.db.patch(bot._id, {
+                hp: 0,
+                alive: false,
+                pendingThermal: false,
+                lastAction: "COLLAPSED",
+                deathReason: "SHOVE RECOIL COLLAPSE",
+              });
+              await ctx.db.patch(room._id, { manifest, tableDishes: room.tableDishes });
+              await logEvent(ctx, {
+                roomId: room._id,
+                day: room.day,
+                type: "DEATH",
+                text: `FLATLINE DETECTED — ${formatFloorCode(bot.floor)} // ${bot.nickname} COLLAPSED FROM RECOIL.`,
+                floor: bot.floor,
+                createdAt: now + 2,
+              });
+            }
+
+            matchEnded = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
+            if (matchEnded) return null;
+            if (!bot.alive) continue;
+          }
+        }
+
+        // 2a. Grab scarce hub Drink when energy < 55
+        if (
+          (bot.energy ?? GAME_CONFIG.START_ENERGY) < 55 &&
+          (room.tableDishes ?? []).some((d) => !d.eaten && isDrinkDish(d))
+        ) {
+          const drank = consumeBotTableDish(room, bot, "DRINK");
+          if (drank.dish) {
+            const potency = calcDrinkPotencyPct(room.slabFloor, room.totalFloors) / 100;
+            const enrGain = Math.round((drank.dish.energyGain ?? 0) * potency);
+            const hpGain = Math.round((drank.dish.hpGain ?? 0) * potency);
+            const trGain = Math.round((drank.dish.trustDelta ?? 0) * potency);
+            bot.energy = clamp(
+              (bot.energy ?? GAME_CONFIG.START_ENERGY) + enrGain,
+              0,
+              GAME_CONFIG.MAX_ENERGY
+            );
+            bot.hp = hpGain > 0 ? Math.min(GAME_CONFIG.MAX_TEMP_HP, bot.hp + hpGain) : bot.hp;
+            bot.trust = clamp(
+              (bot.trust ?? GAME_CONFIG.START_TRUST) + trGain,
+              0,
+              GAME_CONFIG.MAX_TRUST
+            );
+            if (drank.dish.poisoned) bot.poisonedPending = true;
+            bot.lastAction = `DRANK ${drank.dish.label}`;
+            const spot = getTablePerimeterSpot(drank.dish.normX, drank.dish.normY);
             bot.posX = spot.x;
             bot.posY = spot.y;
             bot.facing = spot.facing;
+            rationsRemaining = (drank.tableDishes ?? []).filter((d) => !d.eaten).length;
+            await ctx.db.patch(room._id, {
+              rationsRemaining,
+              tableDishes: drank.tableDishes,
+            });
+            await ctx.db.patch(bot._id, {
+              energy: bot.energy,
+              hp: bot.hp,
+              trust: bot.trust,
+              poisonedPending: bot.poisonedPending,
+              lastAction: bot.lastAction,
+              posX: spot.x,
+              posY: spot.y,
+              facing: spot.facing,
+              pose: "EAT",
+              poseUntil: now + 900,
+            });
           }
+        }
 
-          await ctx.db.patch(room._id, {
-            rationsRemaining,
-            manifest,
-            tableDishes: nextDishes,
-            poisonedNextRation,
-            poisonedByPlayerId,
-          });
-          await ctx.db.patch(bot._id, {
-            hunger: bot.hunger,
-            hp: bot.hp,
-            panic: bot.panic,
-            poisonedPending: bot.poisonedPending,
-            codeBroken: bot.codeBroken,
-            gluttonQuota: bot.gluttonQuota,
-            lastAction: bot.lastAction,
-            posX: bot.posX,
-            posY: bot.posY,
-            facing: bot.facing,
-            pose: "EAT",
-            poseUntil: now + 1400,
-          });
+        // 2b. V3 Circular Banquet Plate choice (ORDER = own first, RAVAGERS = steal for quota)
+        const isGlutton = bot.subRole === "GLUTTON" || bot.role === "GLUTTON";
+        const isRavager = bot.alignment === "RAVAGERS";
+        const needsHostileQuota = isRavager && (bot.hostileActs ?? 0) < 2;
+        const ownPlateOnSlab = (room.tableDishes ?? []).some(
+          (d) => !d.eaten && !isDrinkDish(d) && d.ownerId === bot._id
+        );
+        const rivalPlateOnSlab = (room.tableDishes ?? []).some(
+          (d) => !d.eaten && !isDrinkDish(d) && d.ownerId && d.ownerId !== bot._id
+        );
+        const anyEmptyFood = (room.tableDishes ?? []).some(
+          (d) => !d.eaten && !isDrinkDish(d) && !d.ownerId
+        );
+
+        let eatMode: "OWN" | "RIVAL" | "FOOD_ANY" | null = null;
+        if (bot.hunger < GAME_CONFIG.MAX_HUNGER) {
+          if (isRavager && rivalPlateOnSlab && (isGlutton || needsHostileQuota || Math.random() < 0.55)) {
+            eatMode = "RIVAL";
+          } else if (ownPlateOnSlab) {
+            eatMode = "OWN";
+          } else if (anyEmptyFood && bot.hunger < 75) {
+            eatMode = "FOOD_ANY";
+          } else if (rivalPlateOnSlab && bot.hunger < 35) {
+            eatMode = "RIVAL";
+          }
+        }
+
+        if (eatMode && rationsRemaining > 0) {
+          const { tableDishes: nextDishes, dish, index } = consumeBotTableDish(
+            room,
+            bot,
+            eatMode
+          );
+          if (dish && index !== -1) {
+            const dishPoisoned = Boolean(dish.poisoned);
+            const globalPoisoned = Boolean(poisonedNextRation);
+            const gotPoisoned = dishPoisoned || globalPoisoned;
+            manifest = syncManifestForDish(manifest, index, bot.floor);
+            const isOwnDish = dish.ownerId === bot._id;
+            const isRivalDish = Boolean(dish.ownerId && dish.ownerId !== bot._id);
+            const rivalOwnerId = isRivalDish ? dish.ownerId : undefined;
+            rationsRemaining = (nextDishes ?? []).filter((d) => !d.eaten).length;
+            if (globalPoisoned) {
+              poisonedNextRation = false;
+              poisonedByPlayerId = undefined;
+            }
+            if (gotPoisoned) bot.poisonedPending = true;
+
+            let energyGain = 0;
+            let hpGain = 0;
+            let trustDelta = 0;
+            if (isOwnDish) {
+              const honestBonus = bot.subRole === "HONEST_HAND";
+              hpGain = GAME_CONFIG.OWN_PLATE_HP_GAIN;
+              energyGain = GAME_CONFIG.OWN_PLATE_ENERGY_GAIN + (honestBonus ? 5 : 0);
+              trustDelta = GAME_CONFIG.OWN_PLATE_TRUST_GAIN + (honestBonus ? 4 : 0);
+              bot.panic = clamp(bot.panic - GAME_CONFIG.OWN_PLATE_PANIC_RELIEF, 0, GAME_CONFIG.MAX_PANIC);
+              bot.lastAction = "ATE OWN DISH";
+            } else if (isRivalDish && rivalOwnerId) {
+              hpGain = GAME_CONFIG.OVEREAT_HP_GAIN;
+              energyGain =
+                (isRavager
+                  ? GAME_CONFIG.OVEREAT_RAVAGER_ENERGY
+                  : GAME_CONFIG.OVEREAT_ORDER_ENERGY) + (isGlutton ? 15 : 0);
+              trustDelta = isGlutton
+                ? -GAME_CONFIG.TRUST_GLUTTON_STEAL_PENALTY
+                : -GAME_CONFIG.TRUST_STEAL_PENALTY;
+              bot.codeBroken = true;
+              bot.hostileActs = (bot.hostileActs ?? 0) + 1;
+              room.totalHostileActs = (room.totalHostileActs ?? 0) + 1;
+              if (isGlutton) bot.gluttonQuota = (bot.gluttonQuota ?? 0) + 1;
+              bot.lastAction = "ATE RIVAL DISH";
+            } else {
+              hpGain = GAME_CONFIG.OWN_PLATE_HP_GAIN;
+              energyGain = GAME_CONFIG.OWN_PLATE_ENERGY_GAIN;
+              bot.panic = clamp(bot.panic + 10, 0, GAME_CONFIG.MAX_PANIC);
+              bot.lastAction = "ATE EMPTY SEAT DISH";
+            }
+
+            const hpCap = isRivalDish ? GAME_CONFIG.MAX_TEMP_HP : GAME_CONFIG.MAX_HP;
+            bot.hp = hpGain > 0 && bot.hp < hpCap ? Math.min(hpCap, bot.hp + hpGain) : bot.hp;
+            bot.hunger = clamp(bot.hunger + GAME_CONFIG.OWN_PLATE_HUNGER_GAIN, 0, GAME_CONFIG.MAX_HUNGER);
+            bot.energy = clamp((bot.energy ?? GAME_CONFIG.START_ENERGY) + energyGain, 0, GAME_CONFIG.MAX_ENERGY);
+            bot.trust = clamp((bot.trust ?? GAME_CONFIG.START_TRUST) + trustDelta, 0, GAME_CONFIG.MAX_TRUST);
+
+            const spot = getTablePerimeterSpot(dish.normX, dish.normY);
+            bot.posX = spot.x;
+            bot.posY = spot.y;
+            bot.facing = spot.facing;
+
+            await ctx.db.patch(room._id, {
+              rationsRemaining,
+              manifest,
+              tableDishes: nextDishes,
+              poisonedNextRation,
+              poisonedByPlayerId,
+              totalHostileActs: room.totalHostileActs ?? 0,
+            });
+            await ctx.db.patch(bot._id, {
+              hunger: bot.hunger,
+              hp: bot.hp,
+              energy: bot.energy,
+              trust: bot.trust,
+              panic: bot.panic,
+              poisonedPending: bot.poisonedPending,
+              codeBroken: bot.codeBroken,
+              gluttonQuota: bot.gluttonQuota,
+              hostileActs: bot.hostileActs ?? 0,
+              lastAction: bot.lastAction,
+              posX: bot.posX,
+              posY: bot.posY,
+              facing: bot.facing,
+              pose: "EAT",
+              poseUntil: now + 1400,
+            });
+
+            if (isRivalDish && rivalOwnerId) {
+              await applyDishTheftSideEffects(
+                ctx,
+                room,
+                bot,
+                rivalOwnerId,
+                dish.label,
+                players,
+                now,
+                "VANISHED"
+              );
+            }
+          }
         } else if (
           rationsRemaining > 1 &&
           !bot.pendingThermal &&
-          !isKeeper &&
-          bot.hp > 30 &&
-          ((isGlutton && (bot.gluttonQuota ?? 0) < GAME_CONFIG.GLUTTON_QUOTA && Math.random() < 0.45) ||
-            (bot.pocketRations === 0 && Math.random() < 0.14))
+          isRavager &&
+          bot.hp > 45 &&
+          bot.pocketRations === 0 &&
+          Math.random() < (isGlutton ? 0.35 : 0.14)
         ) {
-          // Hoard unsealed extra dish -> arms Thermal Containment Override (no flat -10 HP drop)
+          // Tactical pocket-hoard of a FOOD plate -> arms Thermal Containment Override
           const { tableDishes: nextDishes, dish, index } = consumeBotTableDish(
             room,
             bot,
-            false
+            "RIVAL"
           );
-          const dishPoisoned = Boolean(dish?.poisoned);
-          const globalPoisoned = Boolean(poisonedNextRation);
-          const gotPoisoned = dishPoisoned || globalPoisoned;
-
-          let isRivalDish = false;
-          let rivalOwnerId: PlayerId | undefined;
-          let dishLabel = "RATION PLATE";
-
           if (dish && index !== -1) {
+            const globalPoisoned = Boolean(poisonedNextRation);
+            const gotPoisoned = Boolean(dish.poisoned) || globalPoisoned;
             manifest = syncManifestForDish(manifest, index, bot.floor);
-            dishLabel = dish.label;
-            if (dish.ownerId && dish.ownerId !== bot._id) {
-              isRivalDish = true;
-              rivalOwnerId = dish.ownerId;
+            const rivalOwnerId =
+              dish.ownerId && dish.ownerId !== bot._id ? dish.ownerId : undefined;
+            rationsRemaining = (nextDishes ?? []).filter((d) => !d.eaten).length;
+            if (globalPoisoned) {
+              poisonedNextRation = false;
+              poisonedByPlayerId = undefined;
             }
-          } else {
-            const consumed = consumeManifestPlate(manifest, bot, false);
-            manifest = consumed.updated;
-            isRivalDish = consumed.isRivalPlate;
-            rivalOwnerId = consumed.plate?.ownerId;
-            if (consumed.plate) dishLabel = getPlateLabel(consumed.plate.plateId);
-          }
+            if (gotPoisoned) bot.poisonedPending = true;
 
-          rationsRemaining =
-            nextDishes && nextDishes.length > 0
-              ? nextDishes.filter((d) => !d.eaten).length
-              : Math.max(0, rationsRemaining - 1);
-          if (globalPoisoned) {
-            poisonedNextRation = false;
-            poisonedByPlayerId = undefined;
-          }
-          if (gotPoisoned) {
-            bot.poisonedPending = true;
-          }
-          const spot = dish ? getTablePerimeterSpot(dish.normX, dish.normY) : null;
-          if (spot) {
+            const spot = getTablePerimeterSpot(dish.normX, dish.normY);
             bot.posX = spot.x;
             bot.posY = spot.y;
             bot.facing = spot.facing;
-          }
-          const st = getStats(bot);
-          bot.pendingThermal = true;
-          bot.weightPenalty = true;
-          bot.stats = { ...st, hoardsTriggered: st.hoardsTriggered + 1 };
-          bot.lastAction = "STASHED UNSEALED PLATE";
+            const st = getStats(bot);
+            bot.pendingThermal = true;
+            bot.weightPenalty = true;
+            if (rivalOwnerId) bot.codeBroken = true;
+            bot.stats = { ...st, hoardsTriggered: st.hoardsTriggered + 1 };
+            bot.lastAction = "STASHED UNSEALED PLATE";
 
-          if (isRivalDish && rivalOwnerId) {
-            bot.codeBroken = true;
+            await ctx.db.patch(room._id, {
+              rationsRemaining,
+              manifest,
+              tableDishes: nextDishes,
+              poisonedNextRation,
+              poisonedByPlayerId,
+              weightAlarmFloor: bot.floor,
+              weightAlarmAt: now,
+            });
+            await ctx.db.patch(bot._id, {
+              pendingThermal: true,
+              weightPenalty: true,
+              codeBroken: bot.codeBroken,
+              poisonedPending: bot.poisonedPending,
+              stats: bot.stats,
+              lastAction: bot.lastAction,
+              posX: bot.posX,
+              posY: bot.posY,
+              facing: bot.facing,
+              pose: "EAT",
+              poseUntil: now + 1100,
+            });
+
+            if (rivalOwnerId) {
+              await applyDishTheftSideEffects(
+                ctx,
+                room,
+                bot,
+                rivalOwnerId,
+                dish.label,
+                players,
+                now,
+                "PULLED"
+              );
+            }
             await logEvent(ctx, {
               roomId: room._id,
               day: room.day,
               type: "ALARM",
-              text: `THEFT RECEIPT // YOUR ${dishLabel} WAS PULLED FROM ${formatFloorCode(bot.floor)}.`,
+              text: `WEIGHT-SENSOR SPIKE ON ${formatFloorCode(bot.floor)} // UNSEALED PLATE DETECTED — THERMAL OVERRIDE ARMED FOR LOCKDOWN.`,
               floor: bot.floor,
-              visibleOnlyTo: rivalOwnerId,
-              createdAt: now + 1,
+              createdAt: now,
             });
           }
-
-          await ctx.db.patch(room._id, {
-            rationsRemaining,
-            manifest,
-            tableDishes: nextDishes,
-            poisonedNextRation,
-            poisonedByPlayerId,
-            weightAlarmFloor: bot.floor,
-            weightAlarmAt: now,
-          });
-          await ctx.db.patch(bot._id, {
-            pendingThermal: true,
-            weightPenalty: true,
-            codeBroken: bot.codeBroken,
-            poisonedPending: bot.poisonedPending,
-            stats: bot.stats,
-            lastAction: bot.lastAction,
-            posX: bot.posX,
-            posY: bot.posY,
-            facing: bot.facing,
-            pose: "EAT",
-            poseUntil: now + 1100,
-          });
-          await logEvent(ctx, {
-            roomId: room._id,
-            day: room.day,
-            type: "ALARM",
-            text: `WEIGHT-SENSOR SPIKE ON ${formatFloorCode(bot.floor)} // UNSEALED PLATE DETECTED — THERMAL OVERRIDE ARMED FOR LOCKDOWN.`,
-            floor: bot.floor,
-            createdAt: now,
-          });
         } else if (
           rationsRemaining === 0 &&
           scrapedFloor !== bot.floor &&
           bot.hunger < 75
         ) {
-          // Empty Slab -> SCRAPE TRAY!
           const crowbarBonus =
             bot.item === "CROWBAR" && bot.itemChargesLeft > 0
               ? GAME_CONFIG.SCRAPE_CROWBAR_BONUS
@@ -919,11 +1080,7 @@ export const runBotTick = internalMutation({
           const scrapeSpot = getTablePerimeterSpot(0, 0.45);
           scrapedFloor = bot.floor;
           bot.hunger = clamp(bot.hunger + hungerGain, 0, GAME_CONFIG.MAX_HUNGER);
-          bot.panic = clamp(
-            bot.panic + GAME_CONFIG.SCRAPE_PANIC_GAIN,
-            0,
-            GAME_CONFIG.MAX_PANIC
-          );
+          bot.panic = clamp(bot.panic + GAME_CONFIG.SCRAPE_PANIC_GAIN, 0, GAME_CONFIG.MAX_PANIC);
           bot.posX = scrapeSpot.x;
           bot.posY = scrapeSpot.y;
           bot.facing = scrapeSpot.facing;
@@ -943,73 +1100,70 @@ export const runBotTick = internalMutation({
           });
         }
 
-        // 3. Contraband Tray decision (non-Smugglers only)
-        const urgency = room.smugglerDeliveries >= 1 ? 0.5 : 0;
-        const contrabandBreachChance =
-          Math.min(0.85, (bot.hp < 70 || bot.hunger < 40 ? 0.35 : 0.15) + urgency);
+        // 3. Contraband Tray (ONLY when smugglerEnabled && N >= 10)
         if (
+          smugglerActive &&
           contrabandIntact &&
           bot.alive &&
-          bot.role !== "SMUGGLER" &&
-          Math.random() < contrabandBreachChance
+          bot.subRole !== "SMUGGLER"
         ) {
-          contrabandIntact = false;
-          const st = getStats(bot);
-          const healedHp =
-            bot.hp < GAME_CONFIG.MAX_HP
-              ? Math.min(
-                  GAME_CONFIG.MAX_HP,
-                  bot.hp + GAME_CONFIG.CONTRA_BREACH_HP
-                )
-              : bot.hp;
-          bot.hp = healedHp;
-          bot.panic = clamp(
-            bot.panic + GAME_CONFIG.CONTRA_BREACH_PANIC,
-            0,
-            GAME_CONFIG.MAX_PANIC
+          const urgency = room.smugglerDeliveries >= 1 ? 0.5 : 0;
+          const contrabandBreachChance = Math.min(
+            0.85,
+            (bot.hp < 70 || bot.hunger < 40 ? 0.35 : 0.15) + urgency
           );
-          bot.pocketRations += 1;
-          bot.weightPenalty = true;
-          bot.stats = { ...st, traysBreached: st.traysBreached + 1 };
-          bot.lastAction = "BREACHED CONTRABAND";
+          if (Math.random() < contrabandBreachChance) {
+            contrabandIntact = false;
+            const st = getStats(bot);
+            const healedHp =
+              bot.hp < GAME_CONFIG.MAX_HP
+                ? Math.min(GAME_CONFIG.MAX_HP, bot.hp + GAME_CONFIG.CONTRA_BREACH_HP)
+                : bot.hp;
+            bot.hp = healedHp;
+            bot.panic = clamp(bot.panic + GAME_CONFIG.CONTRA_BREACH_PANIC, 0, GAME_CONFIG.MAX_PANIC);
+            bot.pocketRations += 1;
+            bot.weightPenalty = true;
+            bot.stats = { ...st, traysBreached: st.traysBreached + 1 };
+            bot.lastAction = "BREACHED CONTRABAND";
 
-          await ctx.db.patch(room._id, {
-            contrabandIntact: false,
-            contrabandBreachedFloor: bot.floor,
-            contrabandBreachedBy: bot.nickname,
-          });
-          const clocheSpot = getTablePerimeterSpot(0, 0.25);
-          await ctx.db.patch(bot._id, {
-            hp: bot.hp,
-            panic: bot.panic,
-            pocketRations: bot.pocketRations,
-            weightPenalty: true,
-            stats: bot.stats,
-            lastAction: bot.lastAction,
-            posX: clocheSpot.x,
-            posY: clocheSpot.y,
-            facing: clocheSpot.facing,
-            pose: "EAT",
-            poseUntil: now + 1100,
-          });
-          for (const mate of players) {
-            if (mate._id !== bot._id && mate.alive && mate.floor === bot.floor) {
-              mate.panic = clamp(
-                mate.panic + GAME_CONFIG.CONTRA_BREACH_CELLMATE_PANIC,
-                0,
-                GAME_CONFIG.MAX_PANIC
-              );
-              await ctx.db.patch(mate._id, { panic: mate.panic });
+            await ctx.db.patch(room._id, {
+              contrabandIntact: false,
+              contrabandBreachedFloor: bot.floor,
+              contrabandBreachedBy: bot.nickname,
+            });
+            const clocheSpot = getTablePerimeterSpot(0, 0.25);
+            await ctx.db.patch(bot._id, {
+              hp: bot.hp,
+              panic: bot.panic,
+              pocketRations: bot.pocketRations,
+              weightPenalty: true,
+              stats: bot.stats,
+              lastAction: bot.lastAction,
+              posX: clocheSpot.x,
+              posY: clocheSpot.y,
+              facing: clocheSpot.facing,
+              pose: "EAT",
+              poseUntil: now + 1100,
+            });
+            for (const mate of players) {
+              if (mate._id !== bot._id && mate.alive && mate.floor === bot.floor) {
+                mate.panic = clamp(
+                  mate.panic + GAME_CONFIG.CONTRA_BREACH_CELLMATE_PANIC,
+                  0,
+                  GAME_CONFIG.MAX_PANIC
+                );
+                await ctx.db.patch(mate._id, { panic: mate.panic });
+              }
             }
+            await logEvent(ctx, {
+              roomId: room._id,
+              day: room.day,
+              type: "BREACH",
+              text: `CONTRABAND TRAY BREACHED ON ${formatFloorCode(bot.floor)} BY ${bot.nickname} (+${GAME_CONFIG.CONTRA_BREACH_HP} HP, +1 SEALED RATION, +${GAME_CONFIG.CONTRA_BREACH_PANIC} PANIC).`,
+              floor: bot.floor,
+              createdAt: now + 2,
+            });
           }
-          await logEvent(ctx, {
-            roomId: room._id,
-            day: room.day,
-            type: "BREACH",
-            text: `CONTRABAND TRAY BREACHED ON ${formatFloorCode(bot.floor)} BY ${bot.nickname} (+${GAME_CONFIG.CONTRA_BREACH_HP} HP, +1 SEALED RATION, +${GAME_CONFIG.CONTRA_BREACH_PANIC} PANIC).`,
-            floor: bot.floor,
-            createdAt: now + 2,
-          });
         }
       }
 
@@ -1021,6 +1175,7 @@ export const runBotTick = internalMutation({
 
     // LOCKDOWN phase bot actions
     const aliveBots = players.filter((p) => p.isBot && p.alive);
+    await processBotPacts(ctx, room, players, aliveBots, now, 0);
     const thermalMode = getThermalMode(room.day);
 
     for (const bot of aliveBots) {
@@ -1030,7 +1185,7 @@ export const runBotTick = internalMutation({
       if (bot.pendingThermal) {
         let choice: "DUMP" | "FORCE_EAT" | "SEAL" = "DUMP";
         if (
-          bot.role === "GLUTTON" &&
+          (bot.subRole === "GLUTTON" || bot.role === "GLUTTON") &&
           (bot.gluttonQuota ?? 0) < GAME_CONFIG.GLUTTON_QUOTA &&
           bot.hp > 20
         ) {
@@ -1038,10 +1193,10 @@ export const runBotTick = internalMutation({
         } else if (bot.hunger <= 45 && bot.hp > 15) {
           choice = "FORCE_EAT";
         } else if (
-          bot.role !== "KEEPER" &&
+          bot.alignment === "RAVAGERS" &&
           bot.hp > 45 &&
           bot.pocketRations === 0 &&
-          Math.random() < (thermalMode === "SCORCH" ? 0.3 : 0.25)
+          Math.random() < (thermalMode === "SCORCH" ? 0.35 : 0.25)
         ) {
           choice = "SEAL";
         } else if (bot.hunger <= 65 && bot.hp > 25 && Math.random() < 0.5) {
@@ -1051,7 +1206,6 @@ export const runBotTick = internalMutation({
         }
 
         await resolveThermalForPlayer(ctx, room, bot, players, choice, now);
-        // Refresh player array to reflect death/ration transfer accurately
         players = await ctx.db
           .query("players")
           .withIndex("by_room", (q) => q.eq("roomId", room._id))
@@ -1110,13 +1264,22 @@ export const runBotTick = internalMutation({
         });
       }
 
-      // 4. Free PASS RATION DOWN (especially generous/KEEPER bots)
+      // 4. Free PASS RATION DOWN (prioritize honoring SEND_DRINK pact for ORDER)
+      const owesSendDrink = (room.activePacts ?? []).some(
+        (p) =>
+          p.day === room.day &&
+          p.status === "ACTIVE" &&
+          p.kind === "SEND_DRINK" &&
+          p.toId === bot._id
+      );
       if (
         bot.pocketRations > 0 &&
-        bot.hunger >= 70 &&
+        (bot.hunger >= 70 || (owesSendDrink && bot.alignment === "ORDER")) &&
         bot.floor < room.totalFloors &&
         now >= bot.restrainedUntil &&
-        Math.random() < (bot.role === "KEEPER" ? 0.65 : 0.35)
+        (owesSendDrink && bot.alignment === "ORDER"
+          ? true
+          : Math.random() < (bot.alignment === "ORDER" ? 0.6 : 0.25))
       ) {
         const belowExists = players.some(
           (p) => p.alive && p.floor === bot.floor + 1
@@ -1134,7 +1297,7 @@ export const runBotTick = internalMutation({
         }
       }
 
-      // 5. WINCH CABLE (LOCK / SNAG / RAID)
+      // 5. WINCH CABLE (LOCK / SNAG / RAID — enforces ENERGY_COST_WINCH)
       if (bot.item === "WINCH_CABLE" && bot.itemChargesLeft > 0) {
         if (bot.floor === 1 && hoistLockedFloor !== 1 && Math.random() < 0.55) {
           bot.itemChargesLeft -= 1;
@@ -1153,7 +1316,11 @@ export const runBotTick = internalMutation({
             floor: 1,
             createdAt: now + 1,
           });
-        } else if (bot.floor > 1 && hoistLockedFloor !== bot.floor - 1) {
+        } else if (
+          bot.floor > 1 &&
+          hoistLockedFloor !== bot.floor - 1 &&
+          (bot.energy ?? GAME_CONFIG.START_ENERGY) >= GAME_CONFIG.ENERGY_COST_WINCH
+        ) {
           const above = players.filter(
             (p) => p.alive && p.floor === bot.floor - 1
           );
@@ -1161,6 +1328,11 @@ export const runBotTick = internalMutation({
           if (carriers.length > 0 && Math.random() < 0.55) {
             const victim = pick(carriers);
             bot.itemChargesLeft -= 1;
+            bot.energy = clamp(
+              (bot.energy ?? GAME_CONFIG.START_ENERGY) - GAME_CONFIG.ENERGY_COST_WINCH,
+              0,
+              GAME_CONFIG.MAX_ENERGY
+            );
             bot.pocketRations += 1;
             bot.lastAction = `SNAGGED ${formatFloorCode(victim.floor)}`;
             victim.pocketRations -= 1;
@@ -1173,9 +1345,11 @@ export const runBotTick = internalMutation({
               victim.attackedByIdsToday,
               bot._id
             );
+            victim.grudgeTargetIds = appendUniqueId(victim.grudgeTargetIds, bot._id);
             victim.lastAction = "SNAGGED BY WINCH";
             await ctx.db.patch(bot._id, {
               itemChargesLeft: bot.itemChargesLeft,
+              energy: bot.energy,
               pocketRations: bot.pocketRations,
               lastAction: bot.lastAction,
             });
@@ -1183,6 +1357,7 @@ export const runBotTick = internalMutation({
               pocketRations: victim.pocketRations,
               panic: victim.panic,
               attackedByIdsToday: victim.attackedByIdsToday,
+              grudgeTargetIds: victim.grudgeTargetIds,
               lastAction: victim.lastAction,
             });
             await logEvent(ctx, {
@@ -1205,6 +1380,11 @@ export const runBotTick = internalMutation({
             const newSlot = target.slotIndex;
 
             bot.itemChargesLeft -= 1;
+            bot.energy = clamp(
+              (bot.energy ?? GAME_CONFIG.START_ENERGY) - GAME_CONFIG.ENERGY_COST_WINCH,
+              0,
+              GAME_CONFIG.MAX_ENERGY
+            );
             bot.floor = newFloor;
             bot.slotIndex = newSlot;
             bot.lastAction = `WINCH RAIDED ${formatFloorCode(newFloor)}`;
@@ -1220,10 +1400,12 @@ export const runBotTick = internalMutation({
               target.attackedByIdsToday,
               bot._id
             );
+            target.grudgeTargetIds = appendUniqueId(target.grudgeTargetIds, bot._id);
             target.lastAction = `DRAGGED TO ${formatFloorCode(oldFloor)}`;
 
             await ctx.db.patch(bot._id, {
               itemChargesLeft: bot.itemChargesLeft,
+              energy: bot.energy,
               floor: bot.floor,
               slotIndex: bot.slotIndex,
               lastAction: bot.lastAction,
@@ -1233,6 +1415,7 @@ export const runBotTick = internalMutation({
               slotIndex: target.slotIndex,
               panic: target.panic,
               attackedByIdsToday: target.attackedByIdsToday,
+              grudgeTargetIds: target.grudgeTargetIds,
               lastAction: target.lastAction,
             });
             await logEvent(ctx, {
@@ -1247,249 +1430,363 @@ export const runBotTick = internalMutation({
         }
       }
 
-      // 6. CROWBAR STRIKE or unarmed BRAWL (self-defense or desperate)
+      // 6. ENFORCER Justice Warrant OR gated CROWBAR STRIKE / BRAWL
       const cellmate = players.find(
         (p) => p._id !== bot._id && p.alive && p.floor === bot.floor
       );
       if (cellmate && now >= bot.restrainedUntil) {
-        const underAttack = (bot.attackedByIdsToday ?? []).includes(cellmate._id);
-        const wantsViolence =
-          underAttack ||
-          (bot.role !== "KEEPER" &&
-            (bot.panic >= 60 ||
-              bot.hunger < 30 ||
-              (cellmate.hp < GAME_CONFIG.LOW_HP_THRESHOLD && bot.hunger < 50)));
-
         if (
-          bot.item === "CROWBAR" &&
-          bot.itemChargesLeft > 0 &&
-          wantsViolence &&
-          Math.random() < (underAttack ? 0.65 : 0.24)
+          bot.subRole === "ENFORCER" &&
+          !bot.warrantUsedToday &&
+          cellmate.repTier === "FLAGGED"
         ) {
-          const selfDef = isSelfDefenseAction(bot, cellmate);
-          const newHp = clamp(
-            cellmate.hp - GAME_CONFIG.CROWBAR_DAMAGE,
-            0,
-            GAME_CONFIG.MAX_TEMP_HP
-          );
-          const attkPanic = clamp(
-            bot.panic + GAME_CONFIG.CROWBAR_ATTACKER_PANIC,
-            0,
-            GAME_CONFIG.MAX_PANIC
-          );
-          const st = getStats(bot);
-          bot.itemChargesLeft = 0;
-          bot.panic = attkPanic;
-          bot.bloodStained = true;
-          bot.codeBroken = Boolean(bot.codeBroken) || !selfDef;
-          bot.stats = {
-            ...st,
-            damageDealt: st.damageDealt + GAME_CONFIG.CROWBAR_DAMAGE,
-          };
-          bot.lastAction = "CROWBAR STRIKE";
-          bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
-
-          await ctx.db.patch(room._id, { bloodyFloors });
-          const melee = computeMeleeSpot(cellmate);
-          bot.posX = melee.x;
-          bot.posY = melee.y;
-          bot.facing = melee.facing;
-          await ctx.db.patch(bot._id, {
-            itemChargesLeft: 0,
-            panic: attkPanic,
-            bloodStained: true,
-            codeBroken: bot.codeBroken,
-            stats: bot.stats,
-            lastAction: bot.lastAction,
-            posX: melee.x,
-            posY: melee.y,
-            facing: melee.facing,
-            pose: "STRIKE",
-            poseUntil: now + 900,
-          });
-          await logEvent(ctx, {
-            roomId: room._id,
-            day: room.day,
-            type: "VIOLENCE",
-            text: `METALLIC IMPACT ON ${formatFloorCode(bot.floor)} — ${bot.nickname} STRUCK ${cellmate.nickname} (-${GAME_CONFIG.CROWBAR_DAMAGE} HP).`,
-            floor: bot.floor,
-            createdAt: now + 2,
-          });
-          await logEvent(ctx, {
-            roomId: room._id,
-            day: room.day,
-            type: "SYSTEM",
-            text: `RECEIPT // HANDS BLOOD-STAINED (CROWBAR STRIKE ON ${formatFloorCode(bot.floor)}).`,
-            floor: bot.floor,
-            visibleOnlyTo: bot._id,
-            createdAt: now + 2,
-          });
-
-          if (newHp <= 0) {
-            await handleKillAndLoot(
-              ctx,
-              { ...room, manifest, bloodyFloors },
-              bot,
-              cellmate,
-              `BLUNT TRAUMA (CROWBAR — ${bot.nickname})`,
-              now + 2
-            );
-            cellmate.alive = false;
-            cellmate.hp = 0;
-            manifest = markVictimManifestGhost(manifest, cellmate);
-            room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
-            matchEnded = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
+          try {
+            matchEnded = await executeIssueWarrantCore(ctx, room, bot, players, now);
             if (matchEnded) return null;
-          } else {
-            cellmate.hp = newHp;
-            cellmate.panic = clamp(
-              cellmate.panic + GAME_CONFIG.PANIC_ATTACK_GAIN,
+            if (!cellmate.alive) {
+              manifest = markVictimManifestGhost(manifest, cellmate);
+              room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
+            }
+          } catch {
+            // Skip if warrant invalid
+          }
+        }
+
+        if (cellmate.alive) {
+          const crowbarGate = evaluateAttackGate(
+            room,
+            bot,
+            cellmate,
+            GAME_CONFIG.ENERGY_COST_LACE,
+            {
+              isWarrant:
+                bot.subRole === "ENFORCER" &&
+                !bot.warrantUsedToday &&
+                cellmate.repTier === "FLAGGED",
+            }
+          );
+          const brawlGate = evaluateAttackGate(
+            room,
+            bot,
+            cellmate,
+            GAME_CONFIG.ENERGY_COST_BRAWL
+          );
+
+          const wantsStrike = (g: ReturnType<typeof evaluateAttackGate>) =>
+            g.allowed &&
+            (bot.energy ?? GAME_CONFIG.START_ENERGY) >= g.energyCost &&
+            ((g.reason === "PROVEN JUSTICE" && Math.random() < 0.5) ||
+              (g.reason === "GRUDGE TOKEN" && Math.random() < 0.55) ||
+              (g.reason === "STARVATION RAGE" &&
+                (bot.alignment === "RAVAGERS" || bot.hp < 60) &&
+                Math.random() < 0.35) ||
+              (g.isAmbush && Math.random() < 0.35));
+
+          if (
+            bot.item === "CROWBAR" &&
+            bot.itemChargesLeft > 0 &&
+            wantsStrike(crowbarGate)
+          ) {
+            const newHp = clamp(
+              cellmate.hp - GAME_CONFIG.CROWBAR_DAMAGE,
+              0,
+              GAME_CONFIG.MAX_TEMP_HP
+            );
+            const attkPanic = clamp(
+              bot.panic + GAME_CONFIG.CROWBAR_ATTACKER_PANIC,
               0,
               GAME_CONFIG.MAX_PANIC
             );
-            cellmate.attackedByIdsToday = appendUniqueId(
-              cellmate.attackedByIdsToday,
-              bot._id
-            );
-            cellmate.lastAction = `STRUCK (-${GAME_CONFIG.CROWBAR_DAMAGE} HP)`;
-            await ctx.db.patch(cellmate._id, {
-              hp: cellmate.hp,
-              panic: cellmate.panic,
-              attackedByIdsToday: cellmate.attackedByIdsToday,
-              lastAction: cellmate.lastAction,
-            });
-          }
-        } else if (
-          !bot.brawlUsedThisLockdown &&
-          wantsViolence &&
-          bot.hp > 25 &&
-          Math.random() < (underAttack ? 0.5 : 0.2)
-        ) {
-          const selfDef = isSelfDefenseAction(bot, cellmate);
-          const recoil =
-            now < cellmate.restrainedUntil ||
-            cellmate.hp < GAME_CONFIG.LOW_HP_THRESHOLD
-              ? 0
-              : GAME_CONFIG.BRAWL_RECOIL_HP;
-          const vicHp = clamp(
-            cellmate.hp - GAME_CONFIG.BRAWL_LOCKDOWN_DMG,
-            0,
-            GAME_CONFIG.MAX_TEMP_HP
-          );
-          const attkHp = clamp(bot.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
-          const st = getStats(bot);
-          const melee = computeMeleeSpot(cellmate);
-
-          bot.brawlUsedThisLockdown = true;
-          bot.hp = attkHp;
-          bot.panic = clamp(
-            bot.panic + GAME_CONFIG.BRAWL_ATTACKER_PANIC,
-            0,
-            GAME_CONFIG.MAX_PANIC
-          );
-          bot.bloodStained = true;
-          bot.codeBroken = Boolean(bot.codeBroken) || !selfDef;
-          bot.stats = {
-            ...st,
-            damageDealt: st.damageDealt + GAME_CONFIG.BRAWL_LOCKDOWN_DMG,
-          };
-          bot.lastAction = `BRAWLED ${cellmate.nickname}`;
-          bot.posX = melee.x;
-          bot.posY = melee.y;
-          bot.facing = melee.facing;
-          bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
-
-          await ctx.db.patch(room._id, { bloodyFloors });
-          await ctx.db.patch(bot._id, {
-            brawlUsedThisLockdown: true,
-            hp: bot.hp,
-            panic: bot.panic,
-            bloodStained: true,
-            codeBroken: bot.codeBroken,
-            stats: bot.stats,
-            lastAction: bot.lastAction,
-            posX: melee.x,
-            posY: melee.y,
-            facing: melee.facing,
-            pose: "STRIKE",
-            poseUntil: now + 900,
-          });
-          await logEvent(ctx, {
-            roomId: room._id,
-            day: room.day,
-            type: "VIOLENCE",
-            text: `STRUGGLE ON ${formatFloorCode(bot.floor)} — ${bot.nickname} BRAWLED ${cellmate.nickname} (-${GAME_CONFIG.BRAWL_LOCKDOWN_DMG} HP${recoil > 0 ? `, -${recoil} RECOIL` : ""}).`,
-            floor: bot.floor,
-            createdAt: now + 2,
-          });
-          await logEvent(ctx, {
-            roomId: room._id,
-            day: room.day,
-            type: "SYSTEM",
-            text: `RECEIPT // HANDS BLOOD-STAINED (BRAWL ON ${formatFloorCode(bot.floor)}).`,
-            floor: bot.floor,
-            visibleOnlyTo: bot._id,
-            createdAt: now + 2,
-          });
-
-          if (vicHp <= 0) {
-            await handleKillAndLoot(
-              ctx,
-              { ...room, manifest, bloodyFloors },
-              bot,
-              cellmate,
-              `BRAWL TRAUMA (${bot.nickname})`,
-              now + 2
-            );
-            cellmate.alive = false;
-            cellmate.hp = 0;
-            manifest = markVictimManifestGhost(manifest, cellmate);
-            room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
-          } else {
-            cellmate.hp = vicHp;
-            cellmate.panic = clamp(
-              cellmate.panic + GAME_CONFIG.BRAWL_VICTIM_PANIC,
+            const markBlood = crowbarGate.isAmbush || crowbarGate.isUnprovoked;
+            const st = getStats(bot);
+            bot.itemChargesLeft = 0;
+            bot.energy = clamp(
+              (bot.energy ?? GAME_CONFIG.START_ENERGY) - crowbarGate.energyCost,
               0,
-              GAME_CONFIG.MAX_PANIC
+              GAME_CONFIG.MAX_ENERGY
             );
-            cellmate.attackedByIdsToday = appendUniqueId(
-              cellmate.attackedByIdsToday,
-              bot._id
+            bot.trust = clamp(
+              (bot.trust ?? GAME_CONFIG.START_TRUST) - crowbarGate.trustPenalty,
+              0,
+              GAME_CONFIG.MAX_TRUST
             );
-            cellmate.lastAction = `BRAWLED (-${GAME_CONFIG.BRAWL_LOCKDOWN_DMG} HP)`;
-            await ctx.db.patch(cellmate._id, {
-              hp: cellmate.hp,
-              panic: cellmate.panic,
-              attackedByIdsToday: cellmate.attackedByIdsToday,
-              lastAction: cellmate.lastAction,
-            });
-          }
+            bot.panic = attkPanic;
+            if (crowbarGate.isUnprovoked) {
+              bot.unprovokedStrikes = (bot.unprovokedStrikes ?? 0) + 1;
+              bot.codeBroken = true;
+            }
+            if (crowbarGate.isAmbush) {
+              bot.hostileActs = (bot.hostileActs ?? 0) + 1;
+              room.totalHostileActs = (room.totalHostileActs ?? 0) + 1;
+            }
+            if (markBlood) {
+              bot.bloodStained = true;
+              bot.repTier = "FLAGGED";
+            }
+            bot.stats = {
+              ...st,
+              damageDealt: st.damageDealt + GAME_CONFIG.CROWBAR_DAMAGE,
+            };
+            bot.lastAction = crowbarGate.isAmbush ? "AMBUSH STRIKE" : "CROWBAR STRIKE";
+            bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
 
-          if (attkHp <= 0) {
-            bot.alive = false;
-            manifest = markVictimManifestGhost(manifest, bot);
-            room.tableDishes = markVictimDishesGhost(room.tableDishes, bot);
+            await ctx.db.patch(room._id, {
+              bloodyFloors,
+              totalHostileActs: room.totalHostileActs ?? 0,
+            });
+            const melee = computeMeleeSpot(cellmate);
+            bot.posX = melee.x;
+            bot.posY = melee.y;
+            bot.facing = melee.facing;
             await ctx.db.patch(bot._id, {
-              hp: 0,
-              alive: false,
-              pendingThermal: false,
-              lockdownReady: false,
-              lastAction: "COLLAPSED",
-              deathReason: "BRAWL COUNTER-INJURY",
+              itemChargesLeft: 0,
+              energy: bot.energy,
+              trust: bot.trust,
+              panic: attkPanic,
+              unprovokedStrikes: bot.unprovokedStrikes ?? 0,
+              hostileActs: bot.hostileActs ?? 0,
+              bloodStained: Boolean(bot.bloodStained),
+              repTier: bot.repTier ?? "CLEAN",
+              codeBroken: bot.codeBroken,
+              stats: bot.stats,
+              lastAction: bot.lastAction,
+              posX: melee.x,
+              posY: melee.y,
+              facing: melee.facing,
+              pose: "STRIKE",
+              poseUntil: now + 900,
             });
-            await ctx.db.patch(room._id, { manifest, tableDishes: room.tableDishes });
             await logEvent(ctx, {
               roomId: room._id,
               day: room.day,
-              type: "DEATH",
-              text: `FLATLINE DETECTED — ${formatFloorCode(bot.floor)} // ${bot.nickname} COLLAPSED IN BRAWL.`,
+              type: "VIOLENCE",
+              text: `${crowbarGate.isAmbush ? "AMBUSH" : "METALLIC IMPACT"} ON ${formatFloorCode(bot.floor)} — ${bot.nickname} STRUCK ${cellmate.nickname} (-${GAME_CONFIG.CROWBAR_DAMAGE} HP, ${crowbarGate.reason}).`,
               floor: bot.floor,
               createdAt: now + 2,
             });
-          }
+            if (markBlood) {
+              await logEvent(ctx, {
+                roomId: room._id,
+                day: room.day,
+                type: "SYSTEM",
+                text: `RECEIPT // HANDS BLOOD-STAINED (CROWBAR STRIKE ON ${formatFloorCode(bot.floor)}).`,
+                floor: bot.floor,
+                visibleOnlyTo: bot._id,
+                createdAt: now + 2,
+              });
+            }
 
-          matchEnded = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
-          if (matchEnded) return null;
+            if (newHp <= 0) {
+              await handleKillAndLoot(
+                ctx,
+                { ...room, manifest, bloodyFloors },
+                bot,
+                cellmate,
+                `BLUNT TRAUMA (CROWBAR — ${bot.nickname})`,
+                now + 2
+              );
+              cellmate.alive = false;
+              cellmate.hp = 0;
+              manifest = markVictimManifestGhost(manifest, cellmate);
+              room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
+              matchEnded = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
+              if (matchEnded) return null;
+            } else {
+              cellmate.hp = newHp;
+              cellmate.panic = clamp(
+                cellmate.panic + GAME_CONFIG.PANIC_ATTACK_GAIN,
+                0,
+                GAME_CONFIG.MAX_PANIC
+              );
+              cellmate.attackedByIdsToday = appendUniqueId(
+                cellmate.attackedByIdsToday,
+                bot._id
+              );
+              if (markBlood) {
+                cellmate.grudgeTargetIds = appendUniqueId(
+                  cellmate.grudgeTargetIds,
+                  bot._id
+                );
+              }
+              cellmate.lastAction = `STRUCK (-${GAME_CONFIG.CROWBAR_DAMAGE} HP)`;
+              await ctx.db.patch(cellmate._id, {
+                hp: cellmate.hp,
+                panic: cellmate.panic,
+                attackedByIdsToday: cellmate.attackedByIdsToday,
+                grudgeTargetIds: cellmate.grudgeTargetIds ?? [],
+                lastAction: cellmate.lastAction,
+              });
+            }
+          } else if (
+            !bot.brawlUsedThisLockdown &&
+            bot.hp > 25 &&
+            wantsStrike(brawlGate)
+          ) {
+            const recoil =
+              now < cellmate.restrainedUntil ||
+              cellmate.hp < GAME_CONFIG.LOW_HP_THRESHOLD
+                ? 0
+                : GAME_CONFIG.BRAWL_RECOIL_HP;
+            const vicHp = clamp(
+              cellmate.hp - GAME_CONFIG.BRAWL_LOCKDOWN_DMG,
+              0,
+              GAME_CONFIG.MAX_TEMP_HP
+            );
+            const attkHp = clamp(bot.hp - recoil, 0, GAME_CONFIG.MAX_TEMP_HP);
+            const markBlood = brawlGate.isAmbush || brawlGate.isUnprovoked;
+            const st = getStats(bot);
+            const melee = computeMeleeSpot(cellmate);
+
+            bot.brawlUsedThisLockdown = true;
+            bot.hp = attkHp;
+            bot.energy = clamp(
+              (bot.energy ?? GAME_CONFIG.START_ENERGY) - brawlGate.energyCost,
+              0,
+              GAME_CONFIG.MAX_ENERGY
+            );
+            bot.trust = clamp(
+              (bot.trust ?? GAME_CONFIG.START_TRUST) - brawlGate.trustPenalty,
+              0,
+              GAME_CONFIG.MAX_TRUST
+            );
+            bot.panic = clamp(
+              bot.panic + GAME_CONFIG.BRAWL_ATTACKER_PANIC,
+              0,
+              GAME_CONFIG.MAX_PANIC
+            );
+            if (brawlGate.isUnprovoked) {
+              bot.unprovokedStrikes = (bot.unprovokedStrikes ?? 0) + 1;
+              bot.codeBroken = true;
+            }
+            if (brawlGate.isAmbush) {
+              bot.hostileActs = (bot.hostileActs ?? 0) + 1;
+              room.totalHostileActs = (room.totalHostileActs ?? 0) + 1;
+            }
+            if (markBlood) {
+              bot.bloodStained = true;
+              bot.repTier = "FLAGGED";
+            }
+            bot.stats = {
+              ...st,
+              damageDealt: st.damageDealt + GAME_CONFIG.BRAWL_LOCKDOWN_DMG,
+            };
+            bot.lastAction = brawlGate.isAmbush
+              ? `AMBUSHED ${cellmate.nickname}`
+              : `BRAWLED ${cellmate.nickname}`;
+            bot.posX = melee.x;
+            bot.posY = melee.y;
+            bot.facing = melee.facing;
+            bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
+
+            await ctx.db.patch(room._id, {
+              bloodyFloors,
+              totalHostileActs: room.totalHostileActs ?? 0,
+            });
+            await ctx.db.patch(bot._id, {
+              brawlUsedThisLockdown: true,
+              hp: bot.hp,
+              energy: bot.energy,
+              trust: bot.trust,
+              panic: bot.panic,
+              unprovokedStrikes: bot.unprovokedStrikes ?? 0,
+              hostileActs: bot.hostileActs ?? 0,
+              bloodStained: Boolean(bot.bloodStained),
+              repTier: bot.repTier ?? "CLEAN",
+              codeBroken: bot.codeBroken,
+              stats: bot.stats,
+              lastAction: bot.lastAction,
+              posX: melee.x,
+              posY: melee.y,
+              facing: melee.facing,
+              pose: "STRIKE",
+              poseUntil: now + 900,
+            });
+            await logEvent(ctx, {
+              roomId: room._id,
+              day: room.day,
+              type: "VIOLENCE",
+              text: `${brawlGate.isAmbush ? "AMBUSH" : "STRUGGLE"} ON ${formatFloorCode(bot.floor)} — ${bot.nickname} BRAWLED ${cellmate.nickname} (-${GAME_CONFIG.BRAWL_LOCKDOWN_DMG} HP, ${brawlGate.reason}${recoil > 0 ? `, -${recoil} RECOIL` : ""}).`,
+              floor: bot.floor,
+              createdAt: now + 2,
+            });
+            if (markBlood) {
+              await logEvent(ctx, {
+                roomId: room._id,
+                day: room.day,
+                type: "SYSTEM",
+                text: `RECEIPT // HANDS BLOOD-STAINED (BRAWL ON ${formatFloorCode(bot.floor)}).`,
+                floor: bot.floor,
+                visibleOnlyTo: bot._id,
+                createdAt: now + 2,
+              });
+            }
+
+            if (vicHp <= 0) {
+              await handleKillAndLoot(
+                ctx,
+                { ...room, manifest, bloodyFloors },
+                bot,
+                cellmate,
+                `BRAWL TRAUMA (${bot.nickname})`,
+                now + 2
+              );
+              cellmate.alive = false;
+              cellmate.hp = 0;
+              manifest = markVictimManifestGhost(manifest, cellmate);
+              room.tableDishes = markVictimDishesGhost(room.tableDishes, cellmate);
+            } else {
+              cellmate.hp = vicHp;
+              cellmate.panic = clamp(
+                cellmate.panic + GAME_CONFIG.BRAWL_VICTIM_PANIC,
+                0,
+                GAME_CONFIG.MAX_PANIC
+              );
+              cellmate.attackedByIdsToday = appendUniqueId(
+                cellmate.attackedByIdsToday,
+                bot._id
+              );
+              if (markBlood) {
+                cellmate.grudgeTargetIds = appendUniqueId(
+                  cellmate.grudgeTargetIds,
+                  bot._id
+                );
+              }
+              cellmate.lastAction = `BRAWLED (-${GAME_CONFIG.BRAWL_LOCKDOWN_DMG} HP)`;
+              await ctx.db.patch(cellmate._id, {
+                hp: cellmate.hp,
+                panic: cellmate.panic,
+                attackedByIdsToday: cellmate.attackedByIdsToday,
+                grudgeTargetIds: cellmate.grudgeTargetIds ?? [],
+                lastAction: cellmate.lastAction,
+              });
+            }
+
+            if (attkHp <= 0) {
+              bot.alive = false;
+              manifest = markVictimManifestGhost(manifest, bot);
+              room.tableDishes = markVictimDishesGhost(room.tableDishes, bot);
+              await ctx.db.patch(bot._id, {
+                hp: 0,
+                alive: false,
+                pendingThermal: false,
+                lockdownReady: false,
+                lastAction: "COLLAPSED",
+                deathReason: "BRAWL COUNTER-INJURY",
+              });
+              await ctx.db.patch(room._id, { manifest, tableDishes: room.tableDishes });
+              await logEvent(ctx, {
+                roomId: room._id,
+                day: room.day,
+                type: "DEATH",
+                text: `FLATLINE DETECTED — ${formatFloorCode(bot.floor)} // ${bot.nickname} COLLAPSED IN BRAWL.`,
+                floor: bot.floor,
+                createdAt: now + 2,
+              });
+            }
+
+            matchEnded = await maybeFinalizeOnAliveCount(ctx, room, now + 3);
+            if (matchEnded) return null;
+          }
         }
       }
 

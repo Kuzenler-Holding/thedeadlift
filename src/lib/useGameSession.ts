@@ -9,6 +9,7 @@ import type {
   DishKind,
   ItemId,
   LobbyPreset,
+  PactKind,
   PlateId,
   QuickPingText,
 } from "@/config/game";
@@ -60,6 +61,12 @@ const setFillWithBotsRef = makeFunctionReference<
   { roomId: string; sessionId: string; fillWithBots: boolean },
   null
 >("game:setFillWithBots");
+
+const setSmugglerEnabledRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; enabled: boolean },
+  null
+>("game:setSmugglerEnabled");
 
 const setLobbyPresetRef = makeFunctionReference<
   "mutation",
@@ -138,6 +145,36 @@ const passRationDownRef = makeFunctionReference<
   { roomId: string; sessionId: string },
   null
 >("game:passRationDown");
+
+const restAtBunkRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("game:restAtBunk");
+
+const proposePactRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; targetPlayerId: string; kind: PactKind },
+  null
+>("game:proposePact");
+
+const respondPactRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; pactId: string; accept: boolean },
+  null
+>("game:respondPact");
+
+const frameDishesRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; dishIdA: string; dishIdB: string },
+  null
+>("game:frameDishes");
+
+const issueWarrantRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("game:issueWarrant");
 
 const shoveCellmateRef = makeFunctionReference<
   "mutation",
@@ -275,6 +312,7 @@ function useConvexGameSession(): UseGameSessionResult {
   const joinRoomMut = useMutation(joinRoomRef);
   const setLoadoutMut = useMutation(setLoadoutRef);
   const setFillWithBotsMut = useMutation(setFillWithBotsRef);
+  const setSmugglerEnabledMut = useMutation(setSmugglerEnabledRef);
   const setLobbyPresetMut = useMutation(setLobbyPresetRef);
   const setCommsModeMut = useMutation(setCommsModeRef);
   const setChosenPlateMut = useMutation(setChosenPlateRef);
@@ -287,6 +325,11 @@ function useConvexGameSession(): UseGameSessionResult {
   const resolveThermalMut = useMutation(resolveThermalRef);
   const scrapeTrayMut = useMutation(scrapeTrayRef);
   const passRationDownMut = useMutation(passRationDownRef);
+  const restAtBunkMut = useMutation(restAtBunkRef);
+  const proposePactMut = useMutation(proposePactRef);
+  const respondPactMut = useMutation(respondPactRef);
+  const frameDishesMut = useMutation(frameDishesRef);
+  const issueWarrantMut = useMutation(issueWarrantRef);
   const shoveCellmateMut = useMutation(shoveCellmateRef);
   const brawlCellmateMut = useMutation(brawlCellmateRef);
   const toggleReadyMut = useMutation(toggleReadyRef);
@@ -374,6 +417,12 @@ function useConvexGameSession(): UseGameSessionResult {
           await setFillWithBotsMut({ roomId, sessionId, fillWithBots: fill });
         });
       },
+      setSmugglerEnabled: async (enabled: boolean) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await setSmugglerEnabledMut({ roomId, sessionId, enabled });
+        });
+      },
       setLobbyPreset: async (preset: LobbyPreset) => {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
@@ -448,6 +497,36 @@ function useConvexGameSession(): UseGameSessionResult {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
           await passRationDownMut({ roomId, sessionId });
+        });
+      },
+      restAtBunk: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await restAtBunkMut({ roomId, sessionId });
+        });
+      },
+      proposePact: async (targetPlayerId: string, kind: PactKind) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await proposePactMut({ roomId, sessionId, targetPlayerId, kind });
+        });
+      },
+      respondPact: async (pactId: string, accept: boolean) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await respondPactMut({ roomId, sessionId, pactId, accept });
+        });
+      },
+      frameDishes: async (dishIdA: string, dishIdB: string) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await frameDishesMut({ roomId, sessionId, dishIdA, dishIdB });
+        });
+      },
+      issueWarrant: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await issueWarrantMut({ roomId, sessionId });
         });
       },
       shoveCellmate: async () => {
@@ -531,11 +610,16 @@ function useConvexGameSession(): UseGameSessionResult {
       brawlCellmateMut,
       crackContrabandTrayMut,
       eatPocketRationMut,
+      frameDishesMut,
       hoardRationMut,
+      issueWarrantMut,
       passRationDownMut,
       peekCctvMut,
+      proposePactMut,
       resetMatchMut,
       resolveThermalMut,
+      respondPactMut,
+      restAtBunkMut,
       roomId,
       runMutation,
       scrapeTrayMut,
@@ -549,6 +633,7 @@ function useConvexGameSession(): UseGameSessionResult {
       setLobbyPresetMut,
       setMaxDaysMut,
       setPreferredDishMut,
+      setSmugglerEnabledMut,
       shoveCellmateMut,
       spectateFloorMut,
       startMatchMut,

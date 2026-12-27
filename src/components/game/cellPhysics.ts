@@ -150,13 +150,9 @@ export function moveWithCellCollisions(
 }
 
 export function isNearTable(x: number, y: number): boolean {
-  const { minX, maxX, minY, maxY } = CELL_WORLD.TABLE_RECT;
-  const m = CELL_WORLD.TABLE_INTERACT_MARGIN;
   return (
-    x >= minX - m &&
-    x <= maxX + m &&
-    y >= minY - m &&
-    y <= maxY + m
+    Math.hypot(x, y) <=
+    CELL_WORLD.SHAFT_RADIUS + CELL_WORLD.TABLE_INTERACT_MARGIN
   );
 }
 
