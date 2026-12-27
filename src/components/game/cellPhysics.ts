@@ -1,13 +1,27 @@
 import type { PlayerFacing } from "@/types/game";
 
+/** Pixels of the screen the interface covers. */
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface CameraState {
   x: number;
   y: number;
-  /** 0 = room view, 1 = leaning into the hole. */
+  /** 0 = room view, 1 = leaning into the hole (or, on the lift, closing in on somebody). */
   zoom: number;
   shake: number;
   shakeX: number;
   shakeY: number;
+  /** One-off shove of the whole picture, in pixels; springs back. */
+  kickX: number;
+  kickY: number;
+  /** Eased copy of the interface insets, so the scene glides when a panel opens. */
+  inset: Insets;
+  insetReady: boolean;
 }
 
 export interface RoomProjection {
@@ -21,54 +35,77 @@ export interface RoomProjection {
 const HALF_H = 230;
 const PERSPECTIVE_MIN_SCALE = 0.72;
 const PERSPECTIVE_RANGE = 0.36;
-const FLOOR_HEIGHT_RATIO = 0.86;
+export const FLOOR_HEIGHT_RATIO = 0.86;
+
+export function newCamera(): CameraState {
+  return {
+    x: 0, y: 0, zoom: 0, shake: 0, shakeX: 0, shakeY: 0, kickX: 0, kickY: 0,
+    inset: { top: 0, right: 0, bottom: 0, left: 0 },
+    insetReady: false,
+  };
+}
+
+let calm: MediaQueryList | null = null;
+/** True while the system asks for less motion: no shake, no flashes. */
+export function reducedMotion(): boolean {
+  calm ??= window.matchMedia("(prefers-reduced-motion: reduce)");
+  return calm.matches;
+}
 
 export function getPerspectiveScale(wy: number): number {
   const t = (wy + HALF_H) / (HALF_H * 2);
   return PERSPECTIVE_MIN_SCALE + PERSPECTIVE_RANGE * Math.max(-0.25, Math.min(1.25, t));
 }
 
-/** Floor point (wx, wy) at height wz -> screen, in the high-angle one-point perspective. */
-export function worldToScreen(
-  wx: number,
-  wy: number,
-  proj: RoomProjection,
-  wz = 0
-): { x: number; y: number; scale: number } {
-  const pScale = getPerspectiveScale(wy);
+export interface ScreenPoint {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+/**
+ * Floor point (wx, wy) at height wz -> screen, in the high-angle one-point perspective.
+ * The camera pans in picture space, so a painted room can be moved as one image.
+ */
+export function worldToScreen(wx: number, wy: number, proj: RoomProjection, wz = 0): ScreenPoint {
+  const p = getPerspectiveScale(wy);
   return {
-    x: proj.cx + (wx - proj.camX) * pScale * proj.baseScale,
-    y:
-      proj.cy +
-      (wy * FLOOR_HEIGHT_RATIO - proj.camY - wz) * (0.9 + 0.1 * pScale) * proj.baseScale,
-    scale: pScale * proj.baseScale,
+    x: proj.cx + (wx * p - proj.camX) * proj.baseScale,
+    y: proj.cy + ((wy * FLOOR_HEIGHT_RATIO - wz) * (0.9 + 0.1 * p) - proj.camY) * proj.baseScale,
+    scale: p * proj.baseScale,
   };
 }
 
-/** Screen -> floor point at height 0 (iterates because the scale depends on wy). */
-export function screenToWorld(
-  sx: number,
-  sy: number,
-  proj: RoomProjection
-): { x: number; y: number } {
+/** Screen -> floor point at height wz (iterates because the scale depends on wy). */
+export function screenToWorld(sx: number, sy: number, proj: RoomProjection, wz = 0): { x: number; y: number } {
   let wy = 0;
   for (let i = 0; i < 5; i++) {
-    const pScale = getPerspectiveScale(wy);
-    wy =
-      ((sy - proj.cy) / ((0.9 + 0.1 * pScale) * proj.baseScale) + proj.camY) /
-      FLOOR_HEIGHT_RATIO;
+    const p = getPerspectiveScale(wy);
+    wy = (((sy - proj.cy) / proj.baseScale + proj.camY) / (0.9 + 0.1 * p) + wz) / FLOOR_HEIGHT_RATIO;
   }
-  return { x: (sx - proj.cx) / (getPerspectiveScale(wy) * proj.baseScale) + proj.camX, y: wy };
+  return { x: ((sx - proj.cx) / proj.baseScale + proj.camX) / getPerspectiveScale(wy), y: wy };
+}
+
+/** The part of the screen the interface leaves alone. */
+export function freeRect(w: number, h: number, i: Insets): { x: number; y: number; w: number; h: number } {
+  // A panel that covers nearly everything is a curtain, not a frame
+  const fw = Math.max(w * 0.4, w - i.left - i.right);
+  const fh = Math.max(h * 0.34, h - i.top - i.bottom);
+  return { x: Math.min(i.left, w - fw), y: Math.min(i.top, h - fh), w: fw, h: fh };
+}
+
+export function cellBaseScale(w: number, h: number, i: Insets): number {
+  const f = freeRect(w, h, i);
+  if (w < h) return Math.max(0.78, Math.min(1.12, f.w / 366, f.h / 520));
+  return Math.max(0.68, Math.min((f.w * 1.16) / 620, (f.h * 1.06) / 495));
 }
 
 export function cellProjection(w: number, h: number, cam: CameraState): RoomProjection {
-  const fit = Math.max(0.72, Math.min((w * 1.16) / 620, (h * 1.06) / 495));
-  // Portrait phones: fill the height a little more and let the camera follow
-  const base = w < h ? Math.max(fit, Math.min(1.05, h * 0.00115)) : fit;
+  const f = freeRect(w, h, cam.inset);
   return {
-    cx: w * 0.5 + cam.shakeX,
-    cy: h * (w < h ? 0.5 : 0.57) + cam.shakeY,
-    baseScale: base * (1 + 0.34 * cam.zoom),
+    cx: f.x + f.w * 0.5 + cam.shakeX + cam.kickX,
+    cy: f.y + f.h * (w < h ? 0.5 : 0.56) + cam.shakeY + cam.kickY,
+    baseScale: cellBaseScale(w, h, cam.inset) * (1 + 0.34 * cam.zoom),
     camX: cam.x,
     camY: cam.y,
   };
@@ -76,60 +113,81 @@ export function cellProjection(w: number, h: number, cam: CameraState): RoomProj
 
 /** Keeps the entire platform on screen at any aspect ratio. */
 export function liftProjection(w: number, h: number, cam: CameraState): RoomProjection {
+  const f = freeRect(w, h, cam.inset);
   return {
-    cx: w * 0.5 - (w >= 900 ? 14 : 0) + cam.shakeX,
-    cy: h * (w < h ? 0.44 : h < 760 ? 0.64 : 0.61) + cam.shakeY,
-    // Desktop panels sit on both sides; nobody may stand behind them
-    baseScale: Math.min((w >= 900 ? w - 430 : w) / 610, h / (h < 760 ? 570 : 530)),
-    camX: 0,
-    camY: 0,
+    cx: f.x + f.w * 0.5 + cam.shakeX + cam.kickX,
+    cy: f.y + f.h * (w < h ? 0.52 : 0.6) + cam.shakeY + cam.kickY,
+    baseScale: Math.max(0.42, Math.min(f.w / 600, f.h / 470)) * (1 + cam.zoom),
+    camX: cam.x,
+    camY: cam.y,
   };
 }
 
-function decayShake(cam: CameraState, dt: number): void {
-  if (
-    cam.shake > 0.01 &&
-    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  ) {
-    const mag = cam.shake * 11;
+export function stepInsets(cam: CameraState, want: Insets, dt: number): void {
+  const k = cam.insetReady ? 1 - Math.exp(-6 * dt) : 1;
+  cam.insetReady = true;
+  for (const side of ["top", "right", "bottom", "left"] as const) {
+    const d = want[side] - cam.inset[side];
+    cam.inset[side] = Math.abs(d) < 0.4 ? want[side] : cam.inset[side] + d * k;
+  }
+}
+
+export function stepShake(cam: CameraState, dt: number): void {
+  if (reducedMotion()) {
+    cam.shake = cam.shakeX = cam.shakeY = cam.kickX = cam.kickY = 0;
+    return;
+  }
+  if (cam.shake > 0.01) {
+    const mag = cam.shake * cam.shake * 13;
     cam.shakeX = (Math.random() - 0.5) * 2 * mag;
     cam.shakeY = (Math.random() - 0.5) * 2 * mag;
-    cam.shake = Math.max(0, cam.shake - dt * 2.4);
-  } else {
-    cam.shake = cam.shakeX = cam.shakeY = 0;
-  }
+    cam.shake = Math.max(0, cam.shake - dt * 2.1);
+  } else cam.shake = cam.shakeX = cam.shakeY = 0;
+  const back = Math.exp(-11 * dt);
+  cam.kickX *= back;
+  cam.kickY *= back;
 }
 
 /** Dead-zone camera: centred on the hole until you walk off toward a wall. */
 export function stepCamera(
-  cam: CameraState,
-  px: number,
-  py: number,
-  peeking: boolean,
-  portrait: boolean,
-  dt: number
+  cam: CameraState, px: number, py: number, peeking: boolean, portrait: boolean, dt: number
 ): void {
   const dead = portrait ? 40 : 88;
   const gain = portrait ? 0.62 : 0.4;
   const pull = (v: number, max: number) =>
     Math.abs(v) > dead ? Math.max(-max, Math.min(max, (v - Math.sign(v) * dead) * gain)) : 0;
-  const k = 1 - Math.exp(-7 * Math.min(0.05, dt));
-  const tx = peeking ? px * 0.12 : pull(px, 150);
-  const ty = peeking ? 0 : pull(py, 55);
-  cam.x += (tx - cam.x) * k;
-  cam.y += (ty - cam.y) * k;
-  cam.zoom += ((peeking ? 1 : 0) - cam.zoom) * k * 0.7;
-  decayShake(cam, dt);
+  glide(cam, peeking ? px * 0.1 : pull(px, 150) * 0.94, peeking ? 0 : pull(py, 55), peeking ? 1 : 0, 7, dt);
 }
 
-export function facingToward(
-  fromX: number,
-  fromY: number,
-  toX: number,
-  toY: number
-): PlayerFacing {
+/** Eases the camera toward a picture-space focus. */
+export function glide(cam: CameraState, x: number, y: number, zoom: number, rate: number, dt: number): void {
+  const k = 1 - Math.exp(-rate * Math.min(0.05, dt));
+  cam.x += (x - cam.x) * k;
+  cam.y += (y - cam.y) * k;
+  cam.zoom += (zoom - cam.zoom) * k * 0.7;
+  stepShake(cam, dt);
+}
+
+export function facingToward(fromX: number, fromY: number, toX: number, toY: number): PlayerFacing {
   const dx = toX - fromX;
   const dy = toY - fromY;
   if (Math.abs(dx) > Math.abs(dy)) return dx >= 0 ? "RIGHT" : "LEFT";
   return dy >= 0 ? "DOWN" : "UP";
+}
+
+export const clamp01 = (t: number): number => (t < 0 ? 0 : t > 1 ? 1 : t);
+export const ease = (t: number): number => t * t * (3 - 2 * t);
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+/** 0 before `from`, 1 after `to`, eased between. */
+export const ramp = (t: number, from: number, to: number): number => ease(clamp01((t - from) / (to - from)));
+
+/** Small seeded generator: the same cell always has the same scars. */
+export function seeded(seed: number): () => number {
+  let a = (seed * 2654435761) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
