@@ -255,13 +255,15 @@ export function usePitAudio(view: PitView, speaking = false): void {
             [t.FALL_AT, () => (report.thrownId === me.id ? pitAudio.playFall("DEATH") : pitAudio.playLongFall())],
             [t.NAME_AT, () => pitAudio.playStamp()],
             // The same for both sides: a glutton's loudspeaker must not cheer
-            [t.ROLE_AT, () => pitAudio.playVerdict(report.hooked ? "BAIT" : report.thrownRole === "GLUTTON" ? "CAUGHT" : "WRONG")],
+            // Nor may it tell a bait from an innocent before the picture does
+            [t.ROLE_AT, () => pitAudio.playVerdict(report.thrownRole === "GLUTTON" ? "CAUGHT" : "WRONG")],
           ] as const)
         : view.doomed
           ? ([[100, () => pitAudio.playMercy()]] as const)
           : []),
       [t.CLIMB_AT, () => {
-        if (report.outcome === "WRONG") pitAudio.playCableSnap(last);
+        if (report.hooked) pitAudio.playVerdict("BAIT");
+        else if (report.outcome === "WRONG") pitAudio.playCableSnap(last);
         else if (report.climbed > 0) pitAudio.playClimb(report.climbed, report.outcome === "STRAINED");
       }],
       ...(over ? [] : ([[t.END - 1500, () => pitAudio.playGas()]] as const)),
@@ -277,7 +279,7 @@ export function usePitAudio(view: PitView, speaking = false): void {
     if (phase !== "ENDED" || from === "ENDED" || !view.winner) return;
     const { winner } = view;
     // If a fall in the shaft ended it, let them land first
-    const id = window.setTimeout(() => pitAudio.playWin(winner), from === "FEED" ? 2600 : 250);
+    const id = window.setTimeout(() => pitAudio.playWin(winner), from === "FEED" && (me.alive || me.death?.day === day) ? 2600 : 250);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);

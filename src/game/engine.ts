@@ -816,7 +816,12 @@ function step(s: GameState, t: number): void {
   for (const p of s.players) {
     if (p.alive && p.brain && p.brain.nextAt <= t) {
       p.brain.nextAt = t + 1000;
-      botThink(s, p, t);
+      try {
+        botThink(s, p, t);
+      } catch (e) {
+        // A bot that breaks a rule loses its turn, not everybody's match
+        if (!(e instanceof RuleError)) throw e;
+      }
       p.brain.nextAt = Math.max(p.brain.nextAt, t + 200);
       if (s.phase === "ENDED") return;
     }

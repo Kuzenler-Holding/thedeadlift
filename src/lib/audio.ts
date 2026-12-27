@@ -594,7 +594,7 @@ export class PitAudio {
   }
   /** Your own card. Must not depend on what is on it. */
   playCard(): void {
-    if (!this.throttled("card", 7000)) this.play("card");
+    if (!this.throttled("card", 9500)) this.play("card");
   }
   playStarved(): void {
     this.play("starved");
