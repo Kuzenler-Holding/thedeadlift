@@ -58,8 +58,12 @@ export function Reckoning({ view }: { view: PitView }) {
 
   return (
     <>
-      <div className="absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-pit-void via-pit-void/70 to-transparent" aria-hidden="true" />
-      <div className="absolute inset-x-0 bottom-[9vh] flex flex-col items-center px-4 text-center land:bottom-4" role="status">
+      {/* The bait takes a bow down there; the words go up and out of the way */}
+      <div
+        className={`absolute inset-x-0 h-[55%] from-pit-void via-pit-void/70 to-transparent ${report.hooked ? "top-0 bg-gradient-to-b" : "bottom-0 bg-gradient-to-t"}`}
+        aria-hidden="true"
+      />
+      <div className={`absolute inset-x-0 flex flex-col items-center px-4 text-center ${report.hooked ? "top-[7vh] land:top-4" : "bottom-[9vh] land:bottom-4"}`} role="status">
         {beat < 3 ? (
           thrown ? (
             <>
