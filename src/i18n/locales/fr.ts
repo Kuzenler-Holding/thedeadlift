@@ -78,9 +78,12 @@ export const fr: Messages = {
   },
   title: {
     mainMenuAria: "Menu principal",
+    friendsMenuAria: "Jouer entre amis",
     rejoin: "REPRENDRE",
     playSolo: "SOLO",
     playWithFriends: "ENTRE AMIS",
+    hostRoom: "CRÉER UN SALON",
+    joinRoom: "REJOINDRE UN SALON",
     join: "REJOINDRE",
     joinCode: "REJOINDRE {code}",
     opening: "OUVERTURE",

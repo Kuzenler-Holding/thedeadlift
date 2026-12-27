@@ -78,9 +78,12 @@ export const tr: Messages = {
   },
   title: {
     mainMenuAria: "Ana menü",
+    friendsMenuAria: "Arkadaşlarla oyna",
     rejoin: "GERİ DÖN",
     playSolo: "TEK BAŞINA",
     playWithFriends: "ARKADAŞLARLA",
+    hostRoom: "ODA KUR",
+    joinRoom: "ODAYA KATIL",
     join: "KATIL",
     joinCode: "KATIL {code}",
     opening: "AÇILIYOR",

@@ -76,9 +76,12 @@ export const en = {
   },
   title: {
     mainMenuAria: "Main menu",
+    friendsMenuAria: "Play with friends",
     rejoin: "REJOIN",
     playSolo: "PLAY SOLO",
     playWithFriends: "PLAY WITH FRIENDS",
+    hostRoom: "HOST ROOM",
+    joinRoom: "JOIN ROOM",
     join: "JOIN",
     joinCode: "JOIN {code}",
     opening: "OPENING",
