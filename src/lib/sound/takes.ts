@@ -198,6 +198,33 @@ export const TAKES = {
     },
   }),
 
+  /** Six steel leaves come up on their hinges and fall into line. */
+  leaves: recipe({
+    group: "WORLD", takes: 2, db: -20, room: 0.35, shaft: 0.4,
+    make: (dice) => {
+      const mid = new Tape(1.6, dice);
+      mid.rub(0, 0.3, 0.7, { rate: [[0, 40], [1, 95]], load: [[0, 0.2], [0.8, 1], [1, 0]], rough: 0.7, body: GIRDER });
+      mid.thump(0.3, 0.3, 0.6, 104, 48);
+      return trim(both(1.6, dice, (t) => {
+        for (let i = 0; i < 6; i++) t.hit(0.26 + i * dice.in(0.018, 0.034), 0.5, resize(LOCK, dice.in(0.62, 0.9), 0.9), 0.9);
+        plates(t, 0.3, 0.35, 8, 0.3);
+      }, mid));
+    },
+  }),
+
+  /** Somebody jumps on, and the steel says so. */
+  jumpOn: recipe({
+    group: "PEOPLE", takes: 4, db: -27, room: 0.3, shaft: 0.2,
+    make: (dice) => one(0.9, dice, (t) => {
+      const deck = resize(LOCK, dice.in(0.55, 0.68), 0.5);
+      t.thump(0.004, 0.16, 0.6, 128, 58);
+      t.hit(0.004, 0.6, deck, 1.8);
+      t.hit(dice.in(0.05, 0.08), 0.34, deck, 1.8);
+      t.hit(0.006, 0.5, resize(FLESH, 1.4, 0.6), 4);
+      t.noise(0.004, 0.09, 0.4, { f: [[0, 760], [1, 360]], q: 0.7, amp: [[0, 0], [0.12, 1], [1, 0]] });
+    }),
+  }),
+
   /* ---- food ---- */
 
   /** Closed mouth, bad manners. */

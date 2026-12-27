@@ -69,7 +69,8 @@ export function demoView(demo: Demo): PitView {
     comms: "TEXT",
     serverNow: stale,
     phase: feed ? "FEED" : climb ? "RECKONING" : "LIFT",
-    phaseStartedAt: now,
+    // The evening has long begun: everybody is on
+    phaseStartedAt: feed || climb ? now : now - DAY,
     phaseEndsAt: now + DAY,
     stage: feed || climb ? null : demo === "SWEAR" ? "SWEAR" : "POINT",
     stageStartedAt: now,

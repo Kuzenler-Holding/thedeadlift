@@ -11,7 +11,7 @@ import {
   cellBaseScale, cellProjection, clamp01, ease, facingToward, freeRect, glide, lerp, newCamera, ramp, reducedMotion, screenToWorld,
   stepCamera, stepInsets, stepShake, worldToScreen, type Insets, type RoomProjection,
 } from "./cellPhysics";
-import { belowProjection, drawCell, drawDive, drawFaller, drawRide, drawSlab, slabProjection, type BelowFrame, type CellFrame, type Stain } from "./cellScene";
+import { belowProjection, drawCell, drawDive, drawFaller, drawRide, drawSlab, ridingProjection, slabProjection, type BelowFrame, type CellFrame, type Stain } from "./cellScene";
 import { alongPath, chase, clampRide, newBody, poseInCell, socialise, starve, trackHold, unstack, type Body, type CellMood } from "./crowd";
 import { drawDish } from "./food";
 import { newHold } from "./hang";
@@ -19,7 +19,8 @@ import { drawCone, type Focus } from "./lift";
 import { newLiftShow } from "./liftScene";
 import { drawBlackout, drawBubbles, drawEdgeVignette, drawGas, drawTags, type Box, type Bubble, type Tag } from "./overlay";
 import { newParticles } from "./particles";
-import { BELOW_SCALE, RIM_RX, RIM_RY, SLAB_DROP, SLAB_TOP, drawRoom, hexRing, roomFor, type RoomSpec } from "./room";
+import { BELOW_SCALE, RIM_RX, RIM_RY, SLAB_DROP, drawRoom, roomFor, type RoomSpec } from "./room";
+import { SLAB_TOP, hexRing } from "./tableArt";
 import { newTable, type Hungry } from "./table";
 
 /** What the player could do this instant. */
@@ -939,6 +940,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
           eatEndsAt: isSelf ? view.me.eatEndsAt : 0,
           talking: a.loud || (!a.walking && chatting(view, p.id, now)),
           mayRest: !slabHere && (view.phase === "LOBBY" || view.phase === "FEED") && doing === "IDLE",
+          snapped: view.snapped,
         };
         poseInCell(a, b, mood);
       }
@@ -1001,7 +1003,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       a.walk = b.walk;
       a.riding = s.doing === "RIDE";
       trackHold(b, s.doing, s, now, clock);
-      poseInCell(a, b, { now, clock, dt, table, slabHere: false, doing: s.doing, eatEndsAt: 0, talking: false, mayRest: s.doing === "IDLE" });
+      poseInCell(a, b, { now, clock, dt, table, slabHere: false, doing: s.doing, eatEndsAt: 0, talking: false, mayRest: s.doing === "IDLE", snapped: view.snapped });
       return a;
     });
   };
@@ -1129,8 +1131,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     if (view.me.riding && view.me.alive && view.phase === "FEED" && view.slab.where !== "HERE") {
       stepCamera(cam, 0, 0, false, 999, dt);
       proj = cellProjection(width, height, cam);
-      drawRide(ctx, width, height, proj, table, actors.filter((a) => a.riding), dpr, clock);
-      const p = slabProjection(proj, 0, 0);
+      drawRide(ctx, width, height, proj, table, actors.filter((a) => a.riding), dpr, clock, view.snapped);
+      const p = ridingProjection(proj, view.snapped, clock);
       speech(view, actors, now, drawTags(ctx, actors.filter((a) => a.riding).map((a) => headTag(p, a)), freeRect(width, height, cam.inset), clock));
       return;
     }
@@ -1175,7 +1177,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     }
     const frame: CellFrame = {
       proj, dpr, room: specs.own, floor, actors: [...actors].sort((a, b) => a.y - b.y), table,
-      slabZ: seenBelow ? null : z, far: seenBelow ? "DOWN" : far, farAmount, below, stains, time: clock, lean: peekAmount,
+      slabZ: seenBelow ? null : z, far: seenBelow ? "DOWN" : far, farAmount, below, stains, snapped: view.snapped, time: clock, lean: peekAmount,
       power: dark ? 0 : 1, ring: "rgba(184,201,74,0.8)",
       lock: here ? (left < 2500 ? (blink ? BLOOD : "#5a1512") : left < 4500 ? AMBER : SIGNAL) : "#5c5d54",
       rim: here ? (left < 2500 && blink ? BLOOD : SIGNAL) : coming ? (blink ? AMBER : "#5e4c18") : RUST_LINE,
@@ -1307,7 +1309,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     }
     drawCell(ctx, {
       proj, dpr, room: specs.own, floor: 0, actors, table, slabZ: z, far: z === null ? "UP" : "NONE", farAmount: z === null ? 0.6 : 0,
-      lock: AMBER, rim: RUST_LINE, ring: SIGNAL, lean: 0, below: null, stains: [], power: 1, time: clock,
+      lock: AMBER, rim: RUST_LINE, ring: SIGNAL, lean: 0, below: null, stains: [], snapped: 0, power: 1, time: clock,
     });
   };
 

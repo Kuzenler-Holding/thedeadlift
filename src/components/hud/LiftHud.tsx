@@ -3,11 +3,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
 import { KeysIcon, MouthIcon, SkullIcon, TickIcon } from "@/components/icons/PrisonIcons";
+import { boarding, boardingMs } from "@/game/rules";
 import type { PitView } from "@/game/types";
 import { Board } from "./Board";
 import { AtYou, JobTool, LastWords, Needed, PartnerOaths, PointList, ReadyKey, SayBar, SwearForm, Verdict, togglePoint } from "./LiftTools";
 import { useCover, type Insets, type Layout } from "./layout";
-import { ChatInput, ChatLog, Clock, Key, Ladder, Sign, Stick, type Act } from "./parts";
+import { ChatInput, ChatLog, Clock, Key, Ladder, Sign, Stick, useBeats, type Act } from "./parts";
 import { Chat, useTyping } from "./Voice";
 
 export interface LiftHudProps {
@@ -60,7 +61,27 @@ export function DeadKeys({ view, act }: { view: PitView; act: Act }) {
   );
 }
 
+/** The first night explains itself, once. */
+function GetOn({ view }: { view: PitView }) {
+  const at = boarding(view.day);
+  const step = useBeats(view.phaseStartedAt, [500, at.STEP_AT]);
+  if (view.day > 1 || !step) return null;
+  return (
+    <div role="status" className="absolute inset-x-0 top-[2.5%] flex flex-wrap justify-center gap-x-4 px-16 text-center font-display text-[clamp(1.7rem,4.6vw,4.4rem)] uppercase leading-[0.98] text-pit-bone touch:top-[7%] land:top-1 land:text-3xl">
+      <span className="pit-onscene pit-rise">THE TABLE GOES BACK UP.</span>
+      <span className={`pit-onscene text-pit-amber ${step > 1 ? "pit-stamp" : "invisible"}`}>GET ON.</span>
+    </div>
+  );
+}
+
+/** Nothing to press until everybody is on the table. */
 export function LiftHud(props: LiftHudProps) {
+  const { view } = props;
+  const on = useBeats(view.phaseStartedAt, [boardingMs(view.day)]) > 0;
+  return on || view.stage !== "SWEAR" ? <Evening {...props} /> : <GetOn view={view} />;
+}
+
+function Evening(props: LiftHudProps) {
   const { view, act, ctx, controls, selectedId, onSelect, onTyping, onInsets, layout } = props;
   const { stage, me, report } = view;
   const cover = useCover(onInsets);

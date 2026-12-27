@@ -127,7 +127,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
       </div>
       {demo === "SWEAR" && (
         <div className={`absolute flex items-center justify-center bg-pit-void/60 ${side ? "inset-y-0 left-[38%] right-0" : "inset-x-0 bottom-[44dvh] top-0 px-4 pt-12"}`}>
-          <Board view={{ ...view, stage: "TALK", stageStartedAt: view.phaseStartedAt }} report={DEMO_REPORT} className="pit-rise w-full max-w-[25rem] land:max-w-[21rem]" />
+          <Board view={{ ...view, stage: "TALK" }} report={DEMO_REPORT} className="pit-rise w-full max-w-[25rem] land:max-w-[21rem]" />
         </div>
       )}
       {demo === "CLIMB" && <DemoLadder key={run} side={side} />}

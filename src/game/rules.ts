@@ -85,10 +85,21 @@ export const RULES = {
 } as const;
 
 /**
- * How long the empty table takes to come back up and everybody to get on, before anybody has to
- * swear. The first night has a line to read.
+ * The evening opens with the empty table coming back up and everybody getting on (ms after LIFT
+ * starts). Nobody has to swear before END. The first night has a line to read.
  */
-export const boardingMs = (day: number): number => (day <= 1 ? 4600 : 2800);
+export const BOARDING = {
+  FIRST: { LOCK_AT: 1900, OPEN_MS: 600, STEP_AT: 2500, END: 4600 },
+  AGAIN: { LOCK_AT: 1000, OPEN_MS: 420, STEP_AT: 1350, END: 2800 },
+} as const;
+export const boarding = (day: number) => (day <= 1 ? BOARDING.FIRST : BOARDING.AGAIN);
+export const boardingMs = (day: number): number => boarding(day).END;
+/** When number `i` of `n` jumps on, how long the jump takes, and how long it is until they stand in their place. */
+export function stepOn(day: number, i: number, n: number): { at: number; jump: number; ms: number } {
+  const b = boarding(day);
+  const ms = 900;
+  return { at: b.STEP_AT + ((b.END - 150 - ms - b.STEP_AT) * i) / Math.max(1, n - 1), jump: 380, ms };
+}
 
 /**
  * What happens when, inside RECKONING (ms after it starts). The canvas, the cards and the

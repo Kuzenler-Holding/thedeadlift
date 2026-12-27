@@ -21,7 +21,7 @@ It must not become a copy of Among Us or Town of Salem: no kill button, no night
    - **Shove.** The hole is open whenever the slab is elsewhere. From the bottom level a fall kills, from day 2. The pit hears a scream without a name.
    - **Ride** the slab, one level, once a day. Riders do not eat.
    - **Shout.** The neighbouring levels hear a voice, not a name.
-3. **The lift.** Everyone alive, one platform, one scale: it holds, it is heavy, or it is crushing (three plates or more over). Kilos come out only after the match, because load minus plates eaten is exactly what the gluttons ate and a careful table solves the match with it. Stages:
+3. **The lift.** It is the food table: at night it comes back up empty, folds out six steel leaves, and everybody jumps on. Nobody has to swear before they stand on it. Everyone alive, one platform, one scale: it holds, it is heavy, or it is crushing (three plates or more over). Kilos come out only after the match, because load minus plates eaten is exactly what the gluttons ate and a careful table solves the match with it. Stages:
    - **Swear (25 s).** Each person swears two numbers: how many plates the slab came with and how many it left with. The form starts on the truth and can be changed. Silence writes down the truth. All oaths open together, and the board marks numbers that do not meet, inside a cell or between two levels. It never says who lied and never does the sums.
    - **Talk (60 s).** Who slept where is public now. Everyone READY skips the clock.
    - **Point (20 s).** Most fingers, at least a third of the living, more than "nobody", and no tie.
@@ -34,7 +34,7 @@ It must not become a copy of Among Us or Town of Salem: no kill button, no night
 | Night | Climb |
 | --- | --- |
 | Glutton thrown | +2 |
-| Innocent thrown | 0, and one of two cables snaps. The second snap loses the match |
+| Innocent thrown | 0, and one of two cables snaps. Until then it hangs crooked. The second snap loses the match |
 | Nobody thrown, light enough | +2 |
 | Nobody thrown, too heavy | +1, everyone loses 15 life |
 

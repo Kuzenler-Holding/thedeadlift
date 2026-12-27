@@ -3,7 +3,8 @@ import {
   clamp01, ramp, reducedMotion, seeded, worldToScreen, type RoomProjection, type ScreenPoint,
 } from "./cellPhysics";
 import { furnish } from "./furniture";
-import { glowAt, makeCanvas, quad, seg, stencil, trace, weather, type Ctx, type Pt } from "./paint";
+import { makeCanvas, quad, seg, stencil, trace, weather, type Ctx, type Pt } from "./paint";
+import { COS, DECK_Z, SIN, drawMasts, drawScale, hexRing, paintTop } from "./tableArt";
 
 /**
  * The cell. Concrete, scars and furniture are painted once per level into one picture and moved
@@ -22,13 +23,6 @@ export const SLAB_DROP = 330;
 export const BELOW_SCALE = 0.47;
 /** The cell below hangs a little low in the opening, so whoever stands at its back wall keeps a head. */
 export const BELOW_SHIFT = 21;
-
-const COS = [0, 1, 2, 3, 4, 5].map((i) => Math.cos((i / 6) * TAU));
-const SIN = [0, 1, 2, 3, 4, 5].map((i) => Math.sin((i / 6) * TAU));
-
-export function hexRing(rx: number, ry: number, proj: RoomProjection, z = 0): ScreenPoint[] {
-  return COS.map((c, i) => worldToScreen(c * rx, SIN[i] * ry, proj, z));
-}
 
 /* ------------------------------------------------------------------ */
 /*                           PAINTED ONCE                             */
@@ -431,33 +425,10 @@ export function drawBeam(ctx: Ctx, proj: RoomProjection, amount: number, time: n
   ctx.restore();
 }
 
-/** Corner positions of the four lifting cables. */
-export const CLAMPS = [1, 2, 4, 5].map((i) => ({ x: COS[i] * (ROOM.HOLE_RX - 3), y: SIN[i] * (ROOM.HOLE_RY - 3) }));
-
-/** Taut cables running past: the slab hangs on them, somewhere below. */
-export function drawCables(ctx: Ctx, proj: RoomProjection, front: boolean, fromZ: number, hum: number, time: number, alpha: number): void {
-  ctx.lineCap = "butt";
-  for (const c of CLAMPS) {
-    if (c.y > 0 !== front) continue;
-    const a = worldToScreen(c.x, c.y, proj, fromZ);
-    const b = { x: a.x, y: Math.min(-10, a.y - 520 * proj.baseScale) };
-    const dx = Math.sin(time * 0.09 + c.x) * hum * 1.6;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.quadraticCurveTo(a.x + dx * 2, (a.y + b.y) / 2, b.x, b.y);
-    ctx.strokeStyle = `rgba(8,9,7,${0.8 * alpha})`;
-    ctx.lineWidth = 3.8 * proj.baseScale;
-    ctx.stroke();
-    ctx.strokeStyle = `rgba(150,146,124,${0.75 * alpha})`;
-    ctx.lineWidth = 1.5 * proj.baseScale;
-    ctx.stroke();
-  }
-}
-
 /* ---------------- the slab ---------------- */
 
-const DECK_Z = 22;
-export const SLAB_TOP = DECK_Z + 1.5;
+/** The four locks that hold it level with a floor. */
+const LOCKS = [1, 2, 4, 5].map((i) => ({ x: COS[i] * (ROOM.HOLE_RX - 3), y: SIN[i] * (ROOM.HOLE_RY - 3) }));
 let slabArt: { el: HTMLCanvasElement; ox: number; oy: number; base: number; w: number; h: number } | null = null;
 
 function paintSlab(base: number, dpr: number): NonNullable<typeof slabArt> {
@@ -471,74 +442,33 @@ function paintSlab(base: number, dpr: number): NonNullable<typeof slabArt> {
   const rnd = seeded(4242);
   const top = hexRing(ROOM.HOLE_RX, ROOM.HOLE_RY, proj, DECK_Z);
   const bot = hexRing(ROOM.HOLE_RX - 5, ROOM.HOLE_RY - 4, proj, -7);
-  for (const [i, j, a, b] of [[0, 1, "#22251f", "#0f110e"], [2, 3, "#2d3029", "#12140f"], [1, 2, "#474b40", "#191b16"]] as const) {
+  // Its sides are the leaves of the lift, folded down until tonight
+  for (const [i, j, a, b] of [[0, 1, "#2a2d26", "#121410"], [2, 3, "#363a31", "#151812"], [1, 2, "#565a4d", "#1f221b"]] as const) {
     const g = c.createLinearGradient(0, top[i].y, 0, bot[1].y);
     g.addColorStop(0, a);
     g.addColorStop(1, b);
     quad(c, [top[i], top[j], bot[j], bot[i]], g, "#0a0b09", 1.6 * k);
-    for (let t = 0.12; t < 1; t += 0.19) {
-      const x = top[i].x + (top[j].x - top[i].x) * t;
-      const y = top[i].y + (top[j].y - top[i].y) * t + 13 * k;
-      c.fillStyle = "#0c0d0b";
-      c.beginPath();
-      c.arc(x, y, 2.5 * k, 0, TAU);
-      c.fill();
-      c.fillStyle = "rgba(200,196,170,0.4)";
-      c.beginPath();
-      c.arc(x - 0.5 * k, y - 0.7 * k, 1.3 * k, 0, TAU);
-      c.fill();
+    const on = (u: number, v: number): Pt => ({
+      x: (top[i].x + (top[j].x - top[i].x) * u) * (1 - v) + (bot[i].x + (bot[j].x - bot[i].x) * u) * v,
+      y: (top[i].y + (top[j].y - top[i].y) * u) * (1 - v) + (bot[i].y + (bot[j].y - bot[i].y) * u) * v,
+    });
+    // The same warning paint as on the edge of the lift
+    for (let n = 0; n < 11; n++) {
+      const u = n / 11;
+      quad(c, [on(u + 0.012, 0.98), on(u + 0.05, 0.98), on(u + 0.075, 0.74), on(u + 0.037, 0.74)], `rgba(200,156,44,${0.16 + rnd() * 0.34})`);
+    }
+    // Hinges
+    for (const u of [0.16, 0.5, 0.84]) {
+      if (u === 0.5 && i === 1) continue;
+      const p = on(u, 0.24);
+      quad(c, [{ x: p.x - 8 * k, y: p.y - 4 * k }, { x: p.x + 8 * k, y: p.y - 4 * k }, { x: p.x + 8 * k, y: p.y + 4 * k }, { x: p.x - 8 * k, y: p.y + 4 * k }], "#1a1c16", "#080908", k);
+      seg(c, { x: p.x - 6 * k, y: p.y - 1.6 * k }, { x: p.x + 6 * k, y: p.y - 1.6 * k }, "rgba(206,202,178,0.5)", 1.4 * k);
     }
   }
-  const rim = c.createLinearGradient(top[3].x, top[4].y, top[0].x, top[1].y);
-  rim.addColorStop(0, "#8b8a78");
-  rim.addColorStop(0.45, "#55564a");
-  rim.addColorStop(1, "#2e3029");
-  quad(c, top, rim, "#0a0b09", 2 * k);
-  // Oiled boards, dark with everything that was ever spilled on them
-  const deck = hexRing(ROOM.HOLE_RX - 7, ROOM.HOLE_RY - 6, proj, DECK_Z);
-  quad(c, deck, "#3a2817", "#0f0b07", 2.4 * k);
-  c.save();
-  trace(c, deck);
-  c.clip();
-  for (let i = 0; i < 9; i++) {
-    const y0 = -ROOM.HOLE_RY + i * 22;
-    const a = worldToScreen(-160, y0, proj, DECK_Z);
-    const b = worldToScreen(160, y0, proj, DECK_Z);
-    const d = worldToScreen(160, y0 + 22, proj, DECK_Z);
-    const e = worldToScreen(-160, y0 + 22, proj, DECK_Z);
-    const v = rnd();
-    quad(c, [a, b, d, e], `rgb(${Math.round(56 + v * 30)},${Math.round(37 + v * 20)},${Math.round(21 + v * 11)})`);
-    for (let n = 0; n < 5; n++) {
-      const yy = a.y + (e.y - a.y) * rnd();
-      const x0 = a.x + (b.x - a.x) * rnd();
-      c.beginPath();
-      c.moveTo(x0, yy);
-      c.quadraticCurveTo(x0 + 40 * k, yy + (rnd() - 0.5) * 5 * k, x0 + (60 + rnd() * 90) * k, yy);
-      c.strokeStyle = rnd() > 0.5 ? "rgba(18,10,4,0.4)" : "rgba(170,122,70,0.18)";
-      c.lineWidth = (0.8 + rnd()) * k;
-      c.stroke();
-    }
-    seg(c, a, b, "rgba(8,5,2,0.8)", 1.8 * k);
-  }
-  for (let i = 0; i < 16; i++) {
-    const a = rnd() * TAU;
-    const d = Math.sqrt(rnd());
-    const p = worldToScreen(Math.cos(a) * d * 108, Math.sin(a) * d * 78, proj, DECK_Z);
-    const r = (4 + rnd() * 15) * k;
-    c.fillStyle = i % 3 ? "rgba(20,8,3,0.32)" : "rgba(94,24,14,0.3)";
-    c.beginPath();
-    c.ellipse(p.x, p.y, r, r * 0.66, rnd(), 0, TAU);
-    c.fill();
-  }
-  c.fillStyle = "rgba(224,196,142,0.55)";
-  for (let i = 0; i < 46; i++) {
-    const a = rnd() * TAU;
-    const d = Math.sqrt(rnd());
-    const p = worldToScreen(Math.cos(a) * d * 112, Math.sin(a) * d * 82, proj, DECK_Z);
-    c.fillRect(p.x, p.y, (1 + rnd() * 1.8) * k, (0.8 + rnd()) * k);
-  }
-  c.restore();
+  paintTop(c, proj, DECK_Z, k, rnd);
   seg(c, top[2], top[1], "rgba(232,228,204,0.4)", 1.6 * k);
+  // By day the scale has nothing to say
+  drawScale(c, proj, 0.03, ROOM.HOLE_RY * SIN[1], 9, 0.5);
   return { el, ox: proj.cx, oy: proj.cy, base, w, h };
 }
 
@@ -549,14 +479,14 @@ export function slabScale(z: number, lean: number): { s: number; dy: number } {
   return { s: 1 - (1 - BELOW_SCALE) * d * (0.25 + 0.75 * lean), dy: -z * 0.99 * (1 - lean) + BELOW_SHIFT * d * lean };
 }
 
-export function drawSlabDeck(ctx: Ctx, proj: RoomProjection, dpr: number, lock: string): void {
+export function drawSlabDeck(ctx: Ctx, proj: RoomProjection, dpr: number, lock: string, masts = true): void {
   const want = proj.baseScale;
   // Repainted only when the picture would look soft or wasteful
   if (!slabArt || slabArt.base < want * 0.72 || slabArt.base > want * 2.4) slabArt = paintSlab(want, Math.max(1.25, dpr));
   const z = want / slabArt.base;
   const m = worldToScreen(0, 0, proj);
   ctx.drawImage(slabArt.el, m.x - slabArt.ox * z, m.y - slabArt.oy * z, slabArt.w * z, slabArt.h * z);
-  for (const c of CLAMPS) {
+  for (const c of LOCKS) {
     const p = worldToScreen(c.x, c.y, proj, DECK_Z + 1);
     const s = p.scale;
     ctx.fillStyle = "#0e100d";
@@ -564,29 +494,7 @@ export function drawSlabDeck(ctx: Ctx, proj: RoomProjection, dpr: number, lock: 
     ctx.fillStyle = lock;
     ctx.fillRect(p.x - 4.4 * s, p.y - 4.6 * s, 8.8 * s, 5.4 * s);
   }
-}
-
-/** Candle stubs on the two far corners, burning down as the days go by. */
-export function drawCandles(ctx: Ctx, proj: RoomProjection, time: number, power: number): void {
-  for (const [x, y, h, i] of [[-110, -4, 15, 0], [-103, 5, 10, 1], [111, 0, 13, 2], [103, 9, 8, 3]] as const) {
-    const p = worldToScreen(x, y, proj, SLAB_TOP);
-    const s = p.scale;
-    const lick = Math.sin(time * 0.011 + i * 2.1) * 0.8 + Math.sin(time * 0.023 + i) * 0.5;
-    ctx.fillStyle = "#16130d";
-    ctx.fillRect(p.x - 4 * s, p.y - (h + 0.8) * s, 8 * s, (h + 2) * s);
-    ctx.fillStyle = "#d8c9a0";
-    ctx.fillRect(p.x - 3 * s, p.y - h * s, 6 * s, h * s);
-    ctx.fillStyle = "#a88f5e";
-    ctx.fillRect(p.x + s, p.y - h * s, 2 * s, h * s);
-    if (power <= 0) continue;
-    glowAt(ctx, p.x, p.y - (h + 5) * s, 30 * s, "WARM", (0.55 + lick * 0.06) * power);
-    ctx.fillStyle = "#ffd98a";
-    ctx.beginPath();
-    ctx.moveTo(p.x - 2.6 * s, p.y - (h + 2) * s);
-    ctx.quadraticCurveTo(p.x - 2 * s, p.y - (h + 7) * s, p.x + lick * s, p.y - (h + 12) * s);
-    ctx.quadraticCurveTo(p.x + 2.6 * s, p.y - (h + 6) * s, p.x + 2.6 * s, p.y - (h + 2) * s);
-    ctx.fill();
-  }
+  if (masts) drawMasts(ctx, proj, 0);
 }
 
 /** How much of the overhead light still gets past a slab hanging at height z. */

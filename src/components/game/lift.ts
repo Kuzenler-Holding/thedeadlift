@@ -1,6 +1,9 @@
 import type { Actor } from "./body";
-import { clamp01, ease, lerp, ramp, reducedMotion, seeded, worldToScreen, type RoomProjection } from "./cellPhysics";
+import { ROOM } from "@/game/rules";
+import { bolted, clamp01, ease, lerp, ramp, reducedMotion, seeded, worldToScreen, type RoomProjection } from "./cellPhysics";
+import { drawSlabDeck } from "./room";
 import { glowAt, makeCanvas, quad, seg, stencil, trace, weather, type Ctx, type Pt } from "./paint";
+import { COS, DECK_Z, SIN, cableSide, drawEmpties, frayed, hexRing, mastAt, paintTop, rope, type Strain } from "./tableArt";
 
 /**
  * The lift and the shaft it hangs in. Everything above and below the deck runs toward one point
@@ -18,9 +21,9 @@ const FL = { x: -470, y: 480 };
 const FR = { x: 470, y: 480 };
 /** World units between two painted numbers. */
 const LEVEL = 400;
-const DECK_RX = 268;
-const DECK_RY = 180;
-const MAST = { x: 272, y: -8, z: 66 };
+/** Corners of the table with its leaves out. The front edge lies at y = 180. */
+const DECK_RX = 300;
+const DECK_RY = 208;
 
 /** How big things look at height h (negative: below the deck). */
 const nearness = (h: number): number => EYE / Math.max(120, EYE - h);
@@ -240,19 +243,23 @@ interface Baked {
 }
 let deck: Baked | null = null;
 
-function deckRing(proj: RoomProjection, grow = 1, z = 0): Pt[] {
-  const out: Pt[] = [];
-  const r = 1.082 * grow;
-  for (let i = 0; i < 8; i++) {
-    const a = ((i + 0.5) / 8) * TAU;
-    out.push(worldToScreen(Math.cos(a) * DECK_RX * r, Math.sin(a) * DECK_RY * r, proj, z));
-  }
-  return out;
+const deckRing = (proj: RoomProjection, grow = 1, z = 0): Pt[] => hexRing(DECK_RX * grow, DECK_RY * grow, proj, z);
+
+/** Leaf `i` of the table, between its corners i and i + 1. `open`: 0 = folded away under the edge, 1 = level with the top. */
+function leaf(proj: RoomProjection, i: number, open: number): Pt[] {
+  const out = ease(open);
+  const z = -29 * (1 - open) ** 2;
+  const lift = DECK_Z * (1 - open);
+  const corner = (n: number, far: number): Pt =>
+    worldToScreen(COS[n % 6] * lerp(ROOM.HOLE_RX, DECK_RX, far), SIN[n % 6] * lerp(ROOM.HOLE_RY, DECK_RY, far), proj, lift + (far ? z : 0));
+  return [corner(i, 0), corner(i + 1, 0), corner(i + 1, out), corner(i, out)];
 }
 
+const LEAF_STEEL = ["#4d5248", "#6a6f62", "#565b50", "#454a41", "#3a3f37", "#41463d"];
+
 function paintDeck(base: number, dpr: number): Baked {
-  const w = 720 * base;
-  const h = 560 * base;
+  const w = 760 * base;
+  const h = 580 * base;
   const { el, c } = makeCanvas(w * dpr, h * dpr);
   c.scale(dpr, dpr);
   c.lineJoin = "round";
@@ -261,83 +268,64 @@ function paintDeck(base: number, dpr: number): Baked {
   const P = (x: number, y: number, z = 0) => worldToScreen(x, y, proj, z);
   const rnd = seeded(1311);
   const ring = deckRing(proj);
-  const low = deckRing(proj, 0.985, -34);
+  const low = deckRing(proj, 0.985, -30);
+  const hinge = hexRing(ROOM.HOLE_RX, ROOM.HOLE_RY, proj);
 
-  // Girders under it, swallowed by the dark
-  for (const x of [-150, 0, 150]) {
-    const a = P(x, 176, -30);
+  // Struts that hold the leaves up, swallowed by the dark
+  for (const x of [-110, 0, 110]) {
+    const a = P(x, 176, -27);
     const g = c.createLinearGradient(0, a.y, 0, a.y + 34 * k);
     g.addColorStop(0, "#23261f");
     g.addColorStop(1, "rgba(8,10,8,0)");
     c.fillStyle = g;
     c.fillRect(a.x - 9 * k, a.y, 18 * k, 34 * k);
   }
-  for (const i of [7, 3, 0, 2, 1]) {
-    const j = (i + 1) % 8;
+  for (const i of [0, 2, 1]) {
+    const j = i + 1;
     const front = i === 1;
-    const g = c.createLinearGradient(0, ring[i].y, 0, low[i].y + 4 * k);
+    const g = c.createLinearGradient(0, ring[i].y, 0, low[1].y + 4 * k);
     g.addColorStop(0, front ? "#54574a" : "#3b3e35");
     g.addColorStop(0.35, front ? "#34372e" : "#24271f");
     g.addColorStop(1, "#0c0e0b");
     quad(c, [ring[i], ring[j], low[j], low[i]], g, "#080908", 1.8 * k);
-    const n = front ? 9 : 5;
+    const n = 9;
     for (let t = 0.5; t < n; t++) {
       const p = mix(ring[i], ring[j], t / n);
       c.fillStyle = "#0a0b09";
       c.beginPath();
-      c.arc(p.x, p.y + 17 * k, 3.4 * k, 0, TAU);
+      c.arc(p.x, p.y + 15 * k, 3.4 * k, 0, TAU);
       c.fill();
       c.fillStyle = "rgba(206,202,178,0.45)";
       c.beginPath();
-      c.arc(p.x - 0.7 * k, p.y + 16 * k, 1.8 * k, 0, TAU);
+      c.arc(p.x - 0.7 * k, p.y + 14 * k, 1.8 * k, 0, TAU);
       c.fill();
       if (rnd() > 0.5) {
         c.fillStyle = "rgba(122,60,26,0.4)";
-        c.fillRect(p.x - 1.6 * k, p.y + 19 * k, 3.2 * k, 12 * k);
+        c.fillRect(p.x - 1.6 * k, p.y + 17 * k, 3.2 * k, 11 * k);
       }
     }
   }
-  const steel = c.createLinearGradient(0, ring[5].y, 0, ring[1].y);
-  steel.addColorStop(0, "#333830");
-  steel.addColorStop(0.5, "#5a6055");
-  steel.addColorStop(1, "#6d7265");
-  quad(c, ring, steel, "#080908", 2.2 * k);
+  quad(c, ring, "#454a40", "#080908", 2.2 * k);
   c.save();
   trace(c, ring);
   c.clip();
-  // Chequer plates, bolted down in no particular hurry
-  const xs = [-300, -196, -66, 66, 196, 300];
-  const ys = [-200, -104, 0, 104, 200];
-  for (let i = 0; i < 5; i++)
-    for (let j = 0; j < 4; j++) {
-      const t = rnd();
-      quad(
-        c, [P(xs[i], ys[j]), P(xs[i + 1], ys[j]), P(xs[i + 1], ys[j + 1]), P(xs[i], ys[j + 1])],
-        t > 0.5 ? `rgba(206,212,192,${(t - 0.5) * 0.16})` : `rgba(8,12,9,${(0.5 - t) * 0.4})`
-      );
-    }
-  for (let row = 0; row < 35; row++)
-    for (let i = 0; i < 33; i++) {
-      const p = P(-290 + i * 18 + (row % 2) * 9, -190 + row * 11);
+  // Six leaves of chequer plate, each catching the light its own way
+  for (let i = 0; i < 6; i++) quad(c, leaf(proj, i, 1), LEAF_STEEL[i]);
+  for (let row = 0; row < 39; row++)
+    for (let i = 0; i < 36; i++) {
+      const p = P(-315 + i * 18 + (row % 2) * 9, -209 + row * 11);
       const s = 3.3 * k;
       const d = (row + i) % 2 ? 0.5 : -0.5;
       seg(c, { x: p.x - s, y: p.y - s * d }, { x: p.x + s, y: p.y + s * d }, "rgba(10,13,10,0.34)", 2 * k);
       seg(c, { x: p.x - s, y: p.y - s * d - 0.9 * k }, { x: p.x + s, y: p.y + s * d - 0.9 * k }, "rgba(214,220,200,0.13)", k);
     }
-  for (const x of xs.slice(1, -1)) seg(c, P(x, -200), P(x, 200), "rgba(7,9,7,0.75)", 2.6 * k);
-  for (const y of ys.slice(1, -1)) seg(c, P(-300, y), P(300, y), "rgba(7,9,7,0.75)", 2.6 * k);
-  c.fillStyle = "#14160f";
-  for (const x of xs.slice(1, -1))
-    for (const y of ys.slice(1, -1))
-      for (const [dx, dy] of [[-8, -8], [8, -8], [-8, 8], [8, 8]]) {
-        const p = P(x + dx, y + dy);
-        c.beginPath();
-        c.arc(p.x, p.y, 2.2 * k, 0, TAU);
-        c.fill();
-      }
+  for (let i = 0; i < 6; i++) {
+    seg(c, hinge[i], ring[i], "rgba(6,8,6,0.9)", 4.4 * k);
+    seg(c, { x: hinge[i].x, y: hinge[i].y + 2.4 * k }, { x: ring[i].x, y: ring[i].y + 2.4 * k }, "rgba(214,220,200,0.2)", 1.2 * k);
+  }
   // Where everybody has stood, night after night
-  for (let i = 0; i < 24; i++) {
-    const p = P((rnd() - 0.5) * 460, (rnd() - 0.5) * 300);
+  for (let i = 0; i < 28; i++) {
+    const p = P((rnd() - 0.5) * 500, (rnd() - 0.5) * 340);
     const r = (8 + rnd() * 34) * k;
     c.fillStyle = rnd() > 0.5 ? `rgba(98,48,20,${0.07 + rnd() * 0.15})` : `rgba(9,12,9,${0.08 + rnd() * 0.2})`;
     c.beginPath();
@@ -346,11 +334,23 @@ function paintDeck(base: number, dpr: number): Baked {
   }
   weather(c, w, h, k * 1.2, rnd, 12);
   c.restore();
+  // The table itself, with the hinges its leaves turn on
+  quad(c, hexRing(ROOM.HOLE_RX + 6, ROOM.HOLE_RY + 5, proj), "rgba(6,8,6,0.75)");
+  paintTop(c, proj, 0, k, seeded(4242));
+  for (let i = 0; i < 6; i++)
+    for (const t of [0.2, 0.8]) {
+      const p = mix(hinge[i], hinge[(i + 1) % 6], t);
+      const a = Math.atan2(hinge[(i + 1) % 6].y - hinge[i].y, hinge[(i + 1) % 6].x - hinge[i].x);
+      const d = { x: Math.cos(a) * 9 * k, y: Math.sin(a) * 9 * k };
+      seg(c, { x: p.x - d.x, y: p.y - d.y }, { x: p.x + d.x, y: p.y + d.y }, "#0c0d0b", 9 * k);
+      seg(c, { x: p.x - d.x * 0.86, y: p.y - d.y * 0.86 - 0.8 * k }, { x: p.x + d.x * 0.86, y: p.y + d.y * 0.86 - 0.8 * k }, "#6d6a58", 5 * k);
+      seg(c, { x: p.x - d.x * 0.8, y: p.y - d.y * 0.8 - 1.8 * k }, { x: p.x + d.x * 0.8, y: p.y + d.y * 0.8 - 1.8 * k }, "rgba(226,222,198,0.4)", 1.2 * k);
+    }
   // Edge: warning paint, worn through at the front where people went over
   const inner = deckRing(proj, 0.945);
-  for (let i = 0; i < 8; i++) {
-    const j = (i + 1) % 8;
-    const n = i === 1 || i === 5 ? 13 : 7;
+  for (let i = 0; i < 6; i++) {
+    const j = (i + 1) % 6;
+    const n = 13;
     for (let t = 0; t < n; t++) {
       const a = (0.08 + rnd() * 0.42) * (i === 1 ? Math.abs(t - 6) / 6 : 1);
       if (a < 0.1) continue;
@@ -362,8 +362,8 @@ function paintDeck(base: number, dpr: number): Baked {
     seg(c, ring[i], ring[j], i === 1 || i === 2 ? "rgba(226,224,200,0.5)" : "rgba(214,214,192,0.3)", 2 * k);
   }
   // Rail around the back. The front never had one
-  const spots: [number, number][] = [[3, 0.3], [3, 0.9], [4, 0.5], [5, 0.02], [5, 0.34], [5, 0.66], [5, 0.98], [6, 0.5], [7, 0.1], [7, 0.7]];
-  const rail = spots.map(([i, t]) => mix(ring[i], ring[(i + 1) % 8], t));
+  const spots: [number, number][] = [[3, 0.34], [3, 0.7], [4, 0], [4, 0.26], [4, 0.5], [4, 0.74], [5, 0], [5, 0.3], [5, 0.66]];
+  const rail = spots.map(([i, t]) => mix(ring[i], ring[(i + 1) % 6], t));
   for (let i = 0; i < rail.length; i++) {
     const p = rail[i];
     seg(c, p, { x: p.x, y: p.y - 44 * k }, "#0a0b09", 7 * k);
@@ -385,21 +385,38 @@ function paintDeck(base: number, dpr: number): Baked {
   return { el, ox: proj.cx, oy: proj.cy, w, h, base };
 }
 
-export function drawDeck(ctx: Ctx, proj: RoomProjection, dpr: number): void {
+/** The table with its leaves out, and the empty plates of the day still on it. */
+export function drawDeck(ctx: Ctx, proj: RoomProjection, dpr: number, plates: number): void {
   const want = proj.baseScale;
   if (!deck || deck.base < want * 0.7 || deck.base > want * 2.2) deck = paintDeck(want, Math.max(1.2, dpr));
   const z = want / deck.base;
   const m = worldToScreen(0, 0, proj);
   ctx.drawImage(deck.el, m.x - deck.ox * z, m.y - deck.oy * z, deck.w * z, deck.h * z);
+  drawEmpties(ctx, proj, plates, 0, dpr);
 }
 
-/** What was left of dinner. A few more bones for every plate that went down. */
-export function drawScraps(ctx: Ctx, proj: RoomProjection, n: number): void {
+/** The same thing on its way from table to lift. `open` 0..1. */
+export function drawUnfolding(ctx: Ctx, proj: RoomProjection, dpr: number, plates: number, open: number): void {
+  const one = (i: number) => {
+    const p = leaf(proj, i, open);
+    quad(ctx, p, LEAF_STEEL[i], "#080908", 2 * proj.baseScale);
+    seg(ctx, p[3], p[2], "rgba(200,156,44,0.6)", 5 * proj.baseScale);
+  };
+  if (open > 0) for (const i of [4, 3, 5]) one(i);
+  // It sinks level with its leaves as they come up
+  const table: RoomProjection = { ...proj, cy: proj.cy + DECK_Z * open * proj.baseScale };
+  drawSlabDeck(ctx, table, dpr, "#5c5d54", false);
+  drawEmpties(ctx, table, plates, DECK_Z + 1.5, dpr);
+  if (open > 0) for (const i of [0, 2, 1]) one(i);
+}
+
+/** What was left of dinner. */
+export function drawScraps(ctx: Ctx, proj: RoomProjection): void {
   const rnd = seeded(5);
-  for (let i = 0; i < Math.min(14, n); i++) {
+  for (let i = 0; i < 6; i++) {
     const a = rnd() * TAU;
-    const d = 0.25 + rnd() * 0.65;
-    const p = worldToScreen(Math.cos(a) * d * 230, Math.sin(a) * d * 146, proj);
+    const d = 0.72 + rnd() * 0.24;
+    const p = worldToScreen(Math.cos(a) * d * 240, Math.sin(a) * d * 158, proj);
     const s = p.scale;
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -418,9 +435,8 @@ export function drawScraps(ctx: Ctx, proj: RoomProjection, n: number): void {
   }
 }
 
-/* ---------------- the cables: the lives of the inmates ---------------- */
 
-export type Strain = 0 | 1 | 2;
+/* ---------------- the cables: the lives of the inmates ---------------- */
 
 export interface CableState {
   count: number;
@@ -431,123 +447,19 @@ export interface CableState {
   breaking: number | null;
 }
 
-/** Which side goes first: alternating, so the deck ends up hanging by the other one. */
-export const cableSide = (i: number): 1 | -1 => (i % 2 ? -1 : 1);
-
-function rope(ctx: Ctx, a: Pt, b: Pt, bend: number, w: number, strain: Strain): void {
-  const path = (o = 0) => {
-    ctx.beginPath();
-    ctx.moveTo(a.x + o, a.y);
-    ctx.quadraticCurveTo((a.x + b.x) / 2 + bend + o, (a.y + b.y) / 2, b.x + o, b.y);
-    ctx.stroke();
-  };
-  ctx.lineCap = "butt";
-  ctx.strokeStyle = "#0a0b09";
-  ctx.lineWidth = w * 1.5;
-  path();
-  ctx.strokeStyle = strain === 2 ? "#a3593a" : strain ? "#8a7456" : "#77745f";
-  ctx.lineWidth = w;
-  path();
-  // Strands
-  ctx.setLineDash([w * 0.55, w * 0.75]);
-  ctx.strokeStyle = "rgba(14,14,10,0.7)";
-  ctx.lineWidth = w * 0.8;
-  path();
-  ctx.setLineDash([]);
-  ctx.strokeStyle = "rgba(232,228,206,0.4)";
-  ctx.lineWidth = w * 0.2;
-  path(-w * 0.24);
-}
-
-function frayed(ctx: Ctx, p: Pt, dir: number, k: number, time: number, n = 7): void {
-  ctx.lineCap = "round";
-  for (let i = 0; i < n; i++) {
-    const a = dir + (i - (n - 1) / 2) * 0.3 + Math.sin(time * 0.002 + i * 1.7) * 0.05;
-    const len = (15 + ((i * 7) % 5) * 4) * k;
-    const x = p.x + Math.cos(a) * len;
-    const y = p.y + Math.sin(a) * len;
-    const curl = (i % 2 ? 1 : -1) * 7 * k;
-    for (const [col, w] of [["#0a0b09", 3.6], ["#a39d83", 1.6]] as const) {
-      ctx.strokeStyle = col;
-      ctx.lineWidth = w * k;
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.quadraticCurveTo(p.x + Math.cos(a) * len * 0.6, p.y + Math.sin(a) * len * 0.6, x + Math.cos(a + 1.57) * curl, y + Math.sin(a + 1.57) * curl);
-      ctx.stroke();
-    }
-  }
-}
-
-/** Masts on the deck. Drawn with the deck, before anybody in front of them. */
-export function drawMasts(ctx: Ctx, proj: RoomProjection): void {
-  for (const side of [-1, 1]) {
-    const b = worldToScreen(side * MAST.x, MAST.y, proj);
-    const s = b.scale;
-    const y = b.y - MAST.z * s;
-    quad(ctx, [{ x: b.x - 17 * s, y: b.y + 5 * s }, { x: b.x + 17 * s, y: b.y + 5 * s }, { x: b.x + 9 * s, y }, { x: b.x - 9 * s, y }], "#43463b", "#080908", 2 * s);
-    quad(ctx, [{ x: b.x - 11 * s, y: b.y }, { x: b.x - 3 * s, y: b.y }, { x: b.x - 2 * s, y }, { x: b.x - 6 * s, y }], "rgba(212,212,190,0.2)");
-    for (const z of [18, 38]) seg(ctx, { x: b.x - 13 * s, y: b.y - z * s }, { x: b.x + 13 * s, y: b.y - z * s }, "#14160f", 3 * s);
-    ctx.fillStyle = "#1a1c16";
-    ctx.strokeStyle = "#7c7864";
-    ctx.lineWidth = 3 * s;
-    ctx.beginPath();
-    ctx.arc(b.x, y - 4 * s, 9.5 * s, 0, TAU);
-    ctx.fill();
-    ctx.stroke();
-  }
-}
-
-/** The scale bolted to the front of the deck. Three colours, no numbers. `at` 0..1 is the needle. */
-export function drawScale(ctx: Ctx, proj: RoomProjection, at: number): void {
-  const p = worldToScreen(0, 172, proj, -14);
-  const k = proj.baseScale;
-  const R = 27 * k;
-  const y = p.y + 11 * k;
-  const arc = (r: number, from: number, to: number) => {
-    ctx.beginPath();
-    ctx.arc(p.x, y, r, Math.PI * (1 + from), Math.PI * (1 + to));
-  };
-  ctx.lineCap = "butt";
-  quad(ctx, [{ x: p.x - R * 1.28, y: y + 7 * k }, { x: p.x - R * 1.28, y: y - 2 * k }, { x: p.x + R * 1.28, y: y - 2 * k }, { x: p.x + R * 1.28, y: y + 7 * k }], "#2b2e26", "#080908", 2 * k);
-  arc(R * 1.18, 0, 1);
-  ctx.closePath();
-  ctx.fillStyle = "#1a1c16";
-  ctx.strokeStyle = "#7c7864";
-  ctx.lineWidth = 2.4 * k;
-  ctx.fill();
-  ctx.stroke();
-  for (const [from, to, color] of [[0.04, 0.4, "#b8c94a"], [0.42, 0.7, "#d4a72c"], [0.72, 0.96, "#c62828"]] as const) {
-    const on = at >= from - 0.02 && at < to + 0.02;
-    arc(R * 0.86, from, to);
-    ctx.globalAlpha = on ? 1 : 0.34;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 8 * k;
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  const a = Math.PI * (1 + Math.max(0.03, Math.min(0.97, at)));
-  const tip = { x: p.x + Math.cos(a) * R * 1.02, y: y + Math.sin(a) * R * 1.02 };
-  ctx.lineCap = "round";
-  seg(ctx, { x: p.x, y }, tip, "#080908", 5 * k);
-  seg(ctx, { x: p.x, y }, tip, "#e4e0d3", 2.4 * k);
-  ctx.fillStyle = "#8f8b74";
-  ctx.beginPath();
-  ctx.arc(p.x, y, 4 * k, 0, TAU);
-  ctx.fill();
-}
-
 /** `part`: when the deck has let go, its stubs fall with it and the rest stays above. */
 export function drawLiftCables(
-  ctx: Ctx, proj: RoomProjection, c: CableState, time: number, part: "ALL" | "STUBS" | "ABOVE" = "ALL"
+  ctx: Ctx, proj: RoomProjection, c: CableState, time: number, part: "ALL" | "STUBS" | "ABOVE" = "ALL", open = 1, reach = 2.4
 ): void {
   const still = reducedMotion();
   const k = proj.baseScale;
   const v = voidPoint(proj);
   for (let i = 0; i < c.count; i++) {
     const side = cableSide(i);
-    const b = worldToScreen(side * MAST.x, MAST.y, proj, MAST.z + 5);
+    const m = mastAt(side, open);
+    const b = bolted(m.x, m.y, proj, m.ring);
     // Up along the shaft: away from the point everything falls to
-    const up = { x: v.x + (b.x - v.x) * 2.4, y: v.y + (b.y - v.y) * 2.4 };
+    const up = { x: v.x + (b.x - v.x) * reach, y: v.y + (b.y - v.y) * reach };
     const w = 8.6 * k;
     if (i >= c.snapped) {
       const hum = still ? 0 : c.strain ? Math.sin(time * (c.strain === 2 ? 0.19 : 0.1) + i) * (c.strain === 2 ? 5.6 : 2.6) * k : Math.sin(time * 0.0016 + i) * 0.8 * k;

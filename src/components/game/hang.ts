@@ -2,7 +2,8 @@ import { RULES } from "@/game/rules";
 import { drawActor, type Actor, type ActorPaint } from "./body";
 import { clamp01, getPerspectiveScale, lerp, ramp, worldToScreen, type RoomProjection } from "./cellPhysics";
 import { glowAt, type Ctx } from "./paint";
-import { RIM_RX, RIM_RY, hexRing } from "./room";
+import { RIM_RX, RIM_RY } from "./room";
+import { hexRing } from "./tableArt";
 
 /** Holding on over the last edge: where the fingers are, how the body swings under them, and how it ends. */
 

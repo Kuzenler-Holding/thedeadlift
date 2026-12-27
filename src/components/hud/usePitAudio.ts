@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { RECKON, RULES } from "@/game/rules";
+import { RECKON, RULES, boarding, stepOn } from "@/game/rules";
 import type { NightReport, PitEvent, PitView } from "@/game/types";
 import { pitAudio, type Place } from "@/lib/audio";
 import { getServerNow } from "@/lib/serverClock";
@@ -115,6 +115,31 @@ export function usePitAudio(view: PitView, speaking = false): void {
       ...(me.note ? ([[starved || view.twist !== "NONE" ? 3500 : 2200, () => pitAudio.playNote()]] as const) : []),
     ]);
     // One morning per day
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, day]);
+
+  /* ---------- the table comes back up ---------- */
+
+  useEffect(() => {
+    if (phase !== "LIFT") return;
+    const t = boarding(day);
+    const wait = view.phaseStartedAt + t.LOCK_AT - getServerNow();
+    if (wait < 0) return;
+    pitAudio.playSlabComing(wait);
+    const on = view.players.filter((p) => p.alive);
+    const stop = onClock(view.phaseStartedAt, [
+      [t.LOCK_AT, () => pitAudio.playSlabClank()],
+      [t.LOCK_AT + t.OPEN_MS - 300, () => pitAudio.playLeaves()],
+      ...on.map((p, i) => {
+        const s = stepOn(day, i, on.length);
+        return [s.at + s.jump, () => pitAudio.playJumpOn({ pan: Math.max(-0.7, Math.min(0.7, p.x / 420)) })] as const;
+      }),
+    ]);
+    return () => {
+      stop();
+      pitAudio.stopSlabComing();
+    };
+    // One table per night
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, day]);
 

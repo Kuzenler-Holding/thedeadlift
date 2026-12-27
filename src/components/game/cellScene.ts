@@ -1,15 +1,16 @@
 import { ROOM } from "@/game/rules";
 import { drawActor, type Actor } from "./body";
-import { clamp01, ramp, reducedMotion, worldToScreen, type RoomProjection } from "./cellPhysics";
+import { clamp01, ramp, reducedMotion, rolled, worldToScreen, type RoomProjection } from "./cellPhysics";
 import { HOT, drawDish, drawPlateMine, drawPlateSecret } from "./food";
 import { drawDrip } from "./furniture";
 import { drawHanging, drawLetGo } from "./hang";
 import { glowAt, quad, seg, trace, type Ctx } from "./paint";
 import { drawMotes } from "./particles";
 import {
-  BELOW_SCALE, BELOW_SHIFT, RIM_RX, RIM_RY, SLAB_DROP, SLAB_TOP, drawBeam, drawCables, drawCandles, drawPit, drawRoom, drawSlabDeck,
-  hexRing, lightPast, roomFor, slabScale, strokeRim, type RoomSpec,
+  BELOW_SCALE, BELOW_SHIFT, RIM_RX, RIM_RY, SLAB_DROP, drawBeam, drawPit, drawRoom, drawSlabDeck,
+  lightPast, roomFor, slabScale, strokeRim, type RoomSpec,
 } from "./room";
+import { SLAB_TOP, drawCables, drawCandles, hanging, hexRing } from "./tableArt";
 import type { Table } from "./table";
 
 /** One cell with everything in it, and the cell under it when somebody leans over the edge. */
@@ -42,6 +43,8 @@ export interface CellFrame {
   lean: number;
   below: BelowFrame | null;
   stains: Stain[];
+  /** Ropes that are gone for good. */
+  snapped: number;
   /** Lamp power; 0 in a blackout. */
   power: number;
   time: number;
@@ -57,10 +60,18 @@ export interface BelowFrame {
   leaning: { x: number; y: number }[];
 }
 
-export function slabProjection(proj: RoomProjection, z: number, lean: number): RoomProjection {
+/** With a rope gone it comes and goes crooked. Only the locks of a level pull it straight. */
+export function slabProjection(proj: RoomProjection, z: number, lean: number, snapped = 0, time = 0): RoomProjection {
   const { s, dy } = slabScale(z, lean);
   const m = worldToScreen(0, 0, proj);
-  return { cx: m.x, cy: m.y + dy * proj.baseScale, baseScale: proj.baseScale * s, camX: 0, camY: 0 };
+  const loose = snapped ? ramp(Math.abs(z), 0, 64) : 0;
+  const tilt = loose ? loose * (hanging(snapped, 2) + (reducedMotion() ? 0 : Math.sin(time * 0.0019) * 0.022)) : 0;
+  return { cx: m.x, cy: m.y + dy * proj.baseScale, baseScale: proj.baseScale * s, camX: 0, camY: 0, tilt };
+}
+
+/** Between two levels nothing holds it straight. */
+export function ridingProjection(proj: RoomProjection, snapped: number, time: number): RoomProjection {
+  return { ...slabProjection(proj, 0, 0), tilt: slabProjection(proj, 100, 0, snapped, time).tilt };
 }
 
 export function belowProjection(proj: RoomProjection, lean: number): RoomProjection {
@@ -96,32 +107,34 @@ export function drawSlab(ctx: Ctx, p: RoomProjection, table: Table, riders: Acto
   const full = (table.full() / Math.max(1, table.served.length)) * seen;
   const m = worldToScreen(0, 0, p, 10);
   glowAt(ctx, m.x, m.y, 300 * p.baseScale, "WARM", (0.1 + 0.26 * full) * power, 0.72);
-  drawSlabDeck(ctx, p, dpr, lock);
-  const r = table.layout.r;
-  for (const s of table.served) {
-    const q = worldToScreen(s.x, s.y, p, SLAB_TOP);
-    if (seen > 0) drawDish(ctx, q.x, q.y, r * q.scale, s.dish, s.state, dpr);
-    if (seen < 1) {
-      // Too high up to tell bones from bread
-      ctx.globalAlpha = 1 - seen;
-      ctx.fillStyle = "#15140f";
-      ctx.strokeStyle = "rgba(150,138,108,0.4)";
-      ctx.lineWidth = 1.6 * p.baseScale;
-      ctx.beginPath();
-      ctx.ellipse(q.x, q.y, r * q.scale * 0.96, r * q.scale * 0.76, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+  rolled(ctx, p, (flat) => {
+    drawSlabDeck(ctx, flat, dpr, lock);
+    const r = table.layout.r;
+    for (const s of table.served) {
+      const q = worldToScreen(s.x, s.y, flat, SLAB_TOP);
+      if (seen > 0) drawDish(ctx, q.x, q.y, r * q.scale, s.dish, s.state, dpr);
+      if (seen < 1) {
+        // Too high up to tell bones from bread
+        ctx.globalAlpha = 1 - seen;
+        ctx.fillStyle = "#15140f";
+        ctx.strokeStyle = "rgba(150,138,108,0.4)";
+        ctx.lineWidth = 1.6 * p.baseScale;
+        ctx.beginPath();
+        ctx.ellipse(q.x, q.y, r * q.scale * 0.96, r * q.scale * 0.76, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
     }
-  }
-  drawCandles(ctx, p, time, 0.3 + 0.7 * seen);
-  glowAt(ctx, m.x, m.y - 12 * p.baseScale, 210 * p.baseScale, "WARM", (0.04 + 0.13 * full) * power, 0.66);
-  for (const s of table.served) {
-    const q = worldToScreen(s.x, s.y, p, SLAB_TOP);
-    if (s.state === "FULL" && HOT[s.dish % HOT.length]) steam(ctx, q.x, q.y, r * q.scale, time, s.id);
-    if (table.mine.has(s.id)) drawPlateMine(ctx, q.x, q.y, r * q.scale, s.state !== "FULL", time);
-    if (s.secret) drawPlateSecret(ctx, q.x, q.y, r * q.scale, s.secret, time, s.id);
-  }
+    drawCandles(ctx, flat, time, 0.3 + 0.7 * seen);
+    glowAt(ctx, m.x, m.y - 12 * p.baseScale, 210 * p.baseScale, "WARM", (0.04 + 0.13 * full) * power, 0.66);
+    for (const s of table.served) {
+      const q = worldToScreen(s.x, s.y, flat, SLAB_TOP);
+      if (s.state === "FULL" && HOT[s.dish % HOT.length]) steam(ctx, q.x, q.y, r * q.scale, time, s.id);
+      if (table.mine.has(s.id)) drawPlateMine(ctx, q.x, q.y, r * q.scale, s.state !== "FULL", time);
+      if (s.secret) drawPlateSecret(ctx, q.x, q.y, r * q.scale, s.secret, time, s.id);
+    }
+  });
   for (const a of riders) drawActor(ctx, p, { ...a, z: SLAB_TOP }, { time, rim: RIM_LIGHT });
 }
 
@@ -160,7 +173,7 @@ function drawBelow(ctx: Ctx, f: CellFrame, b: BelowFrame): void {
   const riders = slab ? b.actors.filter((a) => a.riding) : [];
   for (const a of b.actors) if (a.y < 0 && !a.pit && !riders.includes(a)) one(a);
   for (const a of b.actors) if (a.pit) drawHanging(ctx, p, a, { time: f.time, rim: a.shadow ? SHADOW_LIGHT : RIM_LIGHT });
-  if (slab) drawSlab(ctx, slabProjection(p, b.slabZ ?? 0, 0), slab, riders, f.lock, f.dpr, f.time);
+  if (slab) drawSlab(ctx, slabProjection(p, b.slabZ ?? 0, 0, f.snapped, f.time), slab, riders, f.lock, f.dpr, f.time);
   for (const a of b.actors) if (a.y >= 0 && !a.pit && !riders.includes(a)) one(a);
   drawBeam(ctx, p, 0.7 * lit, f.time);
   drawMotes(ctx, p, f.time, lit);
@@ -194,7 +207,7 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
     ctx.save();
     trace(ctx, mouth);
     ctx.clip();
-    drawSlab(ctx, slabProjection(proj, z, lean), table, riders, f.lock, f.dpr, time);
+    drawSlab(ctx, slabProjection(proj, z, lean, f.snapped, time), table, riders, f.lock, f.dpr, time);
     const gone = ramp(-z, 50, SLAB_DROP * 0.9) * (1 - lean);
     if (gone > 0) {
       ctx.fillStyle = `rgba(4,5,4,${gone * 0.94})`;
@@ -207,8 +220,8 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
   const strung = f.far === "DOWN" || z !== null;
   const hum = z !== null && Math.abs(z) > 1 ? 1 : f.far === "DOWN" ? 0.4 * f.farAmount : 0;
   const slack = 1 - lean * 0.72;
-  const up = z !== null && z >= 0 && table ? slabProjection(proj, z, lean) : null;
-  if (strung) drawCables(ctx, up ?? proj, false, up ? 24 : -58, hum, time, slack);
+  const up = z !== null && z >= 0 && table ? slabProjection(proj, z, lean, f.snapped, time) : null;
+  if (strung && !up) drawCables(ctx, proj, false, hum, time, slack, f.snapped);
 
   const paint = (a: Actor) => {
     if (a.pit) return;
@@ -222,8 +235,10 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
   if (z !== null && z > 0) quad(ctx, hexRing(RIM_RX * 1.04, RIM_RY * 1.04, proj), `rgba(3,4,3,${0.7 * (1 - clamp01(z / SLAB_DROP))})`);
   strokeRim(ctx, proj, f.rim, 2.6 * k);
   for (const a of rest) if (a.pit) drawHanging(ctx, proj, a, { time, rim: RIM_LIGHT });
-  if (up && table) drawSlab(ctx, up, table, riders, f.lock, f.dpr, time);
-  if (strung) drawCables(ctx, up ?? proj, true, up ? 24 : 0, hum, time, slack);
+  if (up && table) {
+    drawCables(ctx, up, true, hum, time, slack, f.snapped);
+    drawSlab(ctx, up, table, riders, f.lock, f.dpr, time);
+  }
   if (lean > 0.02) {
     // Everything but the hole drops back
     ctx.beginPath();
@@ -273,7 +288,7 @@ export function drawDive(ctx: Ctx, w: number, h: number, proj: RoomProjection, t
 }
 
 /** Standing on the slab between two levels, walls sliding up on all sides. */
-export function drawRide(ctx: Ctx, w: number, h: number, proj: RoomProjection, table: Table, riders: Actor[], dpr: number, time: number): void {
+export function drawRide(ctx: Ctx, w: number, h: number, proj: RoomProjection, table: Table, riders: Actor[], dpr: number, time: number, snapped: number): void {
   ctx.fillStyle = "#050605";
   ctx.fillRect(0, 0, w, h);
   const c = worldToScreen(0, 0, proj);
@@ -294,9 +309,9 @@ export function drawRide(ctx: Ctx, w: number, h: number, proj: RoomProjection, t
     quad(ctx, at(Math.max(1.06, steps[n] * 1.02)), undefined, `rgba(190,184,156,${0.24 * light})`, 1.6 * proj.baseScale);
   }
   glowAt(ctx, c.x, c.y, 420 * proj.baseScale, "WARM", 0.34, 0.8);
-  drawCables(ctx, proj, false, 24, 1, time, 1);
-  drawSlab(ctx, slabProjection(proj, 0, 0), table, riders, "#5c5d54", dpr, time);
-  drawCables(ctx, proj, true, 24, 1, time, 1);
+  const p = ridingProjection(proj, snapped, time);
+  drawCables(ctx, p, true, 1, time, 1, snapped);
+  drawSlab(ctx, p, table, riders, "#5c5d54", dpr, time);
 }
 
 /** Somebody going into the hole: arms, legs, and then only the dark. `t` ms since the lip. */

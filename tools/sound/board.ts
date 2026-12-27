@@ -22,6 +22,8 @@ const GROUPS: [string, Pad[]][] = [
     one("slabTravel", "GELİYOR", "Altı saniye, gittikçe yakın"),
     one("slabArrive", "GELDİ", "Kilide oturur, tabaklar zıplar"),
     one("slabLeave", "GİDİYOR", "Kilit açılır, zincir indirir"),
+    one("leaves", "KANATLAR AÇILDI", "Gece: masa asansör oluyor"),
+    one("jumpOn", "ÜSTÜNE ATLADI", "Gece: herkes biniyor"),
     one("ride", "ÜSTÜNE BİNDİN", "El zincirde"),
     one("peek", "AŞAĞI BAKIYORSUN", "Kenara uzanmak"),
   ]],

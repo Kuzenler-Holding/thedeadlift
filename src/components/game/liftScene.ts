@@ -1,18 +1,19 @@
-import { RECKON } from "@/game/rules";
+import { RECKON, boarding, stepOn } from "@/game/rules";
 import type { Load, PitView, PlayerView } from "@/game/types";
 import { drawActor, exitSpin, newActor, newRig, type Act, type Actor, type Rig } from "./body";
 import {
-  clamp01, facingToward, freeRect, getPerspectiveScale, glide, lerp, liftProjection, ramp, reducedMotion, worldToScreen,
+  clamp01, facingToward, freeRect, getPerspectiveScale, glide, lerp, liftProjection, ramp, reducedMotion, rolled, worldToScreen,
   type CameraState, type RoomProjection,
 } from "./cellPhysics";
 import { INMATE_ARCHETYPES } from "./inmateAppearance";
 import {
-  cableSide, climbCurve, drawAccusation, drawBrokenCables, drawCone, drawDawn, drawDeck, drawLeftBelow, drawLiftCables,
-  drawLongShadow, drawMasts, drawRays, drawScale, drawScraps, drawShaft, dropDepth, fallDepth, sunk, type CableState, type Focus, type Strain,
+  climbCurve, drawAccusation, drawBrokenCables, drawCone, drawDawn, drawDeck, drawLeftBelow, drawLiftCables, drawLongShadow,
+  drawRays, drawScraps, drawShaft, drawUnfolding, dropDepth, fallDepth, sunk, type CableState, type Focus,
 } from "./lift";
 import { drawTags, type Box, type Tag } from "./overlay";
 import { glowAt, type Ctx } from "./paint";
 import type { Particles } from "./particles";
+import { HANG, cableSide, drawCandles, drawMasts, drawScale, hanging, type Strain } from "./tableArt";
 
 /** The evening: oaths, fingers, last words, the edge, and what the lift does about it. */
 
@@ -154,19 +155,106 @@ export function newLiftShow() {
     const proj = liftProjection(q.w, q.h, cam);
 
     const level = view.height + (reducedMotion() ? 0 : Math.sin(clock * 0.0006) * 0.012);
-    const tilt = rest(view.snapped, view.cables) + (reducedMotion() ? 0 : Math.sin(clock * 0.0011) * 0.004 + (strain ? Math.sin(clock * (0.003 + strain * 0.0016)) * 0.005 * strain : 0));
+    proj.tilt = hanging(view.snapped, view.cables) + (reducedMotion() ? 0 : Math.sin(clock * 0.0011) * 0.004 + (strain ? Math.sin(clock * (0.003 + strain * 0.0016)) * 0.005 * strain : 0));
     const cables: CableState = { count: view.cables, snapped: view.snapped, strain, breaking: null };
     if (strain && !reducedMotion() && Math.random() < dt * (strain === 2 ? 1.5 : 0.5)) {
       cam.shake = Math.max(cam.shake, strain === 2 ? 0.32 : 0.18);
       q.particles.crumble(clock, strain * 5, 250, 150, 420);
     }
-    stand(q, proj, list, level, tilt, cables, view.platesToday);
+    const since = q.now - view.phaseStartedAt;
+    if (view.stage === "SWEAR" && since < boarding(view.day).END && !reducedMotion()) {
+      arrive(q, proj, list, level, cables, since);
+      return { proj, actors: list, tags: null };
+    }
+    stand(q, proj, list, level, cables);
 
     if (doomed) {
       const p = worldToScreen(doomed.x, doomed.y, proj);
       drawCone(ctx, q.w, q.h, p.x, p.y, 116 * proj.baseScale * (1 + berth * 0.1), berth * 0.92);
     }
     return { proj, actors: list, tags: names(q, proj, list, byId) };
+  }
+
+  /** The empty table comes back up out of the dark, puts its leaves out, and everybody jumps on. */
+  function arrive(q: LiftArgs, proj: RoomProjection, list: Actor[], level: number, cables: CableState, t: number): void {
+    const { ctx, view, cam, clock, dpr, particles } = q;
+    const T = boarding(view.day);
+    const k = proj.baseScale;
+    beat("lock", t >= T.LOCK_AT, t - T.LOCK_AT, () => {
+      cam.shake = Math.max(cam.shake, 0.5);
+      for (const x of [-90, 0, 90]) particles.puff(clock, x, x ? 50 : 95, 8, 110);
+    });
+    const open = ramp(t, T.LOCK_AT + 60, T.LOCK_AT + T.OPEN_MS);
+    beat("open", open >= 1, t - T.LOCK_AT - T.OPEN_MS, () => {
+      cam.shake = Math.max(cam.shake, 0.4);
+      for (const x of [-260, -130, 0, 130, 260]) particles.puff(clock, x, 180 - Math.abs(x) * 0.6, 6, 80);
+    });
+
+    if (open < 1) {
+      drawShaft(ctx, q.w, q.h, proj, level, view.surface, clamp01(level / view.surface));
+      const rise = clamp01(t / T.LOCK_AT);
+      const depth = 3200 * (1 - rise) ** 1.7;
+      sunk(ctx, proj, depth, () => {
+        drawLiftCables(ctx, proj, cables, clock, "ALL", open, 2.4 * (1 + depth / 900));
+        rolled(ctx, proj, (flat) => {
+          drawUnfolding(ctx, flat, dpr, view.platesToday, open);
+          drawMasts(ctx, flat, open);
+        });
+        const m = worldToScreen(0, 0, proj);
+        glowAt(ctx, m.x, m.y, 300 * k, "WARM", 0.3);
+      });
+      const dark = ramp(depth, 500, 3200);
+      if (dark > 0) {
+        const m = worldToScreen(0, 170, proj);
+        glowAt(ctx, m.x, m.y, 420 * k, "DARK", dark * 0.9);
+      }
+      return;
+    }
+
+    // In the order the players sit in the view, so the sounds know who lands when
+    const living = view.players.filter((p) => p.alive);
+    let dip = 0;
+    for (const a of list) {
+      const i = living.findIndex((p) => p.id === a.id);
+      if (i < 0) continue;
+      const s = stepOn(view.day, i, living.length);
+      const u = t - s.at;
+      const to = { x: a.x, y: a.y };
+      const side = Math.abs(to.x) > 12 ? Math.sign(to.x) : i % 2 ? 1 : -1;
+      // Off the ledge of the shaft: through the back over the rail, or from the sides
+      const back = to.y < -50 && Math.abs(to.x) < 130;
+      const from = back ? { x: to.x * 1.25, y: -246 } : { x: side * 356, y: Math.min(60, to.y) };
+      const land = back ? { x: to.x * 1.1, y: -150 } : { x: side * 246, y: Math.min(50, to.y) };
+      a.alpha *= ramp(u, 0, 90);
+      a.act = "IDLE";
+      if (u < s.jump) {
+        const f = clamp01(u / s.jump);
+        a.x = lerp(from.x, land.x, f);
+        a.y = lerp(from.y, land.y, f);
+        a.z = Math.sin(f * Math.PI) * 46 + (1 - f) * 26;
+        a.walking = false;
+        a.act = "TEETER";
+      } else {
+        const f = clamp01((u - s.jump) / (s.ms - s.jump));
+        const e = 1 - (1 - f) ** 2;
+        a.x = lerp(land.x, to.x, e);
+        a.y = lerp(land.y, to.y, e);
+        a.walking = f < 0.94;
+        a.walk = u * 0.013;
+        beat(`on:${a.id}`, true, u - s.jump, () => {
+          cam.shake = Math.max(cam.shake, 0.2);
+          particles.puff(clock, land.x, land.y, 6, 70);
+        });
+        // The ropes take the weight
+        const since = u - s.jump;
+        dip += Math.exp(-since / 130) * Math.sin(clamp01(since / 260) * Math.PI) * 13;
+      }
+      if (a.walking || u < s.jump) a.facing = facingToward(a.x, a.y, to.x, to.y);
+    }
+    ctx.save();
+    ctx.translate(0, dip * k);
+    stand(q, proj, list.filter((a) => a.alpha > 0.01), level, cables);
+    ctx.restore();
   }
 
   /** Who points where, and everybody's name. */
@@ -203,16 +291,9 @@ export function newLiftShow() {
     );
   }
 
-  /** How the deck hangs with that many cables gone. */
-  function rest(snapped: number, cables: number): number {
-    let t = 0;
-    for (let i = 0; i < Math.min(snapped, cables); i++) t += cableSide(i) * 0.042;
-    return t;
-  }
-
   /** Shaft, deck, people, cables. */
   function stand(
-    q: LiftArgs, proj: RoomProjection, list: Actor[], level: number, tilt: number, cables: CableState, scraps: number,
+    q: LiftArgs, proj: RoomProjection, list: Actor[], level: number, cables: CableState,
     extra?: { dropped: number; over: (() => void) | null }
   ): void {
     const { ctx, w, h, view, clock, dpr } = q;
@@ -221,13 +302,12 @@ export function newLiftShow() {
     const k = proj.baseScale;
     list.sort((a, b) => a.y - b.y);
     const deck = () => {
-      ctx.save();
-      ctx.translate(proj.cx, proj.cy);
-      ctx.rotate(tilt);
-      ctx.translate(-proj.cx, -proj.cy);
-      drawDeck(ctx, proj, dpr);
-      drawScraps(ctx, proj, 2 + scraps);
-      drawScale(ctx, proj, needle);
+      rolled(ctx, proj, (flat) => {
+        drawDeck(ctx, flat, dpr, view.platesToday);
+        drawScraps(ctx, flat);
+        drawCandles(ctx, flat, clock, 1 - day * 0.5, 0);
+        drawScale(ctx, flat, needle);
+      });
       const m = worldToScreen(0, -6, proj);
       const swing = reducedMotion() ? 0 : Math.sin(clock * 0.0009) * 12 * k;
       glowAt(ctx, m.x + swing, m.y, 330 * k, day > 0.6 ? "DAY" : "COLD", 0.26 + day * 0.16, 0.62);
@@ -236,11 +316,10 @@ export function newLiftShow() {
         drawActor(ctx, proj, a, { time: clock, ring: a.isSelf ? "rgba(184,201,74,0.8)" : a.id === q.selectedId ? AMBER : null, rim: LIFT_LIGHT });
       };
       for (const a of list) if (a.y < -14) one(a);
-      drawMasts(ctx, proj);
+      rolled(ctx, proj, (flat) => drawMasts(ctx, flat));
       if (extra && extra.dropped > 0) drawLiftCables(ctx, proj, { ...cables, snapped: cables.count, breaking: null }, clock, "STUBS");
       else drawLiftCables(ctx, proj, cables, clock);
       for (const a of list) if (a.y >= -14) one(a);
-      ctx.restore();
     };
     if (extra && extra.dropped > 0) {
       sunk(ctx, proj, extra.dropped, deck);
@@ -370,11 +449,11 @@ export function newLiftShow() {
     let dropped = 0;
     const lost = wrong && view.snapped >= view.cables;
     const already = view.snapped - (wrong ? 1 : 0);
-    let tilt = rest(already, view.cables);
+    let tilt = hanging(already, view.cables);
     if (climbing > 0) {
       if (wrong) {
         const s = cableSide(view.snapped - 1);
-        const settle = 0.042 * (1 + 2.6 * Math.exp(-climbing / 420) * Math.cos(climbing / 95));
+        const settle = HANG * (1 + 1.5 * Math.exp(-climbing / 420) * Math.cos(climbing / 95));
         tilt += s * settle * ramp(climbing, 0, 90);
         level = before - 0.2 * (1 - Math.exp(-climbing / 110)) - 0.09 * Math.sin(climbing / 70) * Math.exp(-climbing / 330);
         if (lost) dropped = dropDepth(climbing - 780);
@@ -423,8 +502,9 @@ export function newLiftShow() {
       count: view.cables, snapped: wrong && climbing > 0 ? view.snapped : already, strain, breaking: wrong && climbing > 0 ? climbing : null,
     };
     const proj = liftProjection(q.w, q.h, cam);
+    proj.tilt = tilt;
     const everyone = body ? [...crowd, body] : crowd;
-    stand(q, proj, everyone, level, tilt, cables, view.platesToday, { dropped, over });
+    stand(q, proj, everyone, level, cables, { dropped, over });
 
     const encore = hooked ? (since - T.ROLE_AT) / (T.CLIMB_AT - T.ROLE_AT - 150) : -1;
     if (thrown && encore > 0 && encore < 1) takeBow(q, proj, thrown, encore);
@@ -548,9 +628,12 @@ export function newLiftShow() {
     const rise = 1 - ramp(t, 0, 2.2);
     const proj: RoomProjection = { cx: f.x + f.w * 0.5 + cam.shakeX, cy: f.y + f.h * 0.63 + cam.shakeY, baseScale: base, camX: 0, camY: 0 };
     drawDawn(ctx, q.w, q.h, f, proj);
-    const lift: RoomProjection = { ...proj, cy: proj.cy + rise * 120 * base };
-    drawDeck(ctx, lift, q.dpr);
-    drawMasts(ctx, lift);
+    // It made it up here on whatever rope was left
+    const lift: RoomProjection = { ...proj, cy: proj.cy + rise * 120 * base, tilt: hanging(q.view.snapped, q.view.cables) * 0.75 };
+    rolled(ctx, lift, (flat) => {
+      drawDeck(ctx, flat, q.dpr, q.view.platesToday);
+      drawMasts(ctx, flat);
+    });
     drawLiftCables(ctx, lift, { count: q.view.cables, snapped: q.view.snapped, strain: 0, breaking: null }, q.clock);
     const list = q.actors;
     list.forEach((a, i) => {
@@ -610,9 +693,9 @@ export function newLiftShow() {
       a.aim = null;
     });
     const s = cableSide(Math.max(0, view.snapped - 1));
-    const tilt = view.snapped ? s * 0.075 + (still ? 0 : Math.sin(clock * 0.0008) * 0.008) : 0;
+    proj.tilt = view.snapped ? s * HANG + (still ? 0 : Math.sin(clock * 0.0008) * 0.012) : 0;
     needle = NEEDLE[2];
-    stand(q, proj, list, view.height + 0.36, tilt, { count: view.cables, snapped: view.snapped, strain: 2, breaking: null }, view.platesToday);
+    stand(q, proj, list, view.height + 0.36, { count: view.cables, snapped: view.snapped, strain: 2, breaking: null });
     const deep = ctx.createLinearGradient(0, f.y + f.h * 0.74, 0, f.y + f.h * 1.08);
     deep.addColorStop(0, "rgba(5,6,5,0)");
     deep.addColorStop(1, "rgba(5,6,5,1)");

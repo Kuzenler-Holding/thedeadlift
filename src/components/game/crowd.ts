@@ -4,7 +4,7 @@ import type { PlayerFacing } from "@/types/game";
 import { newRig, type Act, type Actor, type Rig } from "./body";
 import { clamp01, facingToward, lerp, ramp } from "./cellPhysics";
 import { besides, newHold, poseHold, type Grip, type Hold } from "./hang";
-import { CLAMPS, SLAB_TOP } from "./room";
+import { ROPES, SLAB_TOP } from "./tableArt";
 import type { Table } from "./table";
 
 /** What a body carries from frame to frame, and how it decides what to do with itself. */
@@ -110,6 +110,8 @@ export interface CellMood {
   talking: boolean;
   /** Nobody idles about while the food is on its way or a hand is on the stick. */
   mayRest: boolean;
+  /** Ropes that are gone. */
+  snapped: number;
 }
 
 /** Keeps track of who hangs over the edge, whether or not we saw them go. */
@@ -190,9 +192,11 @@ export function poseInCell(a: Actor, b: Body, m: CellMood): void {
     }
   } else if (a.riding) {
     a.act = "RIDE";
-    let best = CLAMPS[0];
-    for (const c of CLAMPS) if (Math.hypot(c.x - a.x, c.y - a.y) < Math.hypot(best.x - a.x, best.y - a.y)) best = c;
-    a.aim = { x: best.x, y: best.y, z: 78 };
+    let best = ROPES[0];
+    for (const c of ROPES) if (Math.hypot(c.x - a.x, c.y - a.y) < Math.hypot(best.x - a.x, best.y - a.y)) best = c;
+    // No rope left on this side: the post will have to do
+    const bare = ROPES.indexOf(best) === 1 ? m.snapped > 0 : m.snapped > 1;
+    a.aim = { x: best.x, y: best.y, z: bare ? 52 : 78 };
     a.facing = best.x > a.x ? "RIGHT" : "LEFT";
   } else if (a.walking) {
     a.act = "IDLE";

@@ -39,7 +39,7 @@ const CLEARS: Partial<Record<SoundName, readonly [number, number]>> = {
 
 /** What to build first, so it is there before it is needed. */
 const FIRST: readonly SoundName[] = [
-  "press", "slabArrive", "air", "step", "roster", "card", "ready", "dayCard", "morning", "slabTravel", "chew", "ate", "slabLeave",
+  "press", "slabArrive", "air", "step", "roster", "card", "ready", "dayCard", "morning", "slabTravel", "chew", "ate", "slabLeave", "leaves", "jumpOn",
   "shove", "fallAway", "fallIn", "fallMe", "chalk", "slate", "crack", "loadHolds", "loadHeavy", "loadCrushing", "ateSecond", "scream",
 ];
 
@@ -443,6 +443,13 @@ export class PitAudio {
   }
   playSlabLeave(from: Place = {}): void {
     this.play("slabLeave", from);
+  }
+  /** The table turns into the lift. */
+  playLeaves(): void {
+    this.play("leaves");
+  }
+  playJumpOn(from: Place = {}): void {
+    this.play("jumpOn", from);
   }
   /** On its way to you, and it arrives in this many ms. */
   playSlabComing(ms = 3500): void {

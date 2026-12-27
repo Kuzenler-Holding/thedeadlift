@@ -30,6 +30,8 @@ export interface RoomProjection {
   baseScale: number;
   camX: number;
   camY: number;
+  /** Roll of the ground around its middle, in radians, clockwise. Feet go with it; whoever stands on it stays upright. */
+  tilt?: number;
 }
 
 const HALF_H = 230;
@@ -69,15 +71,46 @@ export interface ScreenPoint {
  */
 export function worldToScreen(wx: number, wy: number, proj: RoomProjection, wz = 0): ScreenPoint {
   const p = getPerspectiveScale(wy);
-  return {
-    x: proj.cx + (wx * p - proj.camX) * proj.baseScale,
-    y: proj.cy + ((wy * FLOOR_HEIGHT_RATIO - wz) * (0.9 + 0.1 * p) - proj.camY) * proj.baseScale,
-    scale: p * proj.baseScale,
-  };
+  const v = 0.9 + 0.1 * p;
+  let x = wx * p;
+  let y = wy * FLOOR_HEIGHT_RATIO * v;
+  if (proj.tilt) {
+    const c = Math.cos(proj.tilt);
+    const s = Math.sin(proj.tilt);
+    [x, y] = [x * c - y * s, x * s + y * c];
+  }
+  return { x: proj.cx + (x - proj.camX) * proj.baseScale, y: proj.cy + (y - wz * v - proj.camY) * proj.baseScale, scale: p * proj.baseScale };
+}
+
+/** Paints what is bolted to the ground, so all of it rolls with it. `paint` gets the ground as if it were level. */
+export function rolled(ctx: CanvasRenderingContext2D, proj: RoomProjection, paint: (level: RoomProjection) => void): void {
+  if (!proj.tilt) return paint(proj);
+  const m = worldToScreen(0, 0, proj);
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate(proj.tilt);
+  ctx.translate(-m.x, -m.y);
+  paint({ ...proj, tilt: 0 });
+  ctx.restore();
+}
+/** Where a point of such a thing is on the screen. */
+export function bolted(wx: number, wy: number, proj: RoomProjection, wz: number): ScreenPoint {
+  const p = worldToScreen(wx, wy, { ...proj, tilt: 0 }, wz);
+  if (!proj.tilt) return p;
+  const m = worldToScreen(0, 0, proj);
+  const c = Math.cos(proj.tilt);
+  const s = Math.sin(proj.tilt);
+  return { x: m.x + (p.x - m.x) * c - (p.y - m.y) * s, y: m.y + (p.x - m.x) * s + (p.y - m.y) * c, scale: p.scale };
 }
 
 /** Screen -> floor point at height wz (iterates because the scale depends on wy). */
 export function screenToWorld(sx: number, sy: number, proj: RoomProjection, wz = 0): { x: number; y: number } {
+  if (proj.tilt) {
+    const m = worldToScreen(0, 0, proj);
+    const c = Math.cos(proj.tilt);
+    const s = Math.sin(proj.tilt);
+    [sx, sy] = [m.x + (sx - m.x) * c + (sy - m.y) * s, m.y - (sx - m.x) * s + (sy - m.y) * c];
+  }
   let wy = 0;
   for (let i = 0; i < 5; i++) {
     const p = getPerspectiveScale(wy);
