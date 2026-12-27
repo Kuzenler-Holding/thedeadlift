@@ -77,6 +77,8 @@ export function MicButton({ view }: { view: PitView }) {
   if (!shown) return null;
 
   const { word, look, say } = LOOK[mic];
+  // Before the match there is room to ask nicely
+  const invite = mic === "OFF" && view.phase === "LOBBY";
   const loud = mic === "LIVE" && voice.speaking.includes(view.me.id);
   return (
     <div className="relative">
@@ -86,7 +88,9 @@ export function MicButton({ view }: { view: PitView }) {
         disabled={mic === "ASKING"}
         aria-label={say}
         data-mic={mic}
-        className={`pointer-events-auto relative flex h-14 w-[4.25rem] flex-col items-center justify-center gap-0.5 font-display text-sm uppercase leading-none tracking-wide ${look} ${mic === "OFF" ? "pit-tick" : ""}`}
+        className={`pointer-events-auto relative flex items-center justify-center font-display uppercase leading-none tracking-wide ${look} ${
+          invite ? "pit-invite h-16 gap-2 px-4 text-2xl touch:h-14 touch:px-3 touch:text-xl" : "h-14 w-[4.25rem] flex-col gap-0.5 text-sm"
+        }`}
       >
         <span className="flex h-7 items-center justify-center gap-1.5">
           {mic === "MUTED" || mic === "BLOCKED" ? <MicOffIcon className="h-7 w-7" /> : <MicIcon className="h-7 w-7" />}
@@ -107,11 +111,32 @@ export function MicButton({ view }: { view: PitView }) {
   );
 }
 
-/** Typing, put away until somebody wants it. */
-export function ChatFold({ act, onTyping, placeholder, className = "", wide = "w-72" }: { act: Act; onTyping: (on: boolean) => void; placeholder: string; className?: string; wide?: string }) {
+/** With a voice you do not need the keyboard. Without one it is all you have. */
+export function useTyping(view: PitView): boolean {
+  const voice = useVoice();
+  return view.comms !== "VOICE" || !voice.on || voice.mic === "OFF" || voice.mic === "BLOCKED";
+}
+
+/** The line to type in: open for whoever has no voice here, put away for everybody else. */
+export function Chat({
+  view,
+  act,
+  onTyping,
+  placeholder,
+  autoFocus = false,
+  className = "w-72",
+}: {
+  view: PitView;
+  act: Act;
+  onTyping: (on: boolean) => void;
+  placeholder: string;
+  autoFocus?: boolean;
+  className?: string;
+}) {
+  const always = useTyping(view);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (open) return;
+    if (open || always) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || (e.target as HTMLElement | null)?.closest("input, button, a, [role=dialog]")) return;
       e.preventDefault();
@@ -119,16 +144,15 @@ export function ChatFold({ act, onTyping, placeholder, className = "", wide = "w
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
-  if (open) {
-    return <ChatInput act={act} onFocus={onTyping} placeholder={placeholder} autoFocus onDone={() => setOpen(false)} className={`${wide} ${className}`} />;
-  }
+  }, [open, always]);
+  if (always) return <ChatInput act={act} onFocus={onTyping} placeholder={placeholder} autoFocus={autoFocus} className={className} />;
+  if (open) return <ChatInput act={act} onFocus={onTyping} placeholder={placeholder} autoFocus onDone={() => setOpen(false)} className={className} />;
   return (
     <button
       type="button"
       aria-label={placeholder}
       onClick={() => setOpen(true)}
-      className={`pit-onscene pointer-events-auto flex h-12 items-center gap-2 px-1 text-pit-bone/85 hover:text-pit-bone ${className}`}
+      className="pit-onscene pointer-events-auto flex h-12 items-center gap-2 px-1 text-pit-bone/85 hover:text-pit-bone"
     >
       <Keycap>ENTER</Keycap>
       <KeysIcon className="h-9 w-9" />

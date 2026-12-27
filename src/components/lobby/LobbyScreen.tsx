@@ -3,12 +3,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { PitCanvasHandle } from "@/components/game/PitCanvas";
 import { INMATE_ARCHETYPES, setSavedSelfAppearanceIndex } from "@/components/game/inmateAppearance";
-import { ChatInput, Key, Stick } from "@/components/hud/parts";
+import { Key, Stick } from "@/components/hud/parts";
 import { Menu } from "@/components/hud/Menu";
 import { Portrait } from "@/components/hud/Portrait";
-import { ChatFold, MicButton, VoiceMark, VoiceProvider } from "@/components/hud/Voice";
+import { Chat, MicButton, VoiceMark, VoiceProvider } from "@/components/hud/Voice";
 import { useCover, useLayout, type Insets } from "@/components/hud/layout";
-import { HeadsetIcon, KeysIcon, MenuIcon, MicIcon, PencilIcon, ShareIcon, TickIcon } from "@/components/icons/PrisonIcons";
+import { KeysIcon, MenuIcon, MicIcon, PencilIcon, ShareIcon, TickIcon } from "@/components/icons/PrisonIcons";
 import { GAME_TITLE } from "@/config/game";
 import { RULES, gluttonCount } from "@/game/rules";
 import type { Comms, PitSession, PitView, PitVoice } from "@/game/types";
@@ -119,11 +119,7 @@ export function LobbyScreen({
           </div>
           {!solo && (
             <div className="absolute bottom-8 left-[25rem] w-72">
-              {view.comms === "TEXT" ? (
-                <ChatInput act={act} onFocus={onTyping} placeholder="SAY SOMETHING" />
-              ) : (
-                <ChatFold act={act} onTyping={onTyping} placeholder="SAY SOMETHING" />
-              )}
+              <Chat view={view} act={act} onTyping={onTyping} placeholder="SAY SOMETHING" />
             </div>
           )}
         </>
@@ -327,14 +323,13 @@ function Toggle({ on, disabled, onClick, children }: { on: boolean; disabled: bo
 
 const WAYS = [
   ["VOICE", "VOICE", MicIcon],
-  ["CALL", "DISCORD", HeadsetIcon],
   ["TEXT", "CHAT", KeysIcon],
 ] as const satisfies readonly (readonly [Comms, string, unknown])[];
 
 /** How this room talks. The host picks; everybody else is told. */
 function CommsPick({ value, host, onPick }: { value: Comms; host: boolean; onPick: (mode: Comms) => void }) {
   if (!host) {
-    const [, word, Icon] = WAYS.find(([mode]) => mode === value) ?? WAYS[2];
+    const [, word, Icon] = WAYS.find(([mode]) => mode === value) ?? WAYS[0];
     return (
       <span className="pit-onscene flex items-center gap-2.5 font-display text-2xl uppercase leading-none text-pit-bone touch:text-xl">
         <Icon className="h-7 w-7" />
@@ -343,7 +338,7 @@ function CommsPick({ value, host, onPick }: { value: Comms; host: boolean; onPic
     );
   }
   return (
-    <div role="radiogroup" aria-label="How do you talk?" className="grid grid-cols-3 gap-1.5">
+    <div role="radiogroup" aria-label="How do you talk?" className="grid grid-cols-2 gap-1.5">
       {WAYS.map(([mode, word, Icon]) => {
         const on = value === mode;
         return (

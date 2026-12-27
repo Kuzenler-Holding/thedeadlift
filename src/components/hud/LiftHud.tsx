@@ -8,7 +8,7 @@ import { Board } from "./Board";
 import { AtYou, JobTool, LastWords, Needed, PointList, ReadyKey, SayBar, SwearForm, togglePoint } from "./LiftTools";
 import { useCover, type Insets, type Layout } from "./layout";
 import { ChatInput, ChatLog, Clock, Key, Ladder, Sign, Stick, type Act } from "./parts";
-import { ChatFold } from "./Voice";
+import { Chat, useTyping } from "./Voice";
 
 export interface LiftHudProps {
   view: PitView;
@@ -72,8 +72,7 @@ export function LiftHud(props: LiftHudProps) {
   const bots = living.some((p) => p.bot || p.away);
   const [more, setMore] = useState(false);
   // With voices in the room all of this waits behind one key
-  const folded = view.comms !== "TEXT" && (me.alive || view.comms === "VOICE");
-  const typing = !folded || more;
+  const typing = useTyping(view) || more;
   const lines = me.alive && !hush && (view.comms === "TEXT" || bots);
   const showLines = lines && typing;
 
@@ -107,11 +106,7 @@ export function LiftHud(props: LiftHudProps) {
   const lastWords = (
     <LastWords view={view} act={act}>
       <SayBar view={view} act={act} target={undefined} onClear={() => {}} className="justify-center" />
-      {view.comms === "TEXT" ? (
-        <ChatInput act={act} onFocus={onTyping} placeholder="SAY SOMETHING" autoFocus className="w-full max-w-md" />
-      ) : (
-        <ChatFold act={act} onTyping={onTyping} placeholder="SAY SOMETHING" />
-      )}
+      <Chat view={view} act={act} onTyping={onTyping} placeholder="SAY SOMETHING" autoFocus className="w-full max-w-md" />
     </LastWords>
   );
 
@@ -157,7 +152,7 @@ export function LiftHud(props: LiftHudProps) {
             </div>
           )}
           <div key={stage} className="pit-rise flex w-full items-end justify-center gap-7">
-            <Clock until={view.phaseEndsAt} className="pit-onscene text-7xl short:text-6xl" />
+            <Clock until={view.phaseEndsAt} className="pit-onscene mr-3 border-r-4 border-pit-bone/25 pr-7 text-7xl short:text-6xl" />
             {!me.alive ? (
               <DeadKeys view={view} act={act} />
             ) : stage === "SWEAR" ? (
@@ -217,6 +212,7 @@ function TouchLift({
   cover: ReturnType<typeof useCover>;
 }) {
   const { stage, me, report } = view;
+  const words = useTyping(view);
   const land = layout === "LAND";
   const target = view.players.find((p) => p.id === selectedId && p.alive && p.id !== me.id);
   const first: Tab = stage === "TALK" || !me.alive ? "BOARD" : "TOOL";
@@ -237,7 +233,7 @@ function TouchLift({
   if (stage !== "SWEAR") tabs.push({ id: "BOARD", label: "BOARD" });
   if (!me.alive || (stage === "TALK" && !hush)) {
     // Among voices the tab is only a small picture
-    tabs.push({ id: "SAY", label: view.comms === "TEXT" ? (me.alive ? "SAY" : "CHAT") : <KeysIcon className="h-7 w-7" /> });
+    tabs.push({ id: "SAY", label: words ? (me.alive ? "SAY" : "CHAT") : <KeysIcon className="h-7 w-7" /> });
   }
 
   return (

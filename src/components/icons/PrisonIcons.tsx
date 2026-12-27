@@ -76,10 +76,6 @@ export function MicOffIcon({ className }: { className?: string }) {
     </svg>
   );
 }
-export const HeadsetIcon = icon(
-  "HeadsetIcon",
-  "M12 2a9.500 9.500 0 0 1 9.500 9.500V18a3 3 0 0 1-3 3H15v2h-4v-3h7.500a.5.500 0 0 0 .5-.5H16v-8h3a7 7 0 0 0-14 0h3v8H4.500a2 2 0 0 1-2-2v-6A9.500 9.500 0 0 1 12 2Z"
-);
 /** This voice does not reach you. */
 export function EarOffIcon({ className }: { className?: string }) {
   return (

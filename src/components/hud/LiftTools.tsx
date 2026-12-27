@@ -92,7 +92,7 @@ export function SwearForm({ view, act, big }: { view: PitView; act: Act; big: bo
     );
   }
   return (
-    <div className={`flex items-end ${big ? "gap-6" : "w-full flex-wrap justify-around gap-y-3"}`}>
+    <div className={`flex items-end ${big ? "gap-10" : "w-full flex-wrap justify-around gap-y-3"}`}>
       <Stepper label="Food came" value={came} truth={saw.came} onChange={setCame} big={big} />
       <Stepper label="Food left" value={left} truth={saw.left} onChange={setLeft} big={big} />
       <Key

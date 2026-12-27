@@ -2,13 +2,13 @@
 
 import React, { useState } from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
-import { BonePlateIcon, DownIcon, MicOffIcon, PlateIcon, SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
+import { BonePlateIcon, DownIcon, PlateIcon, SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { RULES } from "@/game/rules";
 import type { PitView } from "@/game/types";
 import { Portrait } from "./Portrait";
 import type { Layout } from "./layout";
-import { ChatInput, ChatLog, HoldKey, Key, Stick, secs, useNow, type Act } from "./parts";
-import { ChatFold, VoiceMark } from "./Voice";
+import { ChatLog, HoldKey, Key, Stick, secs, useNow, type Act } from "./parts";
+import { Chat, VoiceMark } from "./Voice";
 import { foodSide, nameOf, noteText } from "./words";
 
 export interface FeedHudProps {
@@ -182,16 +182,6 @@ function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
   );
 }
 
-/** A call has no walls, so in the cells mouths stay shut and hands do the talking. */
-function Mute() {
-  return (
-    <span className="pit-slam flex items-center gap-2.5 bg-pit-blood px-4 py-2 font-display text-3xl uppercase leading-none text-[#fff6ea] land:py-1 land:text-xl">
-      <MicOffIcon className="h-8 w-8 land:h-6 land:w-6" />
-      MUTE
-    </span>
-  );
-}
-
 export function FeedHud(props: FeedHudProps) {
   const { view, act, ctx, controls, onTyping, layout } = props;
   const now = useNow(100);
@@ -199,14 +189,9 @@ export function FeedHud(props: FeedHudProps) {
   if (!me.alive) return <DeadFeed {...props} now={now} />;
   const desk = layout === "DESK";
   const solo = view.roomId === "LOCAL";
-  const hushed = view.comms === "CALL" && now - view.phaseStartedAt < 4500;
-  const line = hushed ? "" : coach(view, ctx);
+  const line = coach(view, ctx);
   const actions = <Actions {...props} now={now} />;
-  const chat = solo ? null : view.comms === "CALL" ? (
-    <ChatInput act={act} onFocus={onTyping} placeholder="SAY IT HERE" className={desk ? "w-72" : "w-44"} />
-  ) : (
-    <ChatFold act={act} onTyping={onTyping} placeholder="SHOUT" wide={desk ? "w-72" : "w-44"} />
-  );
+  const chat = !solo && <Chat view={view} act={act} onTyping={onTyping} placeholder="SHOUT" className={desk ? "w-72" : "w-44"} />;
 
   return (
     <>
@@ -214,7 +199,6 @@ export function FeedHud(props: FeedHudProps) {
       <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-pit-void/85 to-transparent land:h-24" aria-hidden="true" />
       <div className={`absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-2 text-center ${layout === "PHONE" ? "top-24" : "top-5 land:top-3"}`}>
         <Food view={view} now={now} />
-        {hushed && <Mute />}
         {line && <p className="pit-onscene whitespace-nowrap font-mono text-base font-semibold text-pit-bone land:text-sm">{line}</p>}
       </div>
 
@@ -326,11 +310,7 @@ function DeadFeed({ view, act, ctx, controls, onTyping, layout, now }: FeedHudPr
       {!solo && (
         <div className={`absolute flex flex-col gap-2 ${desk ? "bottom-7 right-7 w-72" : "bottom-5 left-3 w-52 land:left-48"}`}>
           <ChatLog view={view} max={4} fade={now ? 20000 : 0} className="bg-pit-void/70 px-3 py-2 empty:hidden" />
-          {view.comms === "VOICE" ? (
-            <ChatFold act={act} onTyping={onTyping} placeholder="TALK TO THE DEAD" />
-          ) : (
-            <ChatInput act={act} onFocus={onTyping} placeholder="TALK TO THE DEAD" />
-          )}
+          <Chat view={view} act={act} onTyping={onTyping} placeholder="TALK TO THE DEAD" />
         </div>
       )}
     </>
