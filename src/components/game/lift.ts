@@ -94,24 +94,6 @@ function wallTile(): HTMLCanvasElement {
     const paint = `rgba(196,154,48,${0.1 + rnd() * 0.2})`;
     quad(c, [{ x, y: LEVEL - 30 }, { x: x + 13, y: LEVEL - 30 }, { x: x + 5, y: LEVEL - 14 }, { x: x - 8, y: LEVEL - 14 }], paint);
   }
-  // Openings nobody looks out of any more
-  for (const x of [66, 474]) {
-    c.fillStyle = "#6c756a";
-    c.fillRect(x - 8, 128, 140, 152);
-    const d = c.createLinearGradient(0, 136, 0, 272);
-    d.addColorStop(0, "#050605");
-    d.addColorStop(1, "#10130f");
-    c.fillStyle = d;
-    c.fillRect(x, 136, 124, 136);
-    c.fillStyle = "rgba(206,212,190,0.2)";
-    c.fillRect(x - 8, 278, 140, 3);
-    for (let b = 14; b < 124; b += 24) {
-      c.fillStyle = "#0b0d0a";
-      c.fillRect(x + b - 1, 136, 8, 136);
-      c.fillStyle = "#59594b";
-      c.fillRect(x + b + 0.6, 136, 3, 136);
-    }
-  }
   for (let i = 0; i < 17; i++) {
     const x = rnd() * TILE_W;
     const y = rnd() * 300;
@@ -140,6 +122,20 @@ function painted(text: string): HTMLCanvasElement {
   return el;
 }
 
+/** Barred windows nobody looks out of any more. Drawn as lines, not as a stretched picture, so their edges stay straight. */
+function openings(ctx: Ctx, proj: RoomProjection, top: number, near: boolean): void {
+  const P = (x: number, y: number) => at(proj, { x: lerp(BL.x, BR.x, x / TILE_W), y: BL.y }, Math.min(EYE * 0.8, top - y));
+  const pane = (x0: number, y0: number, x1: number, y1: number, fill: string) => quad(ctx, [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], fill);
+  if (P(0, 280).y < 0) return;
+  for (const x of [66, 474]) {
+    pane(x - 8, 128, x + 132, 280, "#5d665b");
+    pane(x, 136, x + 124, 272, "#080908");
+    if (!near) continue;
+    for (let b = 14; b < 124; b += 24) pane(x + b, 136, x + b + 4, 272, "#47483c");
+    pane(x - 8, 280, x + 132, 284, "#2a2f29");
+  }
+}
+
 /**
  * Walls sliding past. `height` in levels, may be a fraction; every level carries its number.
  * `day` 0..1: how much of the sky already reaches down here.
@@ -166,6 +162,7 @@ export function drawShaft(
       const wide = (BR.x - BL.x) * nearness(h1) * k;
       ctx.drawImage(img, 0, (j * img.height) / n, img.width, img.height / n, a.x, a.y, wide, b.y - a.y + 0.8);
     }
+    openings(ctx, proj, top, Math.abs(L - height) < 2.2);
     if (L >= 0 && L <= surface) {
       const z = (L - height) * LEVEL - 34;
       const p = at(proj, { x: 0, y: BL.y }, z);
@@ -409,8 +406,8 @@ export function drawScraps(ctx: Ctx, proj: RoomProjection, n: number): void {
     ctx.rotate(rnd() * 3);
     ctx.lineCap = "round";
     seg(ctx, { x: -6 * s, y: 0 }, { x: 6 * s, y: 0 }, "#12130f", 5 * s);
-    seg(ctx, { x: -6 * s, y: 0 }, { x: 6 * s, y: 0 }, "#a9a388", 2.8 * s);
-    ctx.fillStyle = "#a9a388";
+    seg(ctx, { x: -6 * s, y: 0 }, { x: 6 * s, y: 0 }, "#77725c", 2.8 * s);
+    ctx.fillStyle = "#77725c";
     for (const x of [-7, 7])
       for (const y of [-1.7, 1.7]) {
         ctx.beginPath();
@@ -423,10 +420,13 @@ export function drawScraps(ctx: Ctx, proj: RoomProjection, n: number): void {
 
 /* ---------------- the cables: the lives of the inmates ---------------- */
 
+export type Strain = 0 | 1 | 2;
+
 export interface CableState {
   count: number;
   snapped: number;
-  strained: boolean;
+  /** 0 = calm, 1 = straining, 2 = about to let go. */
+  strain: Strain;
   /** ms since the newest one broke, or null when nobody is watching it break. */
   breaking: number | null;
 }
@@ -434,7 +434,7 @@ export interface CableState {
 /** Which side goes first: alternating, so the deck ends up hanging by the other one. */
 export const cableSide = (i: number): 1 | -1 => (i % 2 ? -1 : 1);
 
-function rope(ctx: Ctx, a: Pt, b: Pt, bend: number, w: number, hot: boolean): void {
+function rope(ctx: Ctx, a: Pt, b: Pt, bend: number, w: number, strain: Strain): void {
   const path = (o = 0) => {
     ctx.beginPath();
     ctx.moveTo(a.x + o, a.y);
@@ -445,7 +445,7 @@ function rope(ctx: Ctx, a: Pt, b: Pt, bend: number, w: number, hot: boolean): vo
   ctx.strokeStyle = "#0a0b09";
   ctx.lineWidth = w * 1.5;
   path();
-  ctx.strokeStyle = hot ? "#8a7456" : "#77745f";
+  ctx.strokeStyle = strain === 2 ? "#a3593a" : strain ? "#8a7456" : "#77745f";
   ctx.lineWidth = w;
   path();
   // Strands
@@ -497,6 +497,45 @@ export function drawMasts(ctx: Ctx, proj: RoomProjection): void {
   }
 }
 
+/** The scale bolted to the front of the deck. Three colours, no numbers. `at` 0..1 is the needle. */
+export function drawScale(ctx: Ctx, proj: RoomProjection, at: number): void {
+  const p = worldToScreen(0, 172, proj, -14);
+  const k = proj.baseScale;
+  const R = 27 * k;
+  const y = p.y + 11 * k;
+  const arc = (r: number, from: number, to: number) => {
+    ctx.beginPath();
+    ctx.arc(p.x, y, r, Math.PI * (1 + from), Math.PI * (1 + to));
+  };
+  ctx.lineCap = "butt";
+  quad(ctx, [{ x: p.x - R * 1.28, y: y + 7 * k }, { x: p.x - R * 1.28, y: y - 2 * k }, { x: p.x + R * 1.28, y: y - 2 * k }, { x: p.x + R * 1.28, y: y + 7 * k }], "#2b2e26", "#080908", 2 * k);
+  arc(R * 1.18, 0, 1);
+  ctx.closePath();
+  ctx.fillStyle = "#1a1c16";
+  ctx.strokeStyle = "#7c7864";
+  ctx.lineWidth = 2.4 * k;
+  ctx.fill();
+  ctx.stroke();
+  for (const [from, to, color] of [[0.04, 0.4, "#b8c94a"], [0.42, 0.7, "#d4a72c"], [0.72, 0.96, "#c62828"]] as const) {
+    const on = at >= from - 0.02 && at < to + 0.02;
+    arc(R * 0.86, from, to);
+    ctx.globalAlpha = on ? 1 : 0.34;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 8 * k;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  const a = Math.PI * (1 + Math.max(0.03, Math.min(0.97, at)));
+  const tip = { x: p.x + Math.cos(a) * R * 1.02, y: y + Math.sin(a) * R * 1.02 };
+  ctx.lineCap = "round";
+  seg(ctx, { x: p.x, y }, tip, "#080908", 5 * k);
+  seg(ctx, { x: p.x, y }, tip, "#e4e0d3", 2.4 * k);
+  ctx.fillStyle = "#8f8b74";
+  ctx.beginPath();
+  ctx.arc(p.x, y, 4 * k, 0, TAU);
+  ctx.fill();
+}
+
 /** `part`: when the deck has let go, its stubs fall with it and the rest stays above. */
 export function drawLiftCables(
   ctx: Ctx, proj: RoomProjection, c: CableState, time: number, part: "ALL" | "STUBS" | "ABOVE" = "ALL"
@@ -511,10 +550,25 @@ export function drawLiftCables(
     const up = { x: v.x + (b.x - v.x) * 2.4, y: v.y + (b.y - v.y) * 2.4 };
     const w = 8.6 * k;
     if (i >= c.snapped) {
-      const hum = still ? 0 : c.strained ? Math.sin(time * 0.11 + i) * 3.2 * k : Math.sin(time * 0.0016 + i) * 0.8 * k;
-      rope(ctx, b, up, hum, w, c.strained);
+      const hum = still ? 0 : c.strain ? Math.sin(time * (c.strain === 2 ? 0.19 : 0.1) + i) * (c.strain === 2 ? 5.6 : 2.6) * k : Math.sin(time * 0.0016 + i) * 0.8 * k;
+      rope(ctx, b, up, hum, w * (c.strain === 2 ? 0.86 : 1), c.strain);
       // One strand has already had enough
-      if (c.strained) frayed(ctx, mix(b, up, 0.16), side > 0 ? -0.5 : -2.6, k * 0.62, time, 3);
+      if (c.strain) frayed(ctx, mix(b, up, 0.16), side > 0 ? -0.5 : -2.6, k * 0.62, time, 3);
+      if (c.strain === 2) {
+        // Then a few more, and they do not hold still
+        const j = still ? 0 : Math.sin(time * 0.05 + i * 2) * 0.25;
+        frayed(ctx, mix(b, up, 0.3), (side > 0 ? -2.5 : -0.6) + j, k * 0.9, time * 6, 5);
+        frayed(ctx, mix(b, up, 0.09), (side > 0 ? -0.3 : -2.8) - j, k * 0.8, time * 6, 4);
+        const beat = (time * 0.0017 + i * 0.5) % 1;
+        if (!still && beat < 0.4) {
+          const q = mix(b, up, 0.3);
+          for (let n = 0; n < 6; n++) {
+            const f = beat / 0.4;
+            ctx.fillStyle = `rgba(255,${190 - f * 80},${96 - f * 50},${0.9 * (1 - f)})`;
+            ctx.fillRect(q.x + Math.cos(n * 1.3 + i) * 34 * f * k, q.y + (Math.sin(n * 1.3) * 16 * f + 70 * f * f) * k, 2.8 * k, 2.8 * k);
+          }
+        }
+      }
       continue;
     }
     const fresh = i === c.snapped - 1 ? c.breaking : null;
@@ -524,10 +578,10 @@ export function drawLiftCables(
       const a = lerp(-1.57 + side * 0.36, -1.57 + side * 2.5, 1 - (1 - t) ** 3) + Math.sin(t * 22) * 0.3 * (1 - t);
       const len = (150 - t * 86) * k;
       const tip = { x: b.x + Math.cos(a) * len, y: b.y + Math.sin(a) * len };
-      rope(ctx, b, tip, Math.sin(t * 17) * 78 * k * (1 - t), w, false);
+      rope(ctx, b, tip, Math.sin(t * 17) * 78 * k * (1 - t), w, 0);
       frayed(ctx, tip, a, k, time * 9);
       const p = mix(b, up, 0.2 + t * 1.1);
-      rope(ctx, p, up, Math.sin(t * 26) * 90 * k * (1 - t), w, false);
+      rope(ctx, p, up, Math.sin(t * 26) * 90 * k * (1 - t), w, 0);
       frayed(ctx, p, 1.57, k, time * 7);
       if (!still && t < 0.5) {
         const f = t * 2;
@@ -546,7 +600,7 @@ export function drawLiftCables(
     const sw = still ? 0 : Math.sin(time * 0.0012 + i);
     const p = mix(b, up, 0.3);
     p.x += sw * 13 * k;
-    rope(ctx, p, up, sw * -8 * k, w, false);
+    rope(ctx, p, up, sw * -8 * k, w, 0);
     frayed(ctx, p, 1.57 + sw * 0.1, k, time);
   }
 }
@@ -779,7 +833,7 @@ export function drawBrokenCables(ctx: Ctx, f: Focus, k: number, t: number): void
     const L = f.y + f.h * len + 20;
     const top = { x: x + dx * k, y: -20 };
     const p = { x: top.x + Math.sin(a) * L, y: top.y + Math.cos(a) * L };
-    rope(ctx, top, p, -a * 90 * k, 11 * k, false);
+    rope(ctx, top, p, -a * 90 * k, 11 * k, 0);
     frayed(ctx, p, 1.57 - a, k * 1.6, t * 1000, 9);
     const n = ((t + ph) % 3.1) / 0.35;
     if (still || n > 1) continue;

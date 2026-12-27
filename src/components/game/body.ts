@@ -71,8 +71,6 @@ export interface Actor {
   alpha: number;
   /** Seen from above in the dark: no face, no colours. */
   shadow: boolean;
-  /** Plates a shadow has finished. */
-  ate: number;
   /** -1..1: where the light stands, seen from this body. */
   light: number;
   /** 0..1: how much of that light is candle and food. */
@@ -92,7 +90,7 @@ export function newActor(id: string, name: string, look: InmateAppearance, x: nu
   return {
     id, name, x, y, z: 0, facing: "DOWN", walking: false, walk: 0, look, act: "IDLE", k: 0, aim: null, dish: 0,
     isSelf: false, tagColor: "#e4e0d3", riding: false, down: 0, girth: 1, stoop: 0, tired: 0, tilt: 0, spin: 0,
-    shrink: 1, alpha: 1, shadow: false, ate: 0, light: 0, warm: 0, loud: false, rig: null,
+    shrink: 1, alpha: 1, shadow: false, light: 0, warm: 0, loud: false, rig: null,
   };
 }
 
@@ -161,7 +159,7 @@ function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: numb
   P.stamp = 0;
 
   const hip = -25 + P.crouch * 13;
-  if (a.walking && !(a.act === "EAT" && a.k > 0.3)) {
+  if (a.walking && !(a.act === "EAT" && (a.k > 0.3 || a.shadow))) {
     const s = Math.sin(a.walk);
     P.lean += f * 0.09;
     if (f) {
@@ -575,7 +573,16 @@ function arm(
     // A crease of light along the sleeve
     stitch(c, sx, sy - 1.6, ex, ey - 1.6, "rgba(228,224,211,0.11)", 1.8);
   }
-  if (food && pass === "PAINT") drawMorsel(c, hx + ux * 2, hy + uy * 2 - 3, food.dish, food.bites, food.side);
+  if (food && pass === "PAINT") {
+    if (dark) {
+      // The food is all the evidence there is from up there, so it is held up large
+      c.save();
+      c.translate(hx + ux * 2, hy + uy * 2 - 3);
+      c.scale(1.5, 1.5);
+      drawMorsel(c, 0, 0, food.dish, food.bites, food.side);
+      c.restore();
+    } else drawMorsel(c, hx + ux * 2, hy + uy * 2 - 3, food.dish, food.bites, food.side);
+  }
   hand(c, hx, hy, ux, uy, how, app.skinColor);
 }
 

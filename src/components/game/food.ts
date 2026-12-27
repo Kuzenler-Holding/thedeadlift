@@ -571,6 +571,18 @@ export function drawPlateSecret(ctx: Ctx, x: number, y: number, r: number, kind:
   }
 }
 
+/** The plate a dead player has spoiled themselves, in the colour that means "you" everywhere. It stays when the plate is empty. */
+export function drawPlateMine(ctx: Ctx, x: number, y: number, r: number, eaten: boolean, time: number): void {
+  const beat = eaten ? 0 : 0.5 + 0.5 * Math.sin(time * 0.005);
+  for (const [color, w] of [["#0a0b09", 0.17], [eaten ? "#7f8a3c" : "#b8c94a", 0.09]] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2, r * w);
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * (1.08 + beat * 0.05), r * (0.86 + beat * 0.04), 0, 0, TAU);
+    ctx.stroke();
+  }
+}
+
 /**
  * The bite somebody is holding, in body units. `bites` 0..3 is how much of it is gone.
  * The bowl and the jug tip up instead of shrinking.

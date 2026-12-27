@@ -26,6 +26,8 @@ export interface Table {
   layout: PlateLayout;
   /** Back row first. */
   served: Served[];
+  /** Plates this player spoiled with their own dead hands. */
+  mine: Set<number>;
   /** 1 = coming down, nobody can tell yet what is left on it. 0 = in plain sight. */
   veil: number;
   /** Lays out `n` plates nobody has seen the inside of. */
@@ -51,6 +53,7 @@ export function newTable(): Table {
   const t: Table = {
     layout: plateLayout(8),
     served: [],
+    mine: new Set(),
     veil: 0,
     blank(n) {
       key = "";
@@ -115,6 +118,7 @@ export function newTable(): Table {
     },
     full: () => t.served.reduce((n, s) => n + (s.state === "FULL" ? 1 : 0), 0),
     clear() {
+      t.mine.clear();
       key = "";
       t.served = [];
       eaters.clear();

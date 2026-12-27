@@ -1,5 +1,5 @@
 import { RECKON } from "@/game/rules";
-import type { PitView } from "@/game/types";
+import type { Load, PitView } from "@/game/types";
 import { drawActor, newRig, type Act, type Actor, type Rig } from "./body";
 import {
   clamp01, facingToward, freeRect, getPerspectiveScale, glide, lerp, liftProjection, ramp, reducedMotion, worldToScreen,
@@ -7,7 +7,7 @@ import {
 } from "./cellPhysics";
 import {
   cableSide, climbCurve, drawAccusation, drawBrokenCables, drawCone, drawDawn, drawDeck, drawLeftBelow, drawLiftCables,
-  drawLongShadow, drawMasts, drawRays, drawScraps, drawShaft, dropDepth, fallDepth, sunk, type CableState, type Focus,
+  drawLongShadow, drawMasts, drawRays, drawScale, drawScraps, drawShaft, dropDepth, fallDepth, sunk, type CableState, type Focus, type Strain,
 } from "./lift";
 import { drawTags, type Box, type Tag } from "./overlay";
 import { glowAt, type Ctx } from "./paint";
@@ -17,6 +17,9 @@ import type { Particles } from "./particles";
 
 const AMBER = "#d4a72c";
 const LIFT_LIGHT = "rgba(206,210,190,0.42)";
+const STRAIN: Record<Load, Strain> = { HOLDS: 0, HEAVY: 1, CRUSHING: 2 };
+/** Where the needle settles for each of them. */
+const NEEDLE = [0.24, 0.57, 0.87] as const;
 /** The room everybody gives to whoever is about to go. */
 const BERTH = 104;
 
@@ -59,6 +62,9 @@ export function newLiftShow() {
   let last = new Map<string, { x: number; y: number }>();
   let berth = 0;
   let mercies: { from: string; to: string; at: number }[] = [];
+  /** The needle of the scale, on a spring. */
+  let needle = 0.03;
+  let needleV = 0;
   const beats = new Set<string>();
   const fallRig: Rig = newRig();
 
@@ -67,6 +73,12 @@ export function newLiftShow() {
     if (!due || beats.has(name)) return;
     beats.add(name);
     if (since < 400) f();
+  };
+
+  const swing = (to: number, strain: Strain, clock: number, dt: number) => {
+    const shiver = reducedMotion() ? 0 : Math.sin(clock * 0.031) * 0.016 * strain;
+    needleV += ((to + shiver - needle) * 62 - needleV * 5) * dt;
+    needle = clamp01(needle + needleV * dt);
   };
 
   const spot = (a: { x: number; y: number }): { x: number; y: number } => ({
@@ -83,7 +95,9 @@ export function newLiftShow() {
   function evening(q: LiftArgs): LiftDrawn {
     const { ctx, view, cam, clock, dt } = q;
     const report = view.report;
-    const strained = !!report && report.loadKg > report.limitKg && view.stage !== "SWEAR";
+    // The scale speaks once everybody has sworn
+    const strain: Strain = view.stage === "SWEAR" || !report ? 0 : STRAIN[report.load];
+    swing(view.stage === "SWEAR" || !report ? 0 : NEEDLE[strain], strain, clock, dt);
     const list = q.actors;
     const byId = new Map(list.map((a) => [a.id, a]));
     const doomed = view.stage === "LAST_WORDS" ? (byId.get(view.doomed ?? "") ?? null) : null;
@@ -137,9 +151,12 @@ export function newLiftShow() {
     const proj = liftProjection(q.w, q.h, cam);
 
     const level = view.height + (reducedMotion() ? 0 : Math.sin(clock * 0.0006) * 0.012);
-    const tilt = rest(view.snapped, view.cables) + (reducedMotion() ? 0 : Math.sin(clock * 0.0011) * 0.004 + (strained ? Math.sin(clock * 0.0043) * 0.006 : 0));
-    const cables: CableState = { count: view.cables, snapped: view.snapped, strained, breaking: null };
-    if (strained && !reducedMotion() && Math.random() < dt * 0.8) cam.shake = Math.max(cam.shake, 0.2);
+    const tilt = rest(view.snapped, view.cables) + (reducedMotion() ? 0 : Math.sin(clock * 0.0011) * 0.004 + (strain ? Math.sin(clock * (0.003 + strain * 0.0016)) * 0.005 * strain : 0));
+    const cables: CableState = { count: view.cables, snapped: view.snapped, strain, breaking: null };
+    if (strain && !reducedMotion() && Math.random() < dt * (strain === 2 ? 1.5 : 0.5)) {
+      cam.shake = Math.max(cam.shake, strain === 2 ? 0.32 : 0.18);
+      q.particles.crumble(clock, strain * 5, 250, 150, 420);
+    }
     stand(q, proj, list, level, tilt, cables, view.platesToday);
 
     if (doomed) {
@@ -208,6 +225,7 @@ export function newLiftShow() {
       ctx.translate(-proj.cx, -proj.cy);
       drawDeck(ctx, proj, dpr);
       drawScraps(ctx, proj, 2 + scraps);
+      drawScale(ctx, proj, needle);
       const m = worldToScreen(0, -6, proj);
       const swing = reducedMotion() ? 0 : Math.sin(clock * 0.0009) * 12 * k;
       glowAt(ctx, m.x + swing, m.y, 330 * k, day > 0.6 ? "DAY" : "COLD", 0.26 + day * 0.16, 0.62);
@@ -271,8 +289,8 @@ export function newLiftShow() {
     let over: (() => void) | null = null;
     if (body && thrown) {
       const from = cast.get(body.id)!;
-      const E0 = { x: from.x * 0.42, y: 100 };
-      const E1 = { x: E0.x, y: 172 };
+      const E0 = { x: from.x * 0.42, y: 110 };
+      const E1 = { x: E0.x, y: 180 };
       const back = ramp(t, 0, T.PUSH_AT - 80);
       const push = ramp(t, T.PUSH_AT, T.FALL_AT);
       body.x = lerp(from.x, E0.x, back);
@@ -307,7 +325,7 @@ export function newLiftShow() {
           over = () => {
             sunk(ctx, proj, fallDepth(fall), () => {
               if (drop < 160) return;
-              drawActor(ctx, proj, b, { time: clock, airborne: true });
+              drawActor(ctx, proj, b, { time: clock, airborne: true, rim: "rgba(236,232,206,0.95)" });
             });
             if (drop < 160) drawActor(ctx, proj, b, { time: clock, airborne: true });
           };
@@ -316,7 +334,7 @@ export function newLiftShow() {
     }
 
     /* camera: in on the edge, over it, and back */
-    if (thrown && since < T.FALL_AT) glide(cam, (cast.get(thrown.id)?.x ?? 0) * 0.3, portrait ? 40 : 44, portrait ? 0.26 : 0.24, 3.4, dt);
+    if (thrown && since < T.FALL_AT) glide(cam, (cast.get(thrown.id)?.x ?? 0) * 0.36, portrait ? 62 : 66, portrait ? 0.42 : 0.44, 3.6, dt);
     else if (thrown && since < T.NAME_AT + 300) glide(cam, 0, portrait ? 60 : 104, portrait ? 0.04 : -0.2, 3.6, dt);
     else if (wrong && climbing > 500 && view.snapped >= view.cables) glide(cam, 0, portrait ? 60 : 90, portrait ? 0 : -0.18, 2.4, dt);
     else glide(cam, 0, 0, 0, 2.6, dt);
@@ -376,9 +394,13 @@ export function newLiftShow() {
         } else if (!wrong && climbing < T.CLIMB_MS) a.facing = "DOWN";
       }
     }
+    let strain: Strain = STRAIN[report.load];
+    if (wrong) strain = climbing > 700 ? 0 : since > T.ROLE_AT ? 2 : strain;
+    else if (climbing > T.CLIMB_MS) strain = 0;
+    else if (strained && climbing > 0) strain = 2;
+    swing(NEEDLE[strain], strain, clock, dt);
     const cables: CableState = {
-      count: view.cables, snapped: wrong && climbing > 0 ? view.snapped : already,
-      strained: strained || (wrong && since > T.ROLE_AT && climbing <= 0), breaking: wrong && climbing > 0 ? climbing : null,
+      count: view.cables, snapped: wrong && climbing > 0 ? view.snapped : already, strain, breaking: wrong && climbing > 0 ? climbing : null,
     };
     const proj = liftProjection(q.w, q.h, cam);
     const everyone = body ? [...crowd, body] : crowd;
@@ -387,7 +409,7 @@ export function newLiftShow() {
     if (thrown) {
       // The light leaves with them
       const lit = 1 - ramp(since, T.FALL_AT + 500, T.NAME_AT);
-      const p = body ? worldToScreen(body.x, body.y, proj) : worldToScreen(cast.get(thrownId!)!.x * 0.42, 172, proj);
+      const p = body ? worldToScreen(body.x, body.y, proj) : worldToScreen(cast.get(thrownId!)!.x * 0.42, 180, proj);
       drawCone(ctx, q.w, q.h, p.x, p.y, (body ? 128 : 170) * proj.baseScale, 0.86 * lit);
       const thud = since - (T.FALL_AT + 1720);
       if (thud > 0 && thud < 900) {
@@ -427,8 +449,8 @@ export function newLiftShow() {
         a.facing = facingToward(a.x, a.y, body.x, body.y + 30);
       });
     };
-    lay(order.slice(0, front), 62, 74);
-    if (order.length > front) lay(order.slice(front), 112, 12);
+    lay(order.slice(0, front), 62, 84);
+    if (order.length > front) lay(order.slice(front), 112, 20);
 
     const hands = Math.min(3, Math.max(1, voted.size), front);
     const near = [...order.slice(0, front)].sort((a, b) => Math.abs(a.x - body.x) - Math.abs(b.x - body.x));
@@ -473,7 +495,7 @@ export function newLiftShow() {
     const lift: RoomProjection = { ...proj, cy: proj.cy + rise * 120 * base };
     drawDeck(ctx, lift, q.dpr);
     drawMasts(ctx, lift);
-    drawLiftCables(ctx, lift, { count: q.view.cables, snapped: q.view.snapped, strained: false, breaking: null }, q.clock);
+    drawLiftCables(ctx, lift, { count: q.view.cables, snapped: q.view.snapped, strain: 0, breaking: null }, q.clock);
     const list = q.actors;
     list.forEach((a, i) => {
       const n = list.length;

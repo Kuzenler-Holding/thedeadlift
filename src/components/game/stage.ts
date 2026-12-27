@@ -504,7 +504,10 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       return;
     }
     if (!view.me.alive) {
-      if (plate && plate.full && plate.plain && view.me.canRot) getProps().act({ type: "ROT", plateId: plate.id });
+      if (plate && plate.full && plate.plain && view.me.canRot) {
+        table.mine.add(plate.id);
+        getProps().act({ type: "ROT", plateId: plate.id });
+      }
       return;
     }
     if (!canControl(view, getServerNow())) return;
@@ -747,7 +750,9 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     const residents = view.phase === "WAKE" ? view.players.filter((p) => p.alive && p.floor === floor).map((p) => p.id).sort() : [];
     for (const p of view.players) {
       const isSelf = p.id === view.me.id;
-      if (!p.alive || (!everywhere && (isSelf ? view.me.floor : p.floor) !== floor)) continue;
+      // The one who goes over the edge counts as dead before they are pushed
+      const falling = view.phase === "RECKONING" && view.report?.thrownId === p.id;
+      if ((!p.alive && !falling) || (!everywhere && (isSelf ? view.me.floor : p.floor) !== floor)) continue;
       const b = isSelf ? me : stepOther(view, p, floor, now, dt);
       if (isSelf) noteStun(me, view.me.stunUntil, now);
       const a = newActor(p.id, p.name, lookOf(p), b.x + (isSelf ? self.ox : 0), b.y + (isSelf ? self.oy : 0));
@@ -826,7 +831,6 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       const a = newActor(s.key, "", shadowLook(), b.x, b.y);
       a.rig = b.rig;
       a.shadow = true;
-      a.ate = s.ate;
       a.facing = b.facing;
       a.walking = b.walking;
       a.walk = b.walk;
@@ -1009,8 +1013,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     if (below && peekAmount > 0.6) {
       const b = belowProjection(proj, 1);
       const mouth = hexRing(RIM_RX * 0.74, RIM_RY * 0.8, proj);
-      const seen = below.actors.filter((a) => within(mouth, worldToScreen(a.x, a.y, b, 52)));
-      drawTags(ctx, seen.map((a) => ({ ...headTag(b, a, a.shadow ? 15 : 12), color: AMBER, plates: a.shadow ? a.ate : undefined })), area, clock);
+      const seen = below.actors.filter((a) => !a.shadow && within(mouth, worldToScreen(a.x, a.y, b, 52)));
+      drawTags(ctx, seen.map((a) => ({ ...headTag(b, a, 12), color: AMBER })), area, clock);
       // Your own back is all you see of yourself up here
       named = named.filter((a) => !a.isSelf);
     }
@@ -1040,7 +1044,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       a.girth = 1.3;
       a.warm = 1;
       a.light = -Math.sign(a.x) * 0.6;
-      a.tagColor = PARTNER;
+      a.tagColor = q.id === view.me.id ? SIGNAL : PARTNER;
       a.isSelf = q.id === view.me.id;
       return a;
     });
@@ -1076,7 +1080,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     particles.drawWords(ctx, proj, clock);
     if (drawn.tags) speech(view, actors, now, drawn.tags);
     const left = view.phaseEndsAt - now;
-    if (view.phase === "RECKONING" && left < 1500 && !view.winner) drawGas(ctx, width, height, clamp01(1 - left / 1500), clock);
+    const over = view.snapped >= view.cables || view.height >= view.surface;
+    if (view.phase === "RECKONING" && left < 1500 && !view.winner && !over) drawGas(ctx, width, height, clamp01(1 - left / 1500), clock);
   };
 
   const renderTitle = (dt: number) => {

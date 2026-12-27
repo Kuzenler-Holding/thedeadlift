@@ -1,7 +1,7 @@
 import { ROOM } from "@/game/rules";
 import { drawActor, type Actor } from "./body";
 import { clamp01, ramp, reducedMotion, worldToScreen, type RoomProjection } from "./cellPhysics";
-import { HOT, drawDish, drawPlateSecret } from "./food";
+import { HOT, drawDish, drawPlateMine, drawPlateSecret } from "./food";
 import { drawDrip } from "./furniture";
 import { glowAt, quad, seg, trace, type Ctx } from "./paint";
 import { drawMotes } from "./particles";
@@ -69,6 +69,8 @@ export function belowProjection(proj: RoomProjection, lean: number): RoomProject
 
 const RIM_LIGHT = "rgba(206,210,190,0.36)";
 const SHADOW_LIGHT = "rgba(214,226,206,0.8)";
+/** Candlelight on whoever has their mouth full. */
+const EATING_LIGHT = "rgba(255,190,96,0.95)";
 
 function steam(ctx: Ctx, x: number, y: number, r: number, time: number, n: number): void {
   if (reducedMotion()) return;
@@ -116,6 +118,7 @@ export function drawSlab(ctx: Ctx, p: RoomProjection, table: Table, riders: Acto
   for (const s of table.served) {
     const q = worldToScreen(s.x, s.y, p, SLAB_TOP);
     if (s.state === "FULL" && HOT[s.dish % HOT.length]) steam(ctx, q.x, q.y, r * q.scale, time, s.id);
+    if (table.mine.has(s.id)) drawPlateMine(ctx, q.x, q.y, r * q.scale, s.state !== "FULL", time);
     if (s.secret) drawPlateSecret(ctx, q.x, q.y, r * q.scale, s.secret, time, s.id);
   }
   for (const a of riders) drawActor(ctx, p, { ...a, z: SLAB_TOP }, { time, rim: RIM_LIGHT });
@@ -151,7 +154,7 @@ function drawBelow(ctx: Ctx, f: CellFrame, b: BelowFrame): void {
     glowAt(ctx, s.x, s.y, 52 * s.scale, "DARK", 0.72 * f.lean, 0.62);
   }
   const one = (a: Actor) =>
-    drawActor(ctx, p, a, { time: f.time, rim: a.shadow ? SHADOW_LIGHT : RIM_LIGHT });
+    drawActor(ctx, p, a, { time: f.time, rim: !a.shadow ? RIM_LIGHT : a.act === "EAT" ? EATING_LIGHT : SHADOW_LIGHT });
   const slab = b.slabZ !== null && b.table && b.table.served.length ? b.table : null;
   const riders = slab ? b.actors.filter((a) => a.riding) : [];
   for (const a of b.actors) if (a.y < 0 && !riders.includes(a)) one(a);

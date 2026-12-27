@@ -1,7 +1,6 @@
 /** Everything drawn on top of the world: names, speech, floating words, arrows, darkness, gas. */
 
 type Ctx = CanvasRenderingContext2D;
-const TAU = Math.PI * 2;
 const BONE = "#e4e0d3";
 const STENCIL = "#858479";
 const BLOOD = "#c62828";
@@ -48,8 +47,6 @@ export interface Tag {
   /** Fingers pointing at this head. */
   count?: number;
   doomed?: boolean;
-  /** Plates a nameless shadow has finished. */
-  plates?: number;
   /** Their voice is heard right now. */
   voice?: boolean;
   /** Written under the feet, so names give way downwards. */
@@ -63,10 +60,6 @@ export function drawTags(ctx: Ctx, tags: Tag[], area: Box, time = 0): Box[] {
   ctx.lineJoin = "round";
   for (const t of [...tags].sort((a, b) => b.y - a.y)) {
     const size = t.size ?? 13;
-    if (t.plates !== undefined) {
-      if (t.plates > 0) platePips(ctx, t.x, t.y, size, t.plates);
-      continue;
-    }
     ctx.font = font(700, size);
     const mark = t.voice ? size + 3 : 0;
     const w = ctx.measureText(t.text).width + 8 + mark;
@@ -117,28 +110,6 @@ function voiceMark(ctx: Ctx, x: number, y: number, size: number, time: number): 
       const h = size * (0.42 + 0.5 * Math.abs(Math.sin(time * (0.011 + i * 0.003) + i * 1.9)));
       ctx.fillRect(x + i * w * 1.65 - grow, y - h / 2 - grow, w + grow * 2, h + grow * 2);
     }
-  }
-}
-
-/** One small empty plate per meal: you cannot see who it is, but you can count. */
-function platePips(ctx: Ctx, x: number, y: number, size: number, n: number): void {
-  const r = size * 0.44;
-  for (let i = 0; i < n; i++) {
-    const px = x + (i - (n - 1) / 2) * r * 2.5;
-    const py = y - size * 0.5;
-    ctx.fillStyle = "rgba(6,7,5,0.9)";
-    ctx.beginPath();
-    ctx.ellipse(px, py, r * 1.25, r * 0.95, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = n > 1 ? "#e2a13c" : "#d8d2bd";
-    ctx.beginPath();
-    ctx.ellipse(px, py, r, r * 0.68, 0, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(12,10,6,0.65)";
-    ctx.lineWidth = Math.max(1, r * 0.2);
-    ctx.beginPath();
-    ctx.ellipse(px, py, r * 0.58, r * 0.36, 0, 0, TAU);
-    ctx.stroke();
   }
 }
 
