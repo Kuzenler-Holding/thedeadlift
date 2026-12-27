@@ -1,7 +1,8 @@
 import {
-  alive, applyAction, byId, claim, fullCount, plateUnits, rand, slabAt, slabFloor, stopOrder, walkTo,
+  alive, applyAction, byId, claim, fullCount, plateUnits, rand, say, slabAt, slabFloor, stopOrder, walkTo,
   whereIs, winchDone, winchState,
 } from "./engine";
+import { asideText, crackText } from "./lines";
 import { INMATE_JOBS, ROOM, RULES, atEdge, atWinch, fingersNeeded, inHole } from "./rules";
 import type { BotBrain, ChatLine, Claim, ClaimKind, GameState, NightReport, PlayerState } from "./types";
 
@@ -10,7 +11,7 @@ import type { BotBrain, ChatLine, Claim, ClaimKind, GameState, NightReport, Play
 export function newBrain(s: GameState): BotBrain {
   return {
     nextAt: 0, greed: rand(s), nerve: rand(s), chatty: rand(s), voice: Math.floor(rand(s) * 5),
-    odds: {}, reasons: {}, said: [], spoke: 0, heard: 0,
+    odds: {}, reasons: {}, said: [], spoke: 0, heard: 0, asked: false,
     plan: "NONE", jamToday: false, forgeToday: false, targetPlates: 1, sawTwoBelow: false,
   };
 }
@@ -48,7 +49,7 @@ export function prepareBotDay(s: GameState, p: PlayerState): void {
   const b = p.brain;
   if (!b) return;
   // A private hunch about everybody, so eight bots do not think with one head
-  for (const q of s.players) if (q !== p && b.odds[q.id] === undefined) b.odds[q.id] = gauss(s) * 0.9;
+  for (const q of s.players) if (q !== p && b.odds[q.id] === undefined) b.odds[q.id] = gauss(s) * 0.6;
   b.plan = "NONE";
   b.reasons = {};
   b.sawTwoBelow = false;
@@ -57,8 +58,8 @@ export function prepareBotDay(s: GameState, p: PlayerState): void {
   b.jamToday = false;
   b.forgeToday = false;
   if (p.role === "GLUTTON") {
-    b.targetPlates = Math.max(survive, roll(s, 0.25 + b.greed * 0.35) ? 2 : 1);
-    b.jamToday = p.jamsLeft > 0 && roll(s, 0.35);
+    b.targetPlates = Math.max(survive, roll(s, 0.3 + b.greed * 0.4) ? 2 : 1);
+    b.jamToday = p.jamsLeft > 0 && roll(s, 0.45);
     b.forgeToday = p.job === "FORGER" && (b.targetPlates > 1 || roll(s, 0.5));
   } else {
     const hungry = p.life <= RULES.LIFE_NIGHT + 10;
@@ -128,7 +129,13 @@ function forgetPartners(s: GameState, w: PlayerState): void {
   for (const q of s.players) if (q.role === "GLUTTON") w.brain.odds[q.id] = -5;
 }
 
+const ASKING = /\?|\b(who|what|why|how many|kim|kac|neden|niye)\b/i;
 const ACCUSING = /\b(ate|eat|fat|heavy|jam|jammed|broke|lie|lied|liar|lying|glutton|throw|him|her|them|sus|yedi|attı|at|itti|yalan|obur)\b/i;
+
+/** Something was said that this bot should not sleep through. */
+function wake(s: GameState, b: PlayerState, now: number): void {
+  b.brain!.nextAt = Math.min(b.brain!.nextAt, now + 1300 + rand(s) * 2200);
+}
 
 export function botHear(s: GameState, b: PlayerState, from: PlayerState, line: ChatLine): void {
   if (!b.brain) return;
@@ -137,6 +144,12 @@ export function botHear(s: GameState, b: PlayerState, from: PlayerState, line: C
   if (!line.claim) {
     const upper = line.text.toUpperCase();
     target = alive(s).find((p) => p !== from && upper.includes(p.name));
+    // A person asked something: whoever was named answers, else the two who like talking most
+    if (ASKING.test(line.text) && from.brain === null) {
+      const talkers = alive(s).filter((p) => p.brain && p !== from).sort((x, y) => y.brain!.chatty - x.brain!.chatty);
+      if (target === b || (!target && talkers.indexOf(b) < 2)) wake(s, b, line.at);
+      if (!target && talkers.indexOf(b) < 2) b.brain.asked = true;
+    }
     if (!target || !ACCUSING.test(line.text)) return;
     // The same accusation typed five times is still one accusation
     const again = s.chat.some((l) => l !== line && l.day === s.day && l.fromId === from.id && !l.claim && l.text.toUpperCase().includes(target!.name));
@@ -153,6 +166,7 @@ export function botHear(s: GameState, b: PlayerState, from: PlayerState, line: C
   }
   if (!target || !target.alive || !kind) return;
   if (target === b) {
+    wake(s, b, line.at);
     if (["TRUST", "WEIGHED_LIGHT", "OATH_TRUE"].includes(kind)) return suspect(b, from.id, -0.4);
     const guilty = b.role === "GLUTTON" || (kind === "ATE_EXTRA" && b.ateToday > 1) || b.noteDone;
     return suspect(b, from.id, guilty ? 0.15 : 1);
@@ -205,7 +219,7 @@ function thinkInCell(s: GameState, p: PlayerState, now: number): void {
         p.cranking = null;
         b.plan = "SLAB";
         const side = at.x < 0 ? -1 : 1;
-        walkTo(p, side * (90 + rand(s) * 70), rand(s) < 0.5 ? 100 : -95, now, false);
+        walkApart(s, p, now, false, () => ({ x: (rand(s) < 0.75 ? side : -side) * (70 + rand(s) * 90), y: rand(s) < 0.6 ? 104 : -98 }));
       }
       return;
     }
@@ -249,7 +263,10 @@ function thinkInCell(s: GameState, p: PlayerState, now: number): void {
       b.nextAt = now + 2000 + rand(s) * 2500;
     } else {
       b.plan = "PEEK";
-      walkTo(p, at.x < 0 ? -150 : 150, 60, now, false);
+      walkApart(s, p, now, false, () => {
+        const a = rand(s) * Math.PI * 2;
+        return { x: Math.cos(a) * (ROOM.HOLE_RX + 24), y: Math.sin(a) * (ROOM.HOLE_RY + 20) };
+      });
     }
     return;
   }
@@ -257,9 +274,22 @@ function thinkInCell(s: GameState, p: PlayerState, now: number): void {
   if (roll(s, 0.35)) wander(s, p, now);
 }
 
+/** Of a few tries, the spot with the most air around it. Nobody stands inside somebody else. */
+function walkApart(s: GameState, p: PlayerState, now: number, onLift: boolean, pick: () => { x: number; y: number }): void {
+  const others = alive(s).filter((q) => q !== p && (onLift || q.floor === p.floor));
+  let best = pick();
+  let air = -1;
+  for (let i = 0; i < 5; i++) {
+    const spot = i ? pick() : best;
+    const d = Math.min(400, ...others.map((q) => Math.hypot(q.x - spot.x, (q.y - spot.y) * 1.3)));
+    if (d > air) [best, air] = [spot, d];
+    if (air > 95) break;
+  }
+  walkTo(p, best.x, best.y, now, onLift);
+}
+
 function wander(s: GameState, p: PlayerState, now: number): void {
-  const side = rand(s) < 0.5 ? -1 : 1;
-  walkTo(p, side * (185 + rand(s) * 90), -120 + rand(s) * 310, now, false);
+  walkApart(s, p, now, false, () => ({ x: (rand(s) < 0.5 ? -1 : 1) * (185 + rand(s) * 90), y: -120 + rand(s) * 310 }));
 }
 
 function tryShove(s: GameState, p: PlayerState, mates: PlayerState[], here: boolean, now: number): boolean {
@@ -302,14 +332,17 @@ function tryShove(s: GameState, p: PlayerState, mates: PlayerState[], here: bool
 
 function thinkOnLift(s: GameState, p: PlayerState, now: number): void {
   const b = p.brain!;
-  if (roll(s, 0.22)) {
-    const a = rand(s) * Math.PI * 2;
-    walkTo(p, Math.cos(a) * 190, Math.sin(a) * 115, now, true);
+  if (s.stage !== "LAST_WORDS" && roll(s, 0.22)) {
+    walkApart(s, p, now, true, () => {
+      const a = rand(s) * Math.PI * 2;
+      const r = 0.45 + rand(s) * 0.45;
+      return { x: Math.cos(a) * ROOM.LIFT_RX * r, y: Math.sin(a) * ROOM.LIFT_RY * r };
+    });
   }
   if (s.stage === "SWEAR") {
     if (!p.oath) swearAsBot(s, p, now);
     b.spoke = 0;
-    b.nextAt = now + 60000;
+    b.nextAt = s.phaseEndsAt;
   } else if (s.stage === "TALK") {
     talk(s, p, now);
   } else if (s.stage === "POINT") {
@@ -330,8 +363,11 @@ function swearAsBot(s: GameState, p: PlayerState, now: number): void {
 
 function talk(s: GameState, p: PlayerState, now: number): void {
   const b = p.brain!;
-  b.nextAt = now + 3200 + rand(s) * 7000;
-  if (s.twist === "SILENCE") return;
+  b.nextAt = now + 7000 + rand(s) * 11000;
+  if (s.twist === "SILENCE") {
+    b.nextAt = s.phaseEndsAt;
+    return;
+  }
   const belief = beliefs(s, p);
   const ranked = [...belief]
     .filter(([id]) => !(p.role === "GLUTTON" && byId(s, id)?.role === "GLUTTON"))
@@ -373,7 +409,13 @@ function talk(s: GameState, p: PlayerState, now: number): void {
   );
   b.heard = s.seq;
   if (accused && roll(s, 0.75)) return answer(s, p, speak);
-  if (b.spoke >= 3 || !roll(s, 0.45 + b.chatty * 0.4)) return;
+  const asked = b.asked;
+  b.asked = false;
+  if (b.spoke >= 3 && !asked) {
+    b.nextAt = s.phaseEndsAt; // Said their piece; being named wakes them up
+    return;
+  }
+  if (!asked && !roll(s, 0.45 + b.chatty * 0.4)) return;
 
   const reason = b.reasons[top.id];
   if (reason && (belief.get(top.id) ?? 0) > 0.3) {
@@ -388,7 +430,25 @@ function talk(s: GameState, p: PlayerState, now: number): void {
     suspect(p, top.id, 0.6);
     return speak({ kind: roll(s, 0.5) ? "ATE_EXTRA" : "LIED", targetId: top.id });
   }
-  if (b.spoke === 0 && roll(s, 0.4)) speak({ kind: p.ateToday === 0 ? "I_ATE_NOTHING" : "I_ATE_ONE" });
+  if (b.spoke === 0 && roll(s, 0.4)) return speak({ kind: p.ateToday === 0 ? "I_ATE_NOTHING" : "I_ATE_ONE" });
+  if (asked) return speak({ kind: "LIED", targetId: top.id });
+  if (pointAtCrack(s, p, now)) return;
+  if (roll(s, 0.12)) {
+    b.spoke += 1;
+    say(s, p, now, asideText(s, p));
+  }
+}
+
+/** Reads one crack in the board out loud, if nobody has yet and it is not their own. */
+function pointAtCrack(s: GameState, p: PlayerState, now: number): boolean {
+  const board = s.reports[s.reports.length - 1].board;
+  const spoken = s.chat.filter((l) => l.day === s.day && !l.claim && l.floor === 0).map((l) => l.text).join(" ");
+  const i = board.findIndex((r, k) =>
+    (r.clash || (r.clashAbove && k > 0)) && !r.slept.includes(p.id) && !new RegExp(`LEVELS? ${r.floor}\\b|AND ${r.floor}\\b`).test(spoken));
+  if (i < 0) return false;
+  p.brain!.spoke += 1;
+  say(s, p, now, crackText(s, p, board[i].floor, board[i].clash ? null : board[i - 1].floor));
+  return true;
 }
 
 function answer(s: GameState, p: PlayerState, speak: (c: Claim) => void): void {
@@ -411,7 +471,7 @@ function tally(s: GameState): Map<string, number> {
 
 /** How sure a bot wants to be before it points. A second innocent loses the match. */
 function threshold(s: GameState, heavy: boolean): number {
-  return (heavy ? 0.38 : 0.72) + (s.day === 1 ? 0.12 : 0) + (s.snapped > 0 ? 0.12 : 0);
+  return (heavy ? 0.38 : 0.72) + (s.day === 1 ? 0.24 : 0) + (s.snapped > 0 ? 0.12 : 0);
 }
 
 function point(s: GameState, p: PlayerState, now: number): void {

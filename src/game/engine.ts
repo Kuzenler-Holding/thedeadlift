@@ -547,7 +547,9 @@ function startStage(s: GameState, now: number, stage: LiftStage): void {
   s.stageStartedAt = now;
   s.phaseEndsAt = now + stageLength(s, stage);
   for (const p of s.players) p.ready = false;
-  for (const p of alive(s)) if (p.brain) p.brain.nextAt = now + 900 + rand(s) * 3500;
+  // Before the talk everyone reads the board; the bots should not be shouting over it
+  const [least, spread] = stage === "TALK" ? [3500, 14000] : [900, 3500];
+  for (const p of alive(s)) if (p.brain) p.brain.nextAt = now + least + rand(s) * spread;
 }
 
 function endStage(s: GameState, now: number): void {

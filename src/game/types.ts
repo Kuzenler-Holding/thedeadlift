@@ -232,6 +232,8 @@ export interface BotBrain {
   spoke: number;
   /** Last chat line it has reacted to. */
   heard: number;
+  /** A person asked the lift something and this one feels like answering. */
+  asked: boolean;
   plan: "NONE" | "WINCH" | "SLAB" | "PEEK" | "WANDER";
   jamToday: boolean;
   forgeToday: boolean;
