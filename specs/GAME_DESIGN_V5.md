@@ -68,7 +68,12 @@ Every night side by side: what each person swore, what was really on the table, 
 
 ## Tables
 
-The host picks VOICE or TEXT in the lobby. It changes the screen (big buttons and "quiet in the cells" for a call, chat and quick lines for typing), never the rules.
+The host picks VOICE or TEXT in the lobby. It never changes the rules.
+
+- **VOICE:** microphones inside the game, with walls. In a cell you hear only your cell, on the lift everybody hears everybody, during last words only the doomed speaks, the dead hear the living but are heard only by the dead. Typing still works, so nobody needs a microphone. No Discord call: it has no walls, and nobody wants to run one next to the game.
+- **TEXT:** everybody types.
+
+Voice goes from player to player. With a Cloudflare TURN key on the relay it goes through Cloudflare instead, which hides players' addresses from each other. The relay stops handing out that route before the free monthly allowance is used up and falls back to direct connections.
 
 A closed tab hands the body to a brain and keeps the seat. The host seat moves to somebody who is here. Everyone dead in solo: skip to the end.
 
