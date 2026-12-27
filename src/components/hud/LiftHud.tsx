@@ -1,322 +1,342 @@
 "use client";
 
-import React, { useState } from "react";
-import type { PitCanvasHandle } from "@/components/game/PitCanvas";
-import { FingerIcon } from "@/components/icons/PrisonIcons";
-import type { ClaimKind, NightReport, PitView } from "@/game/types";
-import { Chat, ClimbGauge, Stick, nameOf, secs, useNow, type Act } from "./parts";
+import React, { useEffect, useRef, useState } from "react";
+import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
+import { KeysIcon, MouthIcon, SkullIcon, TickIcon } from "@/components/icons/PrisonIcons";
+import type { PitView } from "@/game/types";
+import { Board } from "./Board";
+import { AtYou, JobTool, LastWords, Needed, PartnerOaths, PointList, ReadyKey, SayBar, SwearForm, Verdict, togglePoint } from "./LiftTools";
+import { useCover, type Insets, type Layout } from "./layout";
+import { ChatInput, ChatLog, Clock, Key, Ladder, Sign, Stick, type Act } from "./parts";
+import { Chat, useTyping } from "./Voice";
 
-function Scale({ report }: { report: NightReport }) {
-  const over = report.loadKg - report.limitKg;
-  // The danger zone starts at 60% of the dial
-  const span = Math.max(80, Math.abs(over) * 1.6);
-  const pos = Math.min(100, Math.max(0, 60 + (over / span) * 40));
-  return (
-    <div className="w-full bg-pit-void/90 px-3 py-2 text-center sm:px-5 sm:py-3 short:py-2">
-      <div
-        className={`font-display text-2xl uppercase leading-none tracking-wide sm:text-5xl short:text-3xl ${
-          over > 0 ? "pit-strain text-pit-alarm" : "text-pit-signal"
-        }`}
-      >
-        {over > 0 ? `${over} KG TOO HEAVY` : "LIGHT ENOUGH"}
-      </div>
-      <div className="relative mt-2 h-3 border border-pit-stencil/60 sm:h-4" aria-hidden="true">
-        <span className="absolute inset-y-0 right-0 w-[40%] bg-pit-blood/70" />
-        <span
-          className="absolute -inset-y-1 w-1 bg-pit-bone transition-[left] duration-700"
-          style={{ left: `calc(${pos}% - 2px)` }}
-        />
-      </div>
-      <div className="mt-1.5 flex justify-between font-mono text-xs tabular-nums text-pit-bone sm:text-sm">
-        <span>
-          LOAD <b>{report.loadKg}</b> KG
-        </span>
-        <span>
-          HOLDS <b>{report.limitKg}</b> KG
-        </span>
-      </div>
-      <p className="mt-1 font-mono text-xs text-pit-bone/90 sm:text-[13px] short:hidden">
-        {over > 0 ? "Someone comes off, or the lift does not move." : "It will climb. You can still throw someone."}
-      </p>
-    </div>
-  );
-}
-
-/** Plain working version; the real board is the interface team's to design. */
-function Board({ view, act }: { view: PitView; act: Act }) {
-  const { report, me, stage } = view;
-  const [came, setCame] = useState(me.saw?.came ?? null);
-  const [left, setLeft] = useState(me.saw?.left ?? null);
-  if (!report) return null;
-  return (
-    <section>
-      <h2 className="font-display text-xl uppercase leading-none text-pit-bone">{stage}</h2>
-      <p className="font-mono text-xs">{report.plates} PLATES WENT DOWN</p>
-      {report.board.map((r) => (
-        <p key={r.floor} className="mt-2 font-mono text-xs">
-          <b>LEVEL {r.floor}</b> {r.slept.map((id) => nameOf(view, id)).join(", ")}
-          {r.oaths.map((o) => (
-            <span key={o.id} className={`block ${r.clash || r.clashAbove ? "text-pit-alarm" : ""}`}>
-              {nameOf(view, o.id)}: {o.came ?? "?"} &gt; {o.left ?? "?"}
-            </span>
-          ))}
-        </p>
-      ))}
-      {stage === "SWEAR" && me.alive && me.saw && (
-        <div className="mt-2 flex items-center gap-2">
-          {[{ v: came, set: setCame }, { v: left, set: setLeft }].map((f, i) => (
-            <input
-              key={i}
-              type="number"
-              value={f.v ?? ""}
-              onChange={(e) => f.set(e.target.value === "" ? null : Number(e.target.value))}
-              className="w-14 bg-pit-steel px-1"
-            />
-          ))}
-          <button type="button" className={sayBtn} onClick={() => act({ type: "SWEAR", came, left })}>
-            {me.oath ? "SWORN" : "SWEAR"}
-          </button>
-        </div>
-      )}
-      {(stage === "TALK" || view.doomed === me.id) && me.alive && (
-        <button type="button" className={sayBtn} onClick={() => act({ type: "READY", on: !me.ready })}>
-          {me.ready ? "WAITING" : "READY"}
-        </button>
-      )}
-    </section>
-  );
-}
-
-const ACCUSE: { kind: ClaimKind; label: string }[] = [
-  { kind: "ATE_EXTRA", label: "GREEDY" },
-  { kind: "JAMMED", label: "JAMMED" },
-  { kind: "SHOVED_ME", label: "SHOVED" },
-  { kind: "TRUST", label: "TRUST" },
-];
-
-const CONFESS: { kind: ClaimKind; label: string }[] = [
-  { kind: "I_ATE_ONE", label: "I ATE ONE" },
-  { kind: "I_ATE_NOTHING", label: "ATE NOTHING" },
-  { kind: "I_CRANKED", label: "I CRANKED" },
-];
-
-const sayBtn =
-  "min-h-11 border border-pit-stencil/60 px-1 sm:min-h-9 font-mono text-xs font-bold text-pit-bone hover:border-pit-bone hover:bg-pit-slab";
-
-function Roster({
-  view,
-  act,
-  selectedId,
-  onSelect,
-}: {
+export interface LiftHudProps {
   view: PitView;
   act: Act;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
-}) {
-  const { me } = view;
-  const alive = view.players.filter((p) => p.alive);
-  const count = (id: string) => alive.filter((p) => p.point === id).length;
-  const target = alive.find((p) => p.id === selectedId && p.id !== me.id);
-
-  return (
-    <div className="space-y-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="font-display text-xl uppercase leading-none text-pit-bone">WHO COMES OFF?</h2>
-        <span className="font-mono text-xs text-pit-bone/85">TAKES {view.fingersNeeded} FINGERS</span>
-      </div>
-      <ul className={`grid gap-1.5 short:grid-cols-3 ${alive.length > 6 ? "grid-cols-3 sm:grid-cols-2" : "grid-cols-2"}`}>
-        {alive.map((p) => {
-          const n = count(p.id);
-          const mine = me.point === p.id;
-          return (
-            <li key={p.id}>
-              <button
-                type="button"
-                aria-pressed={selectedId === p.id}
-                disabled={p.id === me.id}
-                onClick={() => onSelect(selectedId === p.id ? null : p.id)}
-                className={`flex h-11 w-full sm:h-10 short:h-9 items-center justify-between gap-1 border px-2 text-left ${
-                  n >= view.fingersNeeded
-                    ? "border-pit-blood bg-pit-blood text-pit-bone"
-                    : selectedId === p.id
-                      ? "border-pit-bone bg-pit-slab text-pit-bone"
-                      : "border-pit-border bg-pit-steel text-pit-bone/90 hover:border-pit-stencil"
-                }`}
-              >
-                <span className="truncate font-mono text-[13px] font-bold">
-                  {p.id === me.id ? "YOU" : p.name}
-                  {p.role === "GLUTTON" && p.id !== me.id && (
-                    <span className="ml-1 text-pit-amber" title="Fellow glutton">
-                      ◆
-                    </span>
-                  )}
-                </span>
-                <span className="flex shrink-0 items-center" aria-label={`${n} fingers`}>
-                  {n > 0 && (
-                    <>
-                      <FingerIcon className={`h-4 w-4 ${mine ? "text-pit-signal" : ""}`} />
-                      <b className="ml-0.5 text-xs tabular-nums">{n}</b>
-                    </>
-                  )}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-
-      {alive.some((p) => p.role === "GLUTTON" && p.id !== me.id) && (
-        <p className="font-mono text-xs text-pit-amber">◆ GLUTTON</p>
-      )}
-
-      {me.alive && target && (
-        <div className="space-y-1.5 border-l-2 border-pit-bone pl-2.5">
-          <button
-            type="button"
-            onClick={() => act({ type: "POINT", target: me.point === target.id ? null : target.id })}
-            className="min-h-11 w-full bg-pit-blood px-3 font-display text-xl uppercase tracking-wide text-pit-bone hover:bg-[#a81f1f]"
-          >
-            {me.point === target.id ? "TAKE FINGER BACK" : `POINT AT ${target.name}`}
-          </button>
-          <div className="grid grid-cols-4 gap-1.5">
-            {ACCUSE.map((c) => (
-              <button
-                key={c.kind}
-                type="button"
-                className={sayBtn}
-                onClick={() => act({ type: "CLAIM", kind: c.kind, targetId: target.id })}
-              >
-                {c.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {me.alive && !target && (
-        <div className="grid grid-cols-3 gap-1.5">
-          {CONFESS.map((c) => (
-            <button key={c.kind} type="button" className={sayBtn} onClick={() => act({ type: "CLAIM", kind: c.kind })}>
-              {c.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {me.alive && (
-        <button
-          type="button"
-          aria-pressed={me.point === "NOBODY"}
-          onClick={() => act({ type: "POINT", target: me.point === "NOBODY" ? null : "NOBODY" })}
-          className={`flex min-h-11 w-full items-center justify-between border px-3 font-display text-lg uppercase tracking-wide ${
-            me.point === "NOBODY"
-              ? "border-pit-bone bg-pit-bone text-pit-void"
-              : "border-pit-stencil/60 text-pit-bone hover:border-pit-bone"
-          }`}
-        >
-          <span>THROW NOBODY</span>
-          <span className="font-mono text-sm tabular-nums">{count("NOBODY")}</span>
-        </button>
-      )}
-    </div>
-  );
-}
-
-type Tab = "LEDGER" | "TALK" | "POINT";
-
-export function LiftHud({
-  view,
-  act,
-  controls,
-  selectedId,
-  onSelect,
-  onChatFocus,
-}: {
-  view: PitView;
-  act: Act;
+  ctx: PitContext;
   controls: React.RefObject<PitCanvasHandle | null>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onChatFocus: (focused: boolean) => void;
-}) {
-  const now = useNow(200);
-  const [tab, setTab] = useState<Tab | null>("LEDGER");
-  const report = view.report;
-  const left = secs(view.phaseEndsAt, now);
-  // Tapping a body on a phone should bring up what you can do about them
-  const [prevSelected, setPrevSelected] = useState(selectedId);
-  if (prevSelected !== selectedId) {
-    setPrevSelected(selectedId);
-    if (selectedId) setTab("POINT");
+  onTyping: (typing: boolean) => void;
+  onInsets: (insets: Insets) => void;
+  layout: Layout;
+}
+
+function Hush() {
+  return (
+    <span className="flex items-center gap-3 font-display text-2xl uppercase leading-none text-pit-amber">
+      <span className="relative">
+        <MouthIcon className="h-9 w-9" />
+        <span className="absolute inset-x-0 top-1/2 h-1 -rotate-[24deg] bg-pit-blood" />
+      </span>
+      NO TALKING
+    </span>
+  );
+}
+
+function SwornCount({ view }: { view: PitView }) {
+  const living = view.players.filter((p) => p.alive);
+  return (
+    <span className="flex items-center gap-1.5 font-display text-2xl leading-none tabular-nums text-pit-bone" aria-label="People who have sworn">
+      <TickIcon className="h-5 w-5" />
+      {living.filter((p) => p.sworn).length}/{living.length}
+    </span>
+  );
+}
+
+export function DeadKeys({ view, act }: { view: PitView; act: Act }) {
+  return (
+    <span className="flex items-center gap-4">
+      <span className="pit-onscene flex items-center gap-2 font-display text-2xl uppercase leading-none text-pit-alarm">
+        <SkullIcon className="h-6 w-6" />
+        DEAD
+      </span>
+      {view.me.canSkip && (
+        <Key tone="bone" className="min-h-11 px-5 text-xl" onClick={() => act({ type: "SKIP" })}>
+          SKIP
+        </Key>
+      )}
+    </span>
+  );
+}
+
+export function LiftHud(props: LiftHudProps) {
+  const { view, act, ctx, controls, selectedId, onSelect, onTyping, onInsets, layout } = props;
+  const { stage, me, report } = view;
+  const cover = useCover(onInsets);
+  const desk = layout === "DESK";
+  const living = view.players.filter((p) => p.alive);
+  const target = living.find((p) => p.id === selectedId && p.id !== me.id);
+  const hush = view.twist === "SILENCE" && me.alive;
+  // On a call people talk; the lines are only there to reach the bots
+  const bots = living.some((p) => p.bot || p.away);
+  const [more, setMore] = useState(false);
+  // With voices in the room all of this waits behind one key
+  const typing = useTyping(view) || more;
+  const lines = me.alive && !hush && (view.comms === "TEXT" || bots);
+  const showLines = lines && typing;
+
+  // While pointing, a tap on a body is a finger
+  const latest = useRef({ view, act });
+  latest.current = { view, act };
+  useEffect(() => {
+    if (stage !== "POINT" || !selectedId) return;
+    if (latest.current.view.me.alive && selectedId !== latest.current.view.me.id) {
+      togglePoint(latest.current.view, latest.current.act, selectedId);
+    }
+    onSelect(null);
+  }, [stage, selectedId, onSelect]);
+  // Nobody stays picked from one stage to the next
+  useEffect(() => onSelect(null), [stage, view.day, onSelect]);
+
+  if (!report || !stage) return null;
+
+  const board = (
+    <Board
+      view={view}
+      report={report}
+      selectedId={stage === "TALK" ? selectedId : null}
+      onSelect={me.alive && stage === "TALK" ? onSelect : stage === "POINT" && me.alive ? (id) => id && togglePoint(view, act, id) : undefined}
+    />
+  );
+  const say = <SayBar view={view} act={act} target={target} onClear={() => onSelect(null)} />;
+  const input = (
+    <ChatInput act={act} onFocus={onTyping} placeholder={me.alive ? "SAY SOMETHING" : "TALK TO THE DEAD"} className="w-full" />
+  );
+  const lastWords = (
+    <LastWords view={view} act={act}>
+      <SayBar view={view} act={act} target={undefined} onClear={() => {}} className="justify-center" />
+      <Chat view={view} act={act} onTyping={onTyping} placeholder="SAY SOMETHING" autoFocus className="w-full max-w-md" />
+    </LastWords>
+  );
+
+  if (stage === "LAST_WORDS") {
+    return (
+      <div ref={cover("bottom")} className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-pit-void via-pit-void/75 to-transparent px-5 pb-8 pt-10 land:pb-3 land:pt-4">
+        <div className="pit-rise w-full max-w-3xl">{lastWords}</div>
+      </div>
+    );
   }
 
-  const show = (t: Tab) => (tab === t ? "block" : "hidden sm:block");
+  if (desk) {
+    return (
+      <>
+        <aside ref={cover("left")} className="absolute bottom-5 left-5 top-5 flex w-[21rem] flex-col gap-2.5 short:bottom-3 short:top-3">
+          <div className="pit-scroll pointer-events-auto max-h-full shrink-0 overflow-y-auto">{board}</div>
+          {typing && stage !== "SWEAR" && (
+            <div className="pointer-events-auto flex min-h-0 flex-1 flex-col justify-end gap-2">
+              <ChatLog view={view} className="max-h-64 bg-pit-void/70 px-3 py-2 empty:hidden" />
+              {!hush && input}
+            </div>
+          )}
+          {!typing && stage !== "SWEAR" && !hush && (
+            <span className="mt-auto">
+              <Key aria-label="Chat" className="h-12 px-4" onClick={() => setMore(true)}>
+                <KeysIcon className="h-8 w-8" />
+              </Key>
+            </span>
+          )}
+        </aside>
+
+        {stage !== "SWEAR" && (
+          <div ref={cover("top")} className="absolute left-[23rem] right-28 top-0 flex justify-center">
+            <Sign view={view} report={report} className="w-[21rem] short:w-[18rem]" />
+          </div>
+        )}
+        <Ladder height={view.height} surface={view.surface} className="absolute right-6 top-24 h-[46vh] max-h-96" />
+
+        <div ref={cover("bottom")} className="absolute bottom-0 left-[23rem] right-0 flex flex-col items-center bg-gradient-to-t from-pit-void via-pit-void/70 to-transparent px-6 pb-6 pt-8 short:pb-3 short:pt-5">
+          {stage === "POINT" && (
+            <div className="mb-4 short:mb-2">
+              <AtYou view={view} />
+            </div>
+          )}
+          <div key={stage} className="pit-rise flex w-full items-end justify-center gap-7">
+            <Clock until={view.phaseEndsAt} className="pit-onscene mr-3 border-r-4 border-pit-bone/25 pr-7 text-7xl short:text-6xl" />
+            {!me.alive ? (
+              <DeadKeys view={view} act={act} />
+            ) : stage === "SWEAR" ? (
+              <>
+                <PartnerOaths view={view} className="self-center" />
+                <SwearForm view={view} act={act} big />
+              </>
+            ) : stage === "TALK" ? (
+              <>
+                {hush ? (
+                  <Hush />
+                ) : (
+                  showLines && <div className="min-w-0 max-w-2xl">{say}</div>
+                )}
+                <div className="flex shrink-0 flex-col items-end gap-2.5">
+                  <JobTool view={view} act={act} ctx={ctx} controls={controls} target={target} />
+                  <ReadyKey view={view} act={act} />
+                </div>
+              </>
+            ) : (
+              <div className="min-w-0 max-w-4xl flex-1">
+                <div className="pit-onscene mb-2.5 flex items-center gap-4">
+                  <Verdict view={view} className="text-5xl short:text-4xl" />
+                  <Needed view={view} />
+                </div>
+                <PointList view={view} act={act} className="grid grid-cols-[repeat(auto-fill,minmax(8.8rem,1fr))] gap-2" />
+              </div>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  return <TouchLift {...props} board={board} say={say} input={input} lines={lines} hush={hush} cover={cover} />;
+}
+
+type Tab = "TOOL" | "BOARD" | "SAY";
+
+/** Upright: a sheet along the bottom. On its side: the same sheet down the left edge. */
+function TouchLift({
+  view,
+  act,
+  ctx,
+  controls,
+  selectedId,
+  layout,
+  board,
+  say,
+  input,
+  lines,
+  hush,
+  cover,
+}: LiftHudProps & {
+  board: React.ReactNode;
+  say: React.ReactNode;
+  input: React.ReactNode;
+  lines: boolean;
+  hush: boolean;
+  cover: ReturnType<typeof useCover>;
+}) {
+  const { stage, me, report } = view;
+  const words = useTyping(view);
+  const land = layout === "LAND";
+  const target = view.players.find((p) => p.id === selectedId && p.alive && p.id !== me.id);
+  const first: Tab = stage === "TALK" || !me.alive ? "BOARD" : "TOOL";
+  const [tab, setTab] = useState<{ stage: typeof stage; tab: Tab }>({ stage, tab: first });
+  const now = tab.stage === stage ? tab.tab : first;
+  const go = (t: Tab) => setTab({ stage, tab: t });
+
+  // Tapping a body brings up what you can say about it
+  const [seen, setSeen] = useState(selectedId);
+  if (seen !== selectedId) {
+    setSeen(selectedId);
+    if (target && stage === "TALK" && lines) go("SAY");
+  }
+  if (!report || !stage) return null;
+
+  const tabs: { id: Tab; label: React.ReactNode }[] = [];
+  if (stage === "POINT" && me.alive) tabs.push({ id: "TOOL", label: "POINT" });
+  if (stage !== "SWEAR") tabs.push({ id: "BOARD", label: "BOARD" });
+  if (!me.alive || (stage === "TALK" && !hush)) {
+    // Among voices the tab is only a small picture
+    tabs.push({ id: "SAY", label: words ? (me.alive ? "SAY" : "CHAT") : <KeysIcon className="h-7 w-7" /> });
+  }
 
   return (
     <>
-      <div className="absolute inset-x-0 top-0 flex flex-col items-center px-14 pt-3 sm:px-[21rem] sm:pt-4">
-        <div className="flex items-center gap-3 whitespace-nowrap bg-pit-void/90 px-3 py-1">
-          <span className="font-mono text-xs font-bold text-pit-bone">
-            DAY {view.day}/{view.maxDays}
-          </span>
-          <span
-            className={`font-display text-2xl leading-none tabular-nums ${left <= 10 ? "text-pit-alarm" : "text-pit-bone"}`}
-            aria-label={`${left} seconds left`}
-          >
-            {left}
-          </span>
-          <ClimbGauge height={view.height} surface={view.surface} />
-        </div>
-        <div className="mt-1.5 w-full max-w-md">{report && <Scale report={report} />}</div>
-      </div>
-
-      {/* Phone tabs */}
-      <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-10 grid grid-cols-3 border-t border-pit-border bg-pit-void sm:hidden">
-        {(["LEDGER", "TALK", "POINT"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            aria-pressed={tab === t}
-            onClick={() => setTab(tab === t ? null : t)}
-            className={`h-12 font-display text-lg ${tab === t ? "bg-pit-bone text-pit-void" : "text-pit-bone"}`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
-      {tab === null && view.me.alive && (
-        <div className="absolute bottom-16 left-3 sm:hidden">
-          <Stick onMove={(x, y) => controls.current?.setStick(x, y)} />
+      {stage !== "SWEAR" && (
+        <div ref={cover("top")} className={`absolute top-0 flex justify-center ${land ? "left-[46%] right-16" : "inset-x-16"}`}>
+          <Sign view={view} report={report} className="w-56" />
         </div>
       )}
-
-      <aside
-        className={`pit-scroll pointer-events-auto absolute inset-x-0 bottom-12 max-h-[42dvh] overflow-y-auto bg-pit-void/95 p-3 sm:inset-x-auto sm:bottom-auto sm:left-5 sm:top-20 sm:max-h-[calc(100dvh-6.25rem)] sm:w-72 sm:bg-pit-void/90 sm:p-4 ${show("LEDGER")}`}
-      >
-        <Board key={view.day} view={view} act={act} />
-      </aside>
-
       <div
-        className={`absolute inset-x-0 bottom-12 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:top-20 sm:flex sm:w-80 sm:flex-col sm:gap-2 ${
-          tab === "TALK" || tab === "POINT" ? "" : "hidden"
+        ref={cover(land ? "left" : "bottom")}
+        key={layout}
+        className={`pit-slate pointer-events-auto absolute flex flex-col ${
+          land
+            ? "inset-y-0 left-0 w-[44%] max-w-[23rem] pl-[env(safe-area-inset-left)]"
+            : "inset-x-0 bottom-0 max-h-[45dvh] pb-[env(safe-area-inset-bottom)]"
         }`}
+        style={{ boxShadow: "0 0 0 2px #000, inset 0 2px 0 #4a4e43" }}
       >
-        <div className={`h-[38dvh] min-h-0 bg-pit-void/95 p-3 sm:h-auto sm:flex-1 sm:bg-pit-void/90 ${show("TALK")}`}>
-          <Chat
-            view={view}
-            act={act}
-            onFocusChange={onChatFocus}
-            placeholder={view.me.alive ? "Everyone can hear you" : "Talk to the dead"}
-            className="h-full"
-          />
+        {!land && (
+          <div className="pointer-events-none absolute inset-x-3 bottom-full mb-3 flex items-end justify-between">
+            {me.alive && stage === "TALK" ? <Stick size={96} onMove={(x, y) => controls.current?.setStick(x, y)} /> : <span />}
+            <JobTool view={view} act={act} ctx={ctx} controls={controls} target={target} className="min-h-14 px-5 text-xl" />
+          </div>
+        )}
+        {!land && stage === "POINT" && (
+          <div className="absolute inset-x-0 bottom-full flex flex-col items-center">
+            <Verdict view={view} className="pit-onscene mb-2.5 text-4xl" />
+            <span className="w-full">
+              <AtYou view={view} />
+            </span>
+          </div>
+        )}
+        <div className="flex h-14 shrink-0 items-center gap-1 pl-2 pr-2 land:h-12">
+          <Clock until={view.phaseEndsAt} className="mr-1 text-4xl" />
+          {tabs.length > 1 &&
+            tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={now === t.id}
+                onClick={() => go(t.id)}
+                className={`h-full px-3 font-display text-xl uppercase leading-none ${now === t.id ? "text-pit-bone shadow-[inset_0_-4px_0_#e4e0d3]" : "text-pit-bone/60"}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          <span className="ml-auto flex items-center">
+            {stage === "TALK" && me.alive && <ReadyKey view={view} act={act} className="min-h-11 px-4 text-xl" />}
+            {stage === "POINT" && me.alive && <Needed view={view} />}
+            {stage === "SWEAR" && <SwornCount view={view} />}
+            {!me.alive && <DeadKeys view={view} act={act} />}
+          </span>
         </div>
-        <div
-          className={`pit-scroll pointer-events-auto max-h-[48dvh] overflow-y-auto bg-pit-void/95 p-3 sm:max-h-none sm:shrink-0 sm:bg-pit-void/90 ${show("POINT")}`}
-        >
-          <Roster view={view} act={act} selectedId={selectedId} onSelect={onSelect} />
+        <div className="pit-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {stage === "SWEAR" && me.alive ? (
+            <div className="px-4 pb-5 pt-1">
+              <SwearForm view={view} act={act} big={false} />
+              <PartnerOaths view={view} className="mt-3 flex flex-wrap justify-center gap-x-6" />
+            </div>
+          ) : now === "TOOL" && stage === "POINT" ? (
+            <PointList view={view} act={act} className="grid grid-cols-2 gap-2 px-3 pb-3 sm:grid-cols-3 land:grid-cols-2!" />
+          ) : now === "SAY" ? (
+            <div className="flex h-full flex-col gap-2.5 px-3 pb-3">
+              <ChatLog view={view} max={30} className="max-h-28 min-h-0 flex-1 empty:hidden land:max-h-24" />
+              {lines && say}
+              {input}
+            </div>
+          ) : (
+            board
+          )}
         </div>
+        {land && stage === "POINT" && (
+          <div className="shrink-0 px-4 pb-3 pt-1.5">
+            <Verdict view={view} className="text-3xl" />
+          </div>
+        )}
+        {hush && stage === "TALK" && (
+          <div className="px-4 py-3">
+            <Hush />
+          </div>
+        )}
       </div>
+      {land && (
+        <div className="absolute bottom-3 left-[46%] right-3 flex items-end justify-between gap-3">
+          {stage === "POINT" ? (
+            <div className="flex-1">
+              <AtYou view={view} />
+            </div>
+          ) : (
+            <JobTool view={view} act={act} ctx={ctx} controls={controls} target={target} className="min-h-14 px-5 text-xl" />
+          )}
+          {me.alive && stage === "TALK" && <Stick size={96} onMove={(x, y) => controls.current?.setStick(x, y)} />}
+        </div>
+      )}
+      <Ladder
+        height={view.height}
+        surface={view.surface}
+        className={`absolute right-1 ${land ? "top-36 h-32" : "top-40 h-[22dvh]"}`}
+      />
     </>
   );
 }

@@ -460,7 +460,7 @@ function pointAtCrack(s: GameState, p: PlayerState, now: number): boolean {
   const board = s.reports[s.reports.length - 1].board;
   const spoken = s.chat.filter((l) => l.day === s.day && !l.claim && l.floor === 0).map((l) => l.text).join(" ");
   const i = board.findIndex((r, k) =>
-    (r.clash || (r.clashAbove && k > 0)) && !r.slept.includes(p.id) && !new RegExp(`LEVELS? ${r.floor}\\b|AND ${r.floor}\\b`).test(spoken));
+    (r.clash || (r.clashAbove && k > 0)) && !r.slept.includes(p.id) && !new RegExp(`LEVELS? ${r.floor}\\b|AND ${r.floor}\\b`, "i").test(spoken));
   if (i < 0) return false;
   p.brain!.spoke += 1;
   say(s, p, now, crackText(s, p, board[i].floor, board[i].clash ? null : board[i - 1].floor));

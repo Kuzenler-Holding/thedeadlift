@@ -29,5 +29,6 @@ export default defineConfig([
     "next-env.d.ts",
     "convex/_generated/**",
     "realtime-relay/**",
+    "tools/playtest/*.cjs",
   ]),
 ]);

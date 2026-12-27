@@ -1,183 +1,153 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import { INMATE_ARCHETYPES, getSavedSelfAppearanceIndex } from "@/components/game/inmateAppearance";
-import { MuteButton } from "@/components/hud/parts";
-import { GAME_SUBTITLE, GAME_TITLE, ROOM_CODE_LENGTH } from "@/config/game";
+import React, { useEffect, useState } from "react";
+import { VolumeOffIcon, VolumeOnIcon } from "@/components/icons/PrisonIcons";
+import { useMuted } from "@/components/hud/Menu";
+import { GAME_TITLE, ROOM_CODE_LENGTH } from "@/config/game";
 import type { PitSession } from "@/game/types";
 import { pitAudio } from "@/lib/audio";
-import { HowToPlay } from "./HowToPlay";
+import { savedLook, savedName } from "./you";
 
-const NAME_KEY = "tdl_name";
-
-const cleanName = (raw: string) => raw.toUpperCase().replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 14);
 const cleanCode = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, ROOM_CODE_LENGTH);
 
-function MenuButton({
-  onClick,
-  disabled,
-  className = "text-3xl text-pit-bone hover:text-pit-signal",
-  children,
-}: {
-  onClick: () => void;
-  disabled?: boolean;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={() => {
-        pitAudio.playClick();
-        onClick();
-      }}
-      className={`group flex items-center gap-2 font-display uppercase tracking-wider transition-colors disabled:opacity-50 ${className}`}
-    >
-      <span className="transition-transform group-hover:translate-x-1">▸</span>
-      {children}
-    </button>
-  );
-}
+type Door = "REJOIN" | "SOLO" | "FRIENDS" | "JOIN";
 
-export function TitleScreen({ mode, busy, error, create, join }: Pick<PitSession, "mode" | "busy" | "error" | "create" | "join">) {
-  const [name, setName] = useState("");
-  const [nameMissing, setNameMissing] = useState(false);
+/** The poster. One name, a few words to press, nothing to fill in. */
+export function TitleScreen({ session, onHelp }: { session: PitSession; onHelp: () => void }) {
+  const { busy, error, create, join, rejoin } = session;
   const [code, setCode] = useState("");
   const [joining, setJoining] = useState(false);
-  const [codex, setCodex] = useState(false);
-  const nameRef = useRef<HTMLInputElement | null>(null);
+  const [invited, setInvited] = useState(false);
+  const [door, setDoor] = useState<Door | null>(null);
+  const [muted, toggle] = useMuted();
 
   useEffect(() => {
-    try {
-      setName(window.localStorage.getItem(NAME_KEY) ?? "");
-    } catch {
-      // Storage blocked: they type it again
-    }
-    const invited = new URLSearchParams(window.location.search).get("room");
-    if (invited) {
-      setCode(cleanCode(invited));
-      setJoining(true);
-    }
+    const room = cleanCode(new URLSearchParams(window.location.search).get("room") ?? "");
+    if (room.length !== ROOM_CODE_LENGTH) return;
+    setCode(room);
+    setInvited(true);
   }, []);
 
-  const enter = (go: (name: string, look: number) => Promise<void>) => {
-    const finalName = name.trim();
-    if (!finalName) {
-      setNameMissing(true);
-      nameRef.current?.focus();
-      return;
-    }
-    try {
-      window.localStorage.setItem(NAME_KEY, finalName);
-    } catch {
-      // Not remembered next time, nothing else breaks
-    }
-    void go(finalName, getSavedSelfAppearanceIndex() ?? Math.floor(Math.random() * INMATE_ARCHETYPES.length));
+  const go = (d: Door, run: () => unknown) => {
+    pitAudio.playClick();
+    setDoor(d);
+    void run();
   };
+  const enter = (d: Door) =>
+    go(d, () => (d === "JOIN" ? join(code, savedName(), savedLook()) : create(savedName(), savedLook(), { solo: d === "SOLO" })));
+
+  // Right under the button that asked for it
+  const trouble = (d: Door) =>
+    error &&
+    door === d && (
+      <p role="alert" className="pit-stamp my-1 w-fit bg-pit-blood px-3 py-1.5 font-display text-2xl uppercase leading-none text-[#fff6ea]">
+        {error}
+      </p>
+    );
+  const lead = rejoin ? "REJOIN" : invited ? "JOIN" : "SOLO";
+  const item = (d: Door | "HOW", label: string, press: () => void) => (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={press}
+      className={`group flex min-h-11 items-center font-display uppercase leading-none tracking-wide transition-colors disabled:opacity-60 ${
+        d === lead ? "text-5xl text-pit-signal hover:text-pit-bone touch:text-4xl" : "text-4xl text-pit-bone hover:text-pit-signal touch:text-3xl"
+      }`}
+    >
+      <span className="w-0 overflow-hidden transition-[width] duration-100 group-hover:w-7 group-focus-visible:w-7" aria-hidden="true">
+        ▸
+      </span>
+      {busy && door === d ? "OPENING" : label}
+    </button>
+  );
 
   return (
     <>
-      <main className="pointer-events-none fixed inset-0 z-[56] flex items-end bg-gradient-to-t from-pit-void via-pit-void/85 via-60% to-transparent p-6 pb-10 sm:items-center sm:bg-gradient-to-r sm:from-pit-void/90 sm:via-pit-void/45 sm:via-50% sm:p-16">
-        <div className="pointer-events-auto flex max-w-md flex-col gap-5">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-pit-signal">{GAME_SUBTITLE}</p>
-            <h1 className="mt-2 select-none font-display text-6xl uppercase leading-[0.9] tracking-wide text-pit-bone sm:text-8xl">
-              {GAME_TITLE}
-            </h1>
-          </div>
+      <main className="pointer-events-none fixed inset-0 z-[56] flex items-center bg-gradient-to-r from-pit-void/95 via-pit-void/55 via-45% to-transparent to-75% p-20 max-sm:items-end max-sm:bg-gradient-to-t max-sm:from-pit-void max-sm:via-pit-void/85 max-sm:via-50% max-sm:to-transparent max-sm:p-7 max-sm:pb-12 land:px-10 land:py-3">
+        <div className="pointer-events-auto">
+          <h1 className="pit-stencil select-none font-display text-[clamp(5rem,12.5vw,13rem)] uppercase leading-[0.98] text-pit-bone max-sm:text-[25vw] short:text-[17vh] land:text-[22vh]">
+            {GAME_TITLE.split(" ").slice(0, 2).join(" ")}
+            <br />
+            {GAME_TITLE.split(" ").slice(2).join(" ")}
+          </h1>
 
-          <label
-            className={`flex w-72 items-center gap-3 border-b pb-1.5 ${
-              nameMissing ? "border-pit-alarm" : "border-pit-bone/40 focus-within:border-pit-signal"
-            }`}
-          >
-            <span className="shrink-0 font-mono text-xs uppercase tracking-widest text-pit-bone/75">NAME</span>
-            <input
-              ref={nameRef}
-              value={name}
-              maxLength={14}
-              spellCheck={false}
-              autoComplete="off"
-              aria-invalid={nameMissing}
-              placeholder="WHO ARE YOU?"
-              onChange={(e) => {
-                setName(cleanName(e.target.value));
-                setNameMissing(false);
-              }}
-              className="w-full min-w-0 bg-transparent font-display text-2xl uppercase tracking-wider text-pit-signal placeholder:text-pit-stencil/70"
-            />
-          </label>
-
-          {(error || nameMissing) && (
-            <p role="alert" className="w-fit bg-pit-blood px-2 py-1 font-mono text-[13px] font-bold text-pit-bone">
-              {nameMissing ? "They need a name to blame." : error}
-            </p>
-          )}
-
-          <nav aria-label="Main menu" className="flex flex-col items-start gap-2">
-            {joining ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (code.length === ROOM_CODE_LENGTH) enter((n, look) => join(code, n, look));
-                }}
-                className="flex items-center gap-2"
-              >
-                <input
-                  value={code}
-                  autoFocus
-                  maxLength={ROOM_CODE_LENGTH}
-                  placeholder="CODE"
-                  aria-label="Room code"
-                  onKeyDown={(e) => e.key === "Escape" && setJoining(false)}
-                  onChange={(e) => setCode(cleanCode(e.target.value))}
-                  className="w-40 border-b-2 border-pit-signal bg-pit-void/85 px-2 py-1 text-center font-mono text-xl uppercase tracking-[0.2em] text-pit-bone placeholder:text-pit-stencil"
-                />
-                <button
-                  type="submit"
-                  disabled={busy || code.length < ROOM_CODE_LENGTH}
-                  className="px-2 font-display text-2xl uppercase tracking-wider text-pit-signal hover:text-pit-bone disabled:opacity-50"
-                >
-                  JOIN ▸
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setJoining(false)}
-                  className="min-h-9 px-1 font-mono text-xs text-pit-bone/80 hover:text-pit-bone"
-                >
-                  BACK
-                </button>
-              </form>
-            ) : (
+          <nav aria-label="Main menu" className="mt-10 flex flex-col items-start gap-2 max-sm:mt-6 short:mt-6 land:mt-3 land:gap-0">
+            {rejoin && (
               <>
-                <MenuButton
-                  disabled={busy}
-                  onClick={() => enter((n, look) => create(n, look, { solo: true }))}
-                  className="text-3xl text-pit-signal hover:text-pit-bone"
-                >
-                  {busy ? "ENTERING" : "PLAY SOLO"}
-                </MenuButton>
-                <MenuButton disabled={busy} onClick={() => enter((n, look) => create(n, look, { solo: false }))}>
-                  PLAY WITH FRIENDS
-                </MenuButton>
-                <MenuButton disabled={busy} onClick={() => setJoining(true)}>
-                  JOIN BY CODE
-                </MenuButton>
+                {item("REJOIN", "REJOIN", () => go("REJOIN", rejoin.go))}
+                {trouble("REJOIN")}
               </>
             )}
-            <MenuButton onClick={() => setCodex(true)} className="mt-2 text-2xl text-pit-bone/85 hover:text-pit-amber">
-              HOW TO PLAY
-            </MenuButton>
+            {invited ? (
+              <>
+                {item("JOIN", `JOIN ${code}`, () => enter("JOIN"))}
+                {trouble("JOIN")}
+              </>
+            ) : (
+              <>
+                {item("SOLO", "PLAY SOLO", () => enter("SOLO"))}
+                {trouble("SOLO")}
+              </>
+            )}
+            {item("FRIENDS", "PLAY WITH FRIENDS", () => enter("FRIENDS"))}
+            {trouble("FRIENDS")}
+            {invited ? (
+              item("SOLO", "PLAY SOLO", () => enter("SOLO"))
+            ) : joining ? (
+              <>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (code.length === ROOM_CODE_LENGTH) enter("JOIN");
+                  }}
+                  className="flex items-center gap-4"
+                >
+                  <input
+                    value={code}
+                    autoFocus
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    maxLength={ROOM_CODE_LENGTH}
+                    placeholder="CODE"
+                    aria-label="Room code"
+                    onKeyDown={(e) => e.key === "Escape" && setJoining(false)}
+                    onChange={(e) => setCode(cleanCode(e.target.value))}
+                    onBlur={() => !code && setJoining(false)}
+                    className="h-13 w-52 border-b-4 border-pit-signal bg-pit-void/80 px-3 font-mono text-3xl font-bold uppercase tracking-[0.16em] text-pit-bone placeholder:text-pit-bone/40"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || code.length < ROOM_CODE_LENGTH}
+                    className="min-h-11 font-display text-4xl uppercase leading-none tracking-wide text-pit-signal hover:text-pit-bone disabled:text-pit-bone/40"
+                  >
+                    {busy && door === "JOIN" ? "OPENING" : "JOIN"}
+                  </button>
+                </form>
+                {trouble("JOIN")}
+              </>
+            ) : (
+              item("JOIN", "JOIN", () => {
+                pitAudio.playClick();
+                setJoining(true);
+              })
+            )}
+            {item("HOW", "HOW TO PLAY", () => {
+              pitAudio.playClick();
+              onHelp();
+            })}
           </nav>
-
-          {mode === "LOCAL" && <p className="font-mono text-xs text-pit-amber">OFFLINE. Bots only.</p>}
         </div>
-        <div className="absolute right-3 top-3 sm:right-5 sm:top-4">
-          <MuteButton />
-        </div>
+        <button
+          type="button"
+          aria-label={muted ? "Turn sound on" : "Turn sound off"}
+          aria-pressed={muted}
+          onClick={toggle}
+          className="pit-onscene pointer-events-auto absolute right-4 top-3 grid h-11 w-11 place-items-center text-pit-bone/80 hover:text-pit-bone"
+        >
+          {muted ? <VolumeOffIcon className="h-7 w-7" /> : <VolumeOnIcon className="h-7 w-7" />}
+        </button>
       </main>
-      {codex && <HowToPlay onClose={() => setCodex(false)} />}
     </>
   );
 }

@@ -1,7 +1,15 @@
 @import "tailwindcss";
 
+/* Fingers, a phone on its side, or a narrow window. Same test as useLayout(). */
+@custom-variant touch {
+  @media (pointer: coarse), (max-height: 500px), (max-width: 819px) {
+    @slot;
+  }
+}
+/* A phone on its side */
+@custom-variant land (@media (max-height: 500px) and (min-aspect-ratio: 1/1));
 /* Short laptop windows: same layout as desktop, less height to spend */
-@custom-variant short (@media (max-height: 760px) and (min-width: 640px));
+@custom-variant short (@media (max-height: 760px) and (min-width: 820px));
 
 @theme {
   --color-pit-void: #0c0d0b;
@@ -163,14 +171,302 @@
   display: none;
 }
 
+.pit-touchonly {
+  display: none;
+}
+
 @media (pointer: coarse) {
-  .pit-stick {
+  .pit-stick,
+  .pit-touchonly {
     display: block;
   }
 
   .pit-keycap {
     display: none;
   }
+}
+
+/* ---------- what the pit is made of ---------- */
+
+:root {
+  --pit-noise: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .46 1.1 0 0 0 -.32'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* Mostly solid, with specks and scuffs knocked out: worn paint */
+  /* The same grain with the volume down, for surfaces people read on */
+  --pit-dust: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.6' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .7 0 0 0 0 .7 0 0 0 0 .64 .5 0 0 0 -.18'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --pit-wear: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' width='400' height='400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='w' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.03 .045' numOctaves='6' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 13 0 0 0 -2.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
+}
+
+/* Paint through a stencil, a few years ago */
+.pit-stencil {
+  -webkit-mask-image: var(--pit-wear);
+  mask-image: var(--pit-wear);
+  -webkit-mask-size: 400px 400px;
+  mask-size: 400px 400px;
+}
+
+/* Waiting to be pressed: a ring that knocks twice, then rests */
+.pit-invite {
+  animation: pit-invite 2.4s steps(6) infinite;
+}
+@keyframes pit-invite {
+  0%,
+  24% {
+    box-shadow: 0 0 0 0 #e4e0d3;
+  }
+  12%,
+  36% {
+    box-shadow: 0 0 0 7px rgb(228 224 211 / 0.35);
+  }
+  48%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* You are on the air: three bars that never sit still, taller while your voice goes out */
+.pit-level span {
+  transform-origin: bottom;
+  transform: scaleY(0.3);
+}
+.pit-level[data-loud] span {
+  animation: pit-level 0.34s steps(4) infinite alternate;
+}
+.pit-level span:nth-child(2) {
+  animation-delay: -0.21s;
+}
+.pit-level span:nth-child(3) {
+  animation-delay: -0.12s;
+}
+@keyframes pit-level {
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* Chalk: only for the board, the notebook and the walls. The filter lives in <ChalkDefs/>. */
+.pit-chalk {
+  filter: url(#pit-chalk);
+}
+
+/* The board everybody writes on */
+.pit-slate {
+  background-color: #11130f;
+  background-image:
+    radial-gradient(120px 60px at 78% 22%, rgb(228 224 211 / 0.05), transparent 70%),
+    radial-gradient(160px 50px at 30% 74%, rgb(228 224 211 / 0.045), transparent 70%),
+    var(--pit-dust);
+  background-size: auto, auto, 220px 220px;
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 40px rgb(0 0 0 / 0.55);
+}
+
+/* The wall with the height lines, one lamp on it */
+.pit-mugshot {
+  background-color: #2b302a;
+  background-image:
+    radial-gradient(90% 70% at 50% 38%, rgb(196 200 176 / 0.42), transparent 75%),
+    repeating-linear-gradient(0deg, rgb(12 13 11 / 0.55) 0 2px, transparent 2px 28px),
+    var(--pit-dust);
+}
+
+/* A scrap of paper */
+.pit-paper {
+  color: #1b1a15;
+  background-color: #cdc5ab;
+  background-image: linear-gradient(100deg, rgb(255 255 255 / 0.16), transparent 30%, rgb(60 45 20 / 0.18)), var(--pit-noise);
+  background-size: auto, 160px 160px;
+  clip-path: polygon(0 3px, 7% 0, 19% 4px, 33% 1px, 48% 4px, 63% 0, 79% 3px, 92% 1px, 100% 4px, 99% 34%, 100% 66%, 99% 100%, 84% calc(100% - 4px), 70% 100%, 52% calc(100% - 3px), 36% 100%, 21% calc(100% - 4px), 9% 100%, 0 calc(100% - 3px), 1% 60%);
+}
+
+/* A steel key you press down */
+.pit-key {
+  --key: #22251f;
+  --ink: var(--color-pit-bone);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  overflow: hidden;
+  font-family: var(--font-display);
+  line-height: 1;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ink);
+  background-color: var(--key);
+  background-image: var(--pit-noise);
+  background-size: 220px 220px;
+  background-blend-mode: soft-light;
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.2), inset 0 -5px 0 rgb(0 0 0 / 0.36);
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+  padding-bottom: 3px;
+  transition: filter 0.1s;
+}
+
+.pit-key:hover:not(:disabled) {
+  filter: brightness(1.18);
+}
+
+.pit-key:active:not(:disabled),
+.pit-key[data-down="true"] {
+  transform: translateY(2px);
+  box-shadow: inset 0 4px 0 rgb(0 0 0 / 0.36);
+  padding-bottom: 0;
+}
+
+.pit-key:focus-visible {
+  outline-color: var(--ink);
+  outline-offset: -5px;
+}
+
+.pit-key:disabled {
+  --ink: #8f8d80;
+  --key: #191b17;
+}
+
+.pit-key[data-tone="go"] {
+  --key: var(--color-pit-signal);
+  --ink: var(--color-pit-void);
+}
+
+.pit-key[data-tone="bone"] {
+  --key: var(--color-pit-bone);
+  --ink: var(--color-pit-void);
+}
+
+.pit-key[data-tone="blood"] {
+  --key: var(--color-pit-blood);
+  --ink: #fff6ea;
+}
+
+/* Words that sit straight on the picture */
+.pit-onscene {
+  text-shadow: 0 0 2px #0c0d0b, 0 2px 0 #0c0d0b, 0 0 14px rgb(12 13 11 / 0.9);
+}
+
+/* ---------- motion: short, hard, once ---------- */
+
+@keyframes stampIn {
+  0% {
+    opacity: 0;
+    transform: scale(1.7) rotate(calc(var(--tilt, 0deg) - 5deg));
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.95) rotate(var(--tilt, 0deg));
+  }
+  75% {
+    transform: scale(1.03) rotate(var(--tilt, 0deg));
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(var(--tilt, 0deg));
+  }
+}
+
+.pit-stamp {
+  transform: rotate(var(--tilt, 0deg));
+  animation: stampIn 0.3s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+@keyframes riseIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+.pit-rise {
+  animation: riseIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+@keyframes dropIn {
+  0% {
+    transform: translateY(-110%);
+  }
+  70% {
+    transform: translateY(5%);
+  }
+}
+
+.pit-drop {
+  animation: dropIn 0.4s cubic-bezier(0.3, 0.8, 0.4, 1) both;
+}
+
+/* One chalk stroke after the other */
+@keyframes chalkWrite {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+.pit-write {
+  stroke-dasharray: 1;
+  animation: chalkWrite 0.3s linear both;
+}
+
+@keyframes crackIn {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  100% {
+    clip-path: inset(0 -10% 0 0);
+  }
+}
+
+.pit-crack {
+  animation: crackIn 0.16s steps(4) both;
+}
+
+/* A number that just changed */
+@keyframes tickIn {
+  from {
+    transform: scale(1.28);
+  }
+}
+
+.pit-tick {
+  display: inline-block;
+  animation: tickIn 0.16s ease-out both;
+}
+
+/* A sign hanging from one cable */
+@keyframes sway {
+  0%,
+  100% {
+    transform: rotate(4.2deg);
+  }
+  50% {
+    transform: rotate(5.6deg);
+  }
+}
+
+.pit-hanging {
+  transform-origin: 8% -40px;
+  animation: sway 3.4s ease-in-out infinite;
+}
+
+@keyframes alarmBand {
+  50% {
+    background-color: #8f1a1a;
+  }
+}
+
+.pit-alarmband {
+  animation: alarmBand 0.7s steps(2) infinite;
+}
+
+@keyframes redFlash {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.pit-flash {
+  animation: redFlash 0.7s ease-out both;
 }
 
 /* Calm pulsing/flicker effects for users preferring reduced motion */
@@ -180,9 +476,26 @@
     box-shadow: inset 0 0 75px rgba(198, 40, 40, 0.4);
   }
 
+  .pit-hanging {
+    animation: none;
+    transform: rotate(4.2deg);
+  }
+
+  .pit-flash {
+    animation: none;
+    opacity: 0;
+  }
+
   .pit-slam,
   .pit-flicker,
-  .pit-strain {
+  .pit-strain,
+  .pit-stamp,
+  .pit-rise,
+  .pit-drop,
+  .pit-write,
+  .pit-crack,
+  .pit-tick,
+  .pit-alarmband {
     animation: none;
   }
 }
@@ -203,3 +516,8 @@
 .pit-scroll::-webkit-scrollbar-thumb:hover {
   background: #858479;
 }
+
+/* The bait, reeled in */
+.pit-hooked { animation: pit-hooked 0.9s cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+@keyframes pit-hooked { from { transform: translateY(-100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pit-hooked { animation: none; } }

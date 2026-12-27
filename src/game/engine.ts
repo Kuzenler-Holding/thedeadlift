@@ -39,9 +39,11 @@ import {
   type Doing,
   type GameState,
   type Intel,
-  type LiftStage, Load,
+  type LiftStage,
+  type Load,
   type PitEvent,
   type PlayerState,
+  type StoredEvent,
 } from "./types";
 
 export const BOT_NAMES = [
@@ -99,7 +101,13 @@ export function slabAt(s: GameState, floor: number): boolean {
 }
 
 export function emit(s: GameState, now: number, e: Omit<PitEvent, "id" | "at">): void {
-  s.events.push({ ...e, id: ++s.seq, at: now });
+  const line: StoredEvent = { ...e, id: ++s.seq, at: now };
+  if (e.floor > 0) {
+    const looking = s.twist === "BLACKOUT" ? [] : alive(s).filter((p) => p.peeking && p.floor === e.floor - 1);
+    line.seenBy = [...alive(s).filter((p) => p.floor === e.floor), ...looking.filter((p) => p.job === "LOOKOUT")].map((p) => p.id);
+    line.shadowTo = looking.filter((p) => p.job !== "LOOKOUT").map((p) => p.id);
+  }
+  s.events.push(line);
   if (s.events.length > 24) s.events.splice(0, s.events.length - 24);
 }
 
@@ -808,7 +816,12 @@ function step(s: GameState, t: number): void {
   for (const p of s.players) {
     if (p.alive && p.brain && p.brain.nextAt <= t) {
       p.brain.nextAt = t + 1000;
-      botThink(s, p, t);
+      try {
+        botThink(s, p, t);
+      } catch (e) {
+        // A bot that breaks a rule loses its turn, not everybody's match
+        if (!(e instanceof RuleError)) throw e;
+      }
       p.brain.nextAt = Math.max(p.brain.nextAt, t + 200);
       if (s.phase === "ENDED") return;
     }
