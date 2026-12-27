@@ -97,14 +97,14 @@ export function freeRect(w: number, h: number, i: Insets): { x: number; y: numbe
 export function cellBaseScale(w: number, h: number, i: Insets): number {
   const f = freeRect(w, h, i);
   if (w < h) return Math.max(0.78, Math.min(1.12, f.w / 366, f.h / 520));
-  return Math.max(0.68, Math.min((f.w * 1.16) / 620, (f.h * 1.06) / 495));
+  return Math.max(0.68, Math.min((f.w * 1.16) / 620, (f.h * 1.0) / 495));
 }
 
 export function cellProjection(w: number, h: number, cam: CameraState): RoomProjection {
   const f = freeRect(w, h, cam.inset);
   return {
     cx: f.x + f.w * 0.5 + cam.shakeX + cam.kickX,
-    cy: f.y + f.h * (w < h ? 0.5 : 0.575) + cam.shakeY + cam.kickY,
+    cy: f.y + f.h * (w < h ? 0.52 : 0.59) + cam.shakeY + cam.kickY,
     baseScale: cellBaseScale(w, h, cam.inset) * (1 + 0.34 * cam.zoom),
     camX: cam.x,
     camY: cam.y,
@@ -148,15 +148,18 @@ export function stepShake(cam: CameraState, dt: number): void {
   cam.kickY *= back;
 }
 
-/** Dead-zone camera: centred on the hole until you walk off toward a wall. */
+/**
+ * The hole stays in the middle of the picture. On a phone the view follows only as far as it must to
+ * keep you in it (`half`: how much of the cell fits beside the middle), so the table is never cut off
+ * while you stand at it. On a wide screen it leans along a little, for life.
+ */
 export function stepCamera(
-  cam: CameraState, px: number, py: number, peeking: boolean, portrait: boolean, dt: number
+  cam: CameraState, px: number, py: number, peeking: boolean, half: number, dt: number
 ): void {
-  const dead = portrait ? 40 : 88;
-  const gain = portrait ? 0.62 : 0.4;
-  const pull = (v: number, max: number) =>
-    Math.abs(v) > dead ? Math.max(-max, Math.min(max, (v - Math.sign(v) * dead) * gain)) : 0;
-  glide(cam, peeking ? px * 0.1 : pull(px, 150) * 0.94, peeking ? 0 : pull(py, 55), peeking ? 1 : 0, 7, dt);
+  const tight = half < 260;
+  const over = Math.max(0, Math.abs(px) - (tight ? half - 42 : 88)) * (tight ? 1 : 0.38);
+  const down = Math.max(0, Math.abs(py) - 88) * 0.4;
+  glide(cam, peeking ? px * 0.1 : Math.sign(px) * Math.min(150, over), peeking ? 0 : Math.sign(py) * Math.min(55, down), peeking ? 1 : 0, 7, dt);
 }
 
 /** Eases the camera toward a picture-space focus. */

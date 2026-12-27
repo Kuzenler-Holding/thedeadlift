@@ -952,7 +952,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     actors = gather(view, floor, now, dt, warm);
 
     if (view.me.riding && view.me.alive && view.phase === "FEED" && view.slab.where !== "HERE") {
-      stepCamera(cam, 0, 0, false, width < height, dt);
+      stepCamera(cam, 0, 0, false, 999, dt);
       proj = cellProjection(width, height, cam);
       drawRide(ctx, width, height, proj, table, actors.filter((a) => a.riding), dpr, clock);
       const p = slabProjection(proj, 0, 0);
@@ -964,7 +964,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     peekAmount += ((looking ? 1 : 0) - peekAmount) * (1 - Math.exp(-7 * dt));
     if (peekAmount < 0.01) peekAmount = 0;
     if (peekAmount > 0.995) peekAmount = 1;
-    stepCamera(cam, view.me.alive ? me.x : 0, view.me.alive ? me.y : 0, looking, width < height, dt);
+    const half = freeRect(width, height, cam.inset).w / 2 / cellBaseScale(width, height, cam.inset);
+    stepCamera(cam, view.me.alive ? me.x : 0, view.me.alive ? me.y : 0, looking, half, dt);
     proj = cellProjection(width, height, cam);
 
     const specs = roomSpecs(floor, view.day);
@@ -1085,7 +1086,7 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
   };
 
   const renderTitle = (dt: number) => {
-    stepCamera(cam, 0, 0, false, false, dt);
+    stepCamera(cam, 0, 0, false, 999, dt);
     proj = cellProjection(width, height, cam);
     const shifted = width > height && !getProps().insets;
     if (shifted) proj.cx = width * 0.6;

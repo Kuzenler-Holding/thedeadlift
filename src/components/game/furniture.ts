@@ -31,8 +31,8 @@ export function furnish(
 
   pipes(kit, v);
   if (floor > 0) {
-    const n = P(0, BACK, 62);
-    stencil(c, String(floor).padStart(2, "0"), n.x, n.y, 88 * k, 1, fixed, "#d3cdb4", 0.46);
+    const n = P(0, BACK, 50);
+    stencil(c, String(floor).padStart(2, "0"), n.x, n.y, 74 * k, 1, fixed, "#d3cdb4", 0.46);
   }
   vent(kit, v % 2 ? -150 : -122);
   pegs(kit, v % 2 ? 10 : 34, v);

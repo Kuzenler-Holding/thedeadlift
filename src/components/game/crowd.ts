@@ -180,7 +180,7 @@ export function poseInCell(a: Actor, b: Body, m: CellMood): void {
     a.act = "TALK";
   } else if (m.mayRest && !a.isSelf ? m.clock - b.stillSince > 1300 : m.mayRest && m.clock - b.stillSince > 3200) {
     // Nothing to do but wait: a bed if there is one, else a wall
-    if (Math.abs(a.x) > 122 && Math.abs(a.x) < 266 && a.y < -112) {
+    if (Math.abs(a.x) > 122 && Math.abs(a.x) < 266 && a.y < -92) {
       a.act = "SIT";
       a.facing = "DOWN";
       py = -157 - a.y;
