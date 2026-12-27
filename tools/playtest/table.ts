@@ -11,7 +11,7 @@
 import http from "node:http";
 import { advance, alive, applyAction, byId, createGame, joinGame, nextWake, slabAt, slabFloor } from "../../src/game/engine";
 import { newBrain, prepareBotDay } from "../../src/game/bots";
-import { INMATE_JOBS, JOBS, NOTES, ROOM, RULES, TWISTS, jobCount, type Job } from "../../src/game/rules";
+import { INMATE_JOBS, JOBS, NOTES, ROOM, RULES, TWISTS, jobCount, rosterFor, type Job } from "../../src/game/rules";
 import type { Action, ClaimKind, GameState, Intel, PitEvent, PlayerState } from "../../src/game/types";
 import { viewFor } from "../../src/game/view";
 
@@ -53,11 +53,11 @@ function deal(): void {
   for (const p of s.players) Object.assign(p, { role: "INMATE", job: "NONE", cover: null });
   for (const seat of seats) {
     const want = wants.get(seat.name)!;
-    if (want === "GLUTTON" || want === "FORGER") me(seat).role = "GLUTTON";
+    if (["GLUTTON", "FORGER", "SMUGGLER"].includes(want)) me(seat).role = "GLUTTON";
     me(seat).job = want === "GLUTTON" ? "NONE" : (want as Job);
   }
   for (const p of rest) if (s.players.filter((q) => q.role === "GLUTTON").length < gluttons) p.role = "GLUTTON";
-  const used = () => s.players.filter((p) => p.role === "INMATE" && p.job !== "NONE").map((p) => p.job);
+  const used = () => s.players.filter((p) => p.role === "INMATE" && p.job !== "NONE" && p.job !== "BAIT").map((p) => p.job);
   for (const p of rest) {
     if (p.role === "INMATE" && used().length < jobCount(s.players.length)) p.job = INMATE_JOBS.find((j) => !used().includes(j)) ?? "NONE";
   }
@@ -79,6 +79,8 @@ function eventText(e: PitEvent, floor: number): string | null {
     case "FALL": return `${e.targetId ? nameOf(e.targetId) : who} fell down the hole${where}`;
     case "SCREAM": return "A SCREAM from somewhere in the shaft. Somebody fell to their death.";
     case "VOMIT": return `${who} was sick after eating${where}`;
+    case "HANG": return `${who} shoved ${e.targetId ? nameOf(e.targetId) : "a shadow"} over the edge. THEY HANG ON${where}`;
+    case "PULL": return e.actorId ? `${who} pulled ${nameOf(e.targetId)} back up${where}` : `${e.targetId ? nameOf(e.targetId) : "a shadow"} climbed back out${where}`;
     case "MERCY": return `${who} took their finger back`;
     default: return null;
   }
@@ -92,6 +94,8 @@ const intelText = (i: Intel): string =>
     FAKE_PLATE: "your plate was a FAKE: you ate nothing",
     ROTTEN_PLATE: "your plate was ROTTEN: you ate nothing and everybody saw you be sick",
     NOTE_PAID: `your note paid ${RULES.LIFE_NOTE} life`,
+    PLANTED: `you put a stone in ${nameOf(i.targetId)}'s pocket: one plate heavier tonight`,
+    STONE: "there is a STONE IN YOUR POCKET. Somebody in your cell put it there. You weigh one plate more tonight",
     FORGED: "you made an empty plate look full",
   })[i.kind];
 
@@ -203,6 +207,19 @@ function lookDown(f: number): void {
   }
 }
 
+/** Somebody hangs over the edge: whoever is there gets one quick turn. */
+async function rescue(): Promise<void> {
+  const q = alive(s).find((p) => p.hangUntil > s.clock);
+  if (!q) return;
+  const end = q.hangUntil;
+  await ask(living().filter((x) => me(x).floor === q.floor && x.id !== q.id), () => `${q.name} HANGS OVER THE EDGE. pull ${q.name} to save them, shove ${q.name} to drop them (whoever pushed first must wait 3 seconds), or done to look away`);
+  run(end - 1500);
+  if (q.alive && q.hangUntil > s.clock) {
+    await ask(living().filter((x) => me(x).floor === q.floor && x.id !== q.id), () => `LAST SECOND: ${q.name} still hangs. pull ${q.name}, shove ${q.name}, done`);
+  }
+  run(end + 50);
+}
+
 /** Everybody who said `eat` reaches at once, then goes back for the next one. */
 function meals(who: Seat[]): void {
   for (let round = 0; round < 3; round++) {
@@ -226,12 +243,19 @@ async function play(): Promise<void> {
   await new Promise<void>((ok) => (seated = () => seats.every((x) => x.here) && ok()));
   applyAction(s, "p1", { type: "START" }, 0);
   deal();
+  const r = rosterFor(s.players.length);
+  const list = (jobs: readonly Job[]) => jobs.map((j) => `${JOBS[j].title} (${JOBS[j].line})`).join(" ");
   for (const seat of seats) {
     const p = me(seat);
+    seat.log.push(
+      `IN THE PIT: ${r.inmates} inmates, ${r.gluttons} gluttons${r.maybeBait ? ". One of the inmates may be THE BAIT, who plays alone: " + JOBS.BAIT.line : ""}`,
+      `Gluttons have: ${list(r.gluttonJobs)}`,
+      `${r.jobs} inmates have one of these: ${list(r.inmateJobs)}`
+    );
     const pals = s.players.filter((q) => q !== p && q.role === "GLUTTON").map((q) => q.name);
     seat.log.push(
       p.role === "GLUTTON"
-        ? `YOU ARE A GLUTTON. Partners: ${pals.join(", ") || "none"}. ${p.job === "FORGER" ? `You are THE FORGER: ${JOBS.FORGER.line} ` : ""}If they ask, say you are ${JOBS[p.cover!].title} ("${JOBS[p.cover!].line}"). No real one is in this match.`
+        ? `YOU ARE A GLUTTON. Partners: ${pals.join(", ") || "none"}. ${p.job === "NONE" ? "" : `You are ${JOBS[p.job].title}: ${JOBS[p.job].line} `}If they ask, say you are ${JOBS[p.cover!].title} ("${JOBS[p.cover!].line}"). No real one is in this match.`
         : `YOU ARE AN INMATE. ${JOBS[p.job].title}: ${JOBS[p.job].line}`
     );
   }
@@ -243,7 +267,8 @@ async function play(): Promise<void> {
       if (p.note) seat.log.push(`A NOTE under your bunk: "${NOTES[p.note].order}" Do it and get ${RULES.LIFE_NOTE} life. Nobody else knows.`);
     }
     run(s.phaseEndsAt + 1);
-    await ask(living(), () => 'say "..." to your cell (neighbours hear a voice without a name), shove NAME, look on|off (watch the level below when food is there; on by default), done');
+    await ask(living(), () => 'say "..." to your cell (neighbours hear a voice without a name), shove NAME, stone NAME (smuggler), look on|off (watch the level below when food is there; on by default), done');
+    await rescue();
     const visited = new Set<number>();
     while (s.phase === "FEED") {
       run(s.slabNextAt + 1200);
@@ -257,9 +282,10 @@ async function play(): Promise<void> {
           await ask(ghosts(), () => 'you are dead: rot PLATE_NUMBER to spoil a plate (it is on the slab now), say "..." to the dead, done');
         }
         const here = () => living().filter((x) => me(x).floor === f && !me(x).riding);
-        const options = 'FOOD IS HERE. eat [plate], eat again for more, forge (forger), ride (one level down, no eating), shove NAME, say "...", done';
+        const options = 'FOOD IS HERE. eat [plate], eat again for more, forge (forger), stone NAME (smuggler), ride (one level down, no eating), shove NAME, say "...", done';
         await ask(here(), () => options);
         meals(here());
+        await rescue();
         await ask(here(), () => `LAST CHANCE. ${options}`);
         meals(here());
         run(s.slabNextAt - 100);
@@ -360,6 +386,13 @@ function command(seat: Seat, words: string[]): string {
       const out = Math.hypot(v.x, v.y) || 1;
       go(v.x + (v.x / out) * 60, v.y + (v.y / out) * 60);
       return act({ type: "SHOVE", targetId: t.id, x: p.x, y: p.y, tx: v.x, ty: v.y });
+    }
+    case "stone":
+    case "pull": {
+      const t = target(rest[0]);
+      if (t.floor !== p.floor) throw new Error("they are not in your cell");
+      if (cmd === "pull" || t.hangUntil <= s.clock) go(t.x + (t.x < 0 ? -40 : 40), t.y);
+      return act({ type: cmd === "pull" ? "PULL" : "STONE", targetId: t.id });
     }
     case "rot": return act({ type: "ROT", plateId: Number((rest[0] ?? "").replace("#", "")) });
     case "swear": {

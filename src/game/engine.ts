@@ -20,6 +20,7 @@ import {
   gluttonCount,
   inHole,
   jobPool,
+  rosterFor,
   jobCount,
   platesFor,
   rotLimit,
@@ -154,8 +155,8 @@ function newPlayer(id: string, name: string, session: string, look: number, bot:
     x: 0, y: 150,
     path: [],
     eating: null, peeking: false, riding: false, rode: false,
-    stunUntil: 0, shoveReadyAt: 0,
-    ateToday: 0, forgedToday: false, shovedToday: 0,
+    stunUntil: 0, shoveReadyAt: 0, hangUntil: 0,
+    ateToday: 0, forgedToday: false, plantedToday: null, stone: false, shovedToday: 0,
     saw: null, oath: null,
     note: null, noteDone: false,
     usedJob: false,
@@ -225,6 +226,7 @@ export function createGame(opts: {
     chat: [],
     events: [],
     winner: null,
+    baitWon: null,
     winReason: "",
     seq: 1,
     seed: opts.seed | 0,
@@ -349,6 +351,7 @@ function startMatch(s: GameState, now: number): void {
   s.chat = [];
   s.events = [];
   s.winner = null;
+  s.baitWon = null;
   s.winReason = "";
   startWake(s, now);
 }
@@ -361,10 +364,11 @@ function dealRoles(s: GameState): void {
   const inPlay = jobs.slice(0, jobCount(s.players.length));
   const covers = jobs.slice(inPlay.length);
   inPlay.forEach((job, i) => (inmates[i].job = job));
+  if (s.players.length >= RULES.BAIT_FROM && rand(s) < RULES.BAIT_CHANCE) inmates[inPlay.length].job = "BAIT";
+  const tricks = rosterFor(s.players.length).gluttonJobs;
   gluttons.forEach((p, i) => {
     p.role = "GLUTTON";
-    // A lone glutton has nobody to share the trick with, so small pits go without
-    p.job = i === 0 && gluttons.length > 1 ? "FORGER" : "NONE";
+    p.job = tricks[i] ?? "NONE";
     p.cover = covers[i % covers.length] ?? null;
   });
 }
@@ -406,6 +410,8 @@ function startWake(s: GameState, now: number): void {
     p.ateToday = 0;
     p.forgedToday = p.usedJob = p.ready = p.noteDone = false;
     p.shovedToday = 0;
+    p.plantedToday = null;
+    p.stone = false;
     p.saw = p.oath = p.note = p.point = null;
     p.riding = p.rode = p.peeking = false;
     p.eating = null;
@@ -420,7 +426,7 @@ function startWake(s: GameState, now: number): void {
     id: i, dish: Math.floor(rand(s) * 8), state: "FULL" as const,
   }));
   if (s.day >= RULES.NOTES_FROM_DAY) {
-    const reader = shuffle(s, living.filter((p) => p.role === "INMATE"))[0];
+    const reader = shuffle(s, living.filter((p) => p.role === "INMATE" && p.job !== "BAIT"))[0];
     if (reader) reader.note = shuffle(s, ["TWO", "TWO", "LIE", "PUSH"] as NoteId[])[0];
   }
   s.slabStop = 0;
@@ -457,6 +463,7 @@ function slabStep(s: GameState, now: number): void {
         place(p, c.x, c.y);
       }
       if (p.floor !== floor) continue;
+      if (p.hangUntil) climbOut(s, p, now);
       // The hole is covered now, there is nothing to look down into
       p.peeking = false;
       p.saw ??= { floor, came, left: null };
@@ -493,6 +500,8 @@ function startLift(s: GameState, now: number): void {
   const living = alive(s);
   living.forEach((p, i) => {
     stopHands(s, p);
+    p.hangUntil = 0;
+    if (p.stone) learn(s, p, now, { kind: "STONE" });
     p.riding = p.peeking = p.ready = p.usedJob = false;
     p.stunUntil = 0;
     p.point = null;
@@ -605,9 +614,9 @@ function kgEaten(p: PlayerState): number {
   return plateUnits(p) * RULES.KG_PLATE;
 }
 
-/** 10 kg per plate; every glutton plate counts double. */
+/** 10 kg per plate, a stone weighs as much; every glutton plate counts double. */
 export function plateUnits(p: PlayerState): number {
-  return p.ateToday * (p.role === "GLUTTON" ? RULES.GLUTTON_WEIGHT : 1);
+  return p.ateToday * (p.role === "GLUTTON" ? RULES.GLUTTON_WEIGHT : 1) + (p.stone ? 1 : 0);
 }
 
 /** The lift holds every rider plus one plate each. Not a gram more. */
@@ -658,6 +667,8 @@ function startReckoning(s: GameState, now: number, doomed: string | null): void 
       report.climbed = RULES.CLIMB_CAUGHT;
     } else {
       report.outcome = "WRONG";
+      report.hooked = thrown.job === "BAIT" && thrown.ateToday >= RULES.BAIT_PLATES && s.day >= RULES.BAIT_FROM_DAY;
+      if (report.hooked) s.baitWon = thrown.id;
       s.snapped += 1;
     }
   } else if (heavy) {
@@ -688,7 +699,7 @@ function truthOf(s: GameState): DayTruth {
     people: s.residents.flat().map((id) => {
       const p = byId(s, id)!;
       return {
-        id, ate: p.ateToday, forged: p.forgedToday, shoved: p.shovedToday,
+        id, ate: p.ateToday, forged: p.forgedToday, stone: p.stone, planted: p.plantedToday, shoved: p.shovedToday,
         note: p.note, noteDone: p.noteDone, oath: p.oath, lied: lied(p), point: p.point,
       };
     }),
@@ -697,6 +708,7 @@ function truthOf(s: GameState): DayTruth {
 
 function kill(s: GameState, now: number, p: PlayerState, cause: DeathCause, by?: string): void {
   stopHands(s, p);
+  p.hangUntil = 0;
   p.alive = false;
   p.life = 0;
   p.riding = false;
@@ -722,7 +734,8 @@ function checkWin(s: GameState, now: number, dayOver: boolean): boolean {
   const living = alive(s);
   const gluttons = living.filter((p) => p.role === "GLUTTON").length;
   const inmates = living.length - gluttons;
-  if (inmates === 0) end(s, now, "GLUTTONS", "NOBODY LEFT");
+  if (s.baitWon) end(s, now, "BAIT", "YOU THREW THE BAIT");
+  else if (inmates === 0) end(s, now, "GLUTTONS", "NOBODY LEFT");
   else if (s.snapped >= RULES.CABLES) end(s, now, "GLUTTONS", "BOTH CABLES SNAPPED");
   else if (gluttons === 0) end(s, now, "INMATES", "EVERY GLUTTON IS GONE");
   else if (dayOver && s.height >= RULES.SURFACE) end(s, now, "INMATES", "THE LIFT MADE IT OUT");
@@ -750,7 +763,10 @@ export function nextWake(s: GameState): number {
   let t = s.phaseEndsAt;
   if (s.phase === "FEED") {
     t = Math.min(t, s.slabNextAt);
-    for (const p of s.players) if (p.eating) t = Math.min(t, p.eating.endsAt);
+    for (const p of s.players) {
+      if (p.eating) t = Math.min(t, p.eating.endsAt);
+      if (p.hangUntil) t = Math.min(t, p.hangUntil);
+    }
   }
   if (s.phase === "FEED" || s.phase === "LIFT") {
     for (const p of s.players) if (p.alive && p.brain) t = Math.min(t, p.brain.nextAt);
@@ -786,6 +802,7 @@ function step(s: GameState, t: number): void {
   }
   if (s.phase === "FEED") {
     finishMeals(s, t);
+    for (const p of alive(s)) if (p.hangUntil && p.hangUntil <= t) climbOut(s, p, t);
     if (s.slabNextAt <= t) slabStep(s, t);
   }
   for (const p of s.players) {
@@ -1070,6 +1087,27 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       learn(s, p, now, { kind: "FORGED" });
       return;
     }
+    case "PULL": {
+      const t = byId(s, a.targetId);
+      need(t && t !== p && t.alive && t.floor === p.floor && t.hangUntil > now, "NOBODY THERE");
+      const to = whereIs(t, now);
+      need(Math.hypot(at.x - to.x, at.y - to.y) <= RULES.HAND_REACH, "GET CLOSER");
+      climbOut(s, t, now, p);
+      for (const w of [t, ...witnesses(s, p, now)]) if (w.brain) botWitness(s, w, p, null, w === t ? -1.2 : -0.5);
+      return;
+    }
+    case "STONE": {
+      need(p.job === "SMUGGLER", "GLUTTONS ONLY");
+      need(!p.plantedToday, "ONCE A DAY");
+      const t = byId(s, a.targetId);
+      need(t && t !== p && t.alive && t.floor === p.floor, "NOBODY THERE");
+      const to = whereIs(t, now);
+      need(Math.hypot(at.x - to.x, at.y - to.y) <= RULES.HAND_REACH, "GET CLOSER");
+      t.stone = true;
+      p.plantedToday = t.id;
+      learn(s, p, now, { kind: "PLANTED", targetId: t.id });
+      return;
+    }
     case "PEEK":
       if (here || p.riding || !atEdge(at.x, at.y)) return;
       p.peeking = true;
@@ -1105,6 +1143,15 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
   }
 }
 
+/** Back over the edge, by themselves or with help. */
+function climbOut(s: GameState, p: PlayerState, now: number, by?: PlayerState): void {
+  p.hangUntil = 0;
+  p.stunUntil = by ? now + 400 : now;
+  const spot = clampWalk(p.x * 1.35, p.y * 1.35, false);
+  place(p, spot.x, spot.y);
+  emit(s, now, { kind: "PULL", floor: p.floor, actorId: by?.id, targetId: p.id });
+}
+
 /** The reported spot, unless it is too far from the known one to be honest. */
 function near(known: { x: number; y: number }, said: { x: number; y: number }): { x: number; y: number } {
   return Math.hypot(known.x - said.x, known.y - said.y) <= 170 ? said : known;
@@ -1125,7 +1172,8 @@ function shove(
   const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
   const ux = (to.x - from.x) / d;
   const uy = (to.y - from.y) / d;
-  let falls = false;
+  // Whoever hangs there already has nothing left to hold on to
+  let falls = t.hangUntil > now;
   for (let k = 0.25; k <= 1; k += 0.25) {
     if (inHole(to.x + ux * RULES.SHOVE_KNOCKBACK * k, to.y + uy * RULES.SHOVE_KNOCKBACK * k)) falls = true;
   }
@@ -1140,6 +1188,16 @@ function shove(
   for (const w of witnesses(s, p, now)) if (w !== t) botWitness(s, w, p, null, falls ? 1.8 : 0.3);
   if (!falls || slabAt(s, p.floor)) return;
 
+  if (t.floor >= s.floors && !t.hangUntil) {
+    t.hangUntil = t.stunUntil = now + RULES.HANG_MS;
+    p.shoveReadyAt = now + RULES.HANG_SHOVE_MS;
+    if (t.brain) t.brain.nextAt = t.hangUntil + 200;
+    // Whoever stands there has to choose a side now
+    for (const w of alive(s)) if (w.brain && w !== t && w.floor === t.floor) w.brain.nextAt = Math.min(w.brain.nextAt, now + 500 + rand(s) * 900);
+    emit(s, now, { kind: "HANG", floor: t.floor, actorId: p.id, targetId: t.id });
+    return;
+  }
+  t.hangUntil = 0;
   emit(s, now, { kind: "FALL", floor: t.floor, actorId: p.id, targetId: t.id });
   t.stats.falls += 1;
   const fatal = (): void => {
@@ -1180,6 +1238,7 @@ export function canSkip(s: GameState): boolean {
 }
 
 export function doing(p: PlayerState, now: number): Doing {
+  if (p.hangUntil > now) return "HANG";
   if (p.stunUntil > now) return "STUNNED";
   if (p.eating) return "EAT";
   if (p.riding) return "RIDE";
