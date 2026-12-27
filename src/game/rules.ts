@@ -58,6 +58,8 @@ export const RULES = {
 
   KG_BODY: 70,
   KG_PLATE: 10,
+  /** This much over the limit and the scale calls it more than heavy. */
+  KG_CRUSHING: 30,
   /** Every plate a glutton eats counts this many times. */
   GLUTTON_WEIGHT: 2,
 
@@ -106,6 +108,11 @@ export const TWIST_DAYS: readonly number[] = [3, 4];
 
 /* ---------- jobs, covers and notes ---------- */
 
+/** A lone glutton brings no fakes to spot, and one good weighing would end the match. */
+export function jobPool(players: number): Job[] {
+  return INMATE_JOBS.filter((j) => gluttonCount(players) > 1 || (j !== "WEIGHER" && j !== "COOK"));
+}
+
 /** Inmate jobs plus the one glutton job. NONE = plain inmate or plain glutton. */
 export type Job = "NONE" | "WEIGHER" | "LOOKOUT" | "COOK" | "EAR" | "MEDIC" | "CLERK" | "FORGER";
 export const INMATE_JOBS = ["WEIGHER", "LOOKOUT", "COOK", "EAR", "MEDIC", "CLERK"] as const satisfies readonly Job[];
@@ -116,8 +123,8 @@ export const JOBS: Record<Job, { title: string; line: string }> = {
   LOOKOUT: { title: "THE LOOKOUT", line: "Look down. You see faces." },
   COOK: { title: "THE COOK", line: "Spot bad plates." },
   EAR: { title: "THE EAR", line: "Know every voice." },
-  MEDIC: { title: "THE MEDIC", line: "See who is full, and what the dead were." },
-  CLERK: { title: "THE CLERK", line: "Check one oath a night." },
+  MEDIC: { title: "THE MEDIC", line: "See who is starving, and what the dead were." },
+  CLERK: { title: "THE CLERK", line: "Count one person's plates a night." },
   FORGER: { title: "THE FORGER", line: "Make an empty plate look full." },
 };
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  advance, alive, applyAction, byId, comeBack, createGame, joinGame, leaveGame, nextWake, slabFloor, weigh, whereIs,
+  advance, alive, applyAction, byId, comeBack, createGame, joinGame, leaveGame, loadOf, nextWake, slabFloor, weigh, whereIs,
 } from "@/game/engine";
 import { INMATE_JOBS, RULES, gluttonCount, inHole, jobCount } from "@/game/rules";
 import { viewFor } from "@/game/view";
@@ -77,6 +77,11 @@ describe("the slab", () => {
     stand(p, 140, 60);
     expect(() => applyAction(s, p.id, { type: "EAT" }, now(s))).toThrow(/RIDERS/);
     expect(() => applyAction(s, p.id, { type: "RIDE", on: true }, now(s))).toThrow(/ONE RIDE/);
+  });
+  test("every level, the last one included, knows what the slab left with", () => {
+    const s = feeding(8);
+    toStage(s, "TALK");
+    expect(s.reports[0].board.flatMap((r) => r.oaths.map((o) => o.left))).toEqual(Array(8).fill(8));
   });
   test("as many plates as mouths", () => {
     expect(feeding(8).platesToday).toBe(8);
@@ -217,8 +222,8 @@ describe("the lift", () => {
       setRoles(s, ["p1", "p2"]);
       s.day = day;
       toStage(s, "POINT");
-      expect(s.reports[0].loadKg <= s.reports[0].limitKg).toBe(true);
-      s.reports[0].loadKg = 9999;
+      expect(s.reports[0].load).toBe("HOLDS");
+      s.reports[0].load = "HEAVY";
       const life = alive(s)[0].life;
       advance(s, s.phaseEndsAt);
       expect(s.reports[0]).toMatchObject({ outcome: "STRAINED", climbed: day === 1 ? 1 : 2 });
@@ -233,6 +238,10 @@ describe("the lift", () => {
     expect(weigh(all).loadKg).toBe(weigh(all).limitKg);
     all[0].role = "GLUTTON";
     expect(weigh(all).loadKg - weigh(all).limitKg).toBe(RULES.KG_PLATE);
+    expect(loadOf(all)).toBe("HEAVY");
+    for (const p of all.slice(0, 3)) p.role = "GLUTTON";
+    expect(loadOf(all)).toBe("CRUSHING");
+    for (const p of all.slice(1, 3)) p.role = "INMATE";
     all[1].ateToday = 0;
     expect(weigh(all).loadKg).toBe(weigh(all).limitKg);
   });
@@ -280,15 +289,38 @@ describe("jobs", () => {
     expect(() => applyAction(s, "p1", { type: "WEIGH", targetId: "p2" }, now(s))).toThrow(/ONCE/);
     expect(() => applyAction(s, "p4", { type: "WEIGH", targetId: "p2" }, now(s))).toThrow(/NOT YOUR JOB/);
   });
-  test("the clerk learns whether an oath was a lie", () => {
+  test("the clerk counts one person's plates, and a glutton's plate counts as one", () => {
     const s = feeding(6);
     setRoles(s, ["p2", "p3"]);
     byId(s, "p1")!.job = "CLERK";
-    toStage(s, "SWEAR");
-    applyAction(s, "p2", { type: "SWEAR", came: 1, left: 0 }, now(s));
-    advance(s, s.phaseEndsAt);
+    toStage(s, "TALK");
+    byId(s, "p2")!.ateToday = 1;
     applyAction(s, "p1", { type: "CHECK", targetId: "p2" }, now(s));
-    expect(byId(s, "p1")!.intel.at(-1)).toMatchObject({ kind: "OATH_FALSE", targetId: "p2" });
+    expect(byId(s, "p1")!.intel.at(-1)).toMatchObject({ kind: "COUNTED", targetId: "p2", n: 1 });
+  });
+  test("a pit with one glutton has no weigher and no cook, not even as a lie", () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const s = lobby(5, seed);
+      applyAction(s, "p1", { type: "START" }, 0);
+      for (const p of s.players) expect(["WEIGHER", "COOK"]).not.toContain(p.cover ?? p.job);
+    }
+  });
+  test("gluttons see what their partners swear before the board opens; nobody else does", () => {
+    const s = feeding(8);
+    setRoles(s, ["p2", "p3"]);
+    toStage(s, "SWEAR");
+    applyAction(s, "p2", { type: "SWEAR", came: 4, left: 1 }, now(s));
+    const seen = (id: string) => viewFor(s, id, now(s), "r")!.partnerOaths;
+    expect(seen("p3")).toMatchObject([{ id: "p2", came: 4, left: 1 }]);
+    expect(seen("p2").some((o) => o.id === "p2")).toBe(false);
+    expect(seen("p1")).toEqual([]);
+    toStage(s, "TALK");
+    expect(seen("p3")).toEqual([]);
+  });
+  test("nobody reads kilos off the scale before the end", () => {
+    const s = feeding(8);
+    toStage(s, "TALK");
+    expect(JSON.stringify(viewFor(s, "p1", now(s), "r"))).not.toMatch(/Kg/);
   });
   test("the cook sees which plates are bad; the others at the table do not", () => {
     const s = feeding(8);
