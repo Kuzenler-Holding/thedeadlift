@@ -1,7 +1,7 @@
 # SURVIVAL-STRATEGY V3 DRAFT — The Dead Lift
 
 > Unified V3.0 design draft synthesizing board consensus `#39`–`#46` onto the live 2D Concrete Cell codebase (`5679db8` + Wave 3 unification).
-> **Status:** Draft pending user sign-off on §8 (4 Open Decisions). **Zero `src/**` or `convex/**` edits** until approved.
+> **Status:** **LOCKED (`D1=A, D2=A, D3=A, D4=A` — `DEC-017`–`DEC-020`).** Ready for V3.0 implementation.
 > **Guardrail (`DEC-001`):** Pure vertical concrete prison pit & descending ration slab only. *L4D2* = HUD styling ONLY (`#0C0D0B`/`#161814`/`#1D201A`/`#2C3028`/`#E4E0D3`/`#858479`/`#B8C94A`/`#D4A72C`/`#C62828`; `CRYO_FREEZE` = bone-steel `#858479`/`#E4E0D3`).
 
 ---
