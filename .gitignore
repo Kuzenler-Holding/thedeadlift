@@ -40,3 +40,7 @@ Thumbs.db
 .idea/
 
 .vitest/
+
+# Relay secrets for local runs
+.dev.vars
+.wrangler/

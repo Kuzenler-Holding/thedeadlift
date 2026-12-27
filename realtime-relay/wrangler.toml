@@ -2,11 +2,25 @@ name = "the-dead-lift-relay"
 main = "src/index.ts"
 compatibility_date = "2026-03-01"
 
+# The game server the relay asks who may hear whom. Public: it is the same address as the site's
+# NEXT_PUBLIC_CONVEX_URL. Without it the relay lets nobody in and the game walks through Convex.
+# Local: put CONVEX_URL=http://127.0.0.1:3210 into realtime-relay/.dev.vars
+[vars]
+CONVEX_URL = "https://marvelous-dolphin-511.eu-west-1.convex.cloud"
+# Voices through Cloudflare TURN stop here for the month and connect directly instead. 1,000 GB are free.
+# Only matters once the secrets TURN_KEY_ID and TURN_KEY_API_TOKEN are set (README.md).
+TURN_MONTHLY_GB = "500"
+
 [durable_objects]
 bindings = [
-  { name = "ROOM_RELAY", class_name = "RoomRelayDO" }
+  { name = "ROOM_RELAY", class_name = "RoomRelayDO" },
+  { name = "TURN_BUDGET", class_name = "TurnBudgetDO" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomRelayDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["TurnBudgetDO"]
