@@ -269,10 +269,10 @@ export function joinGame(s: GameState, opts: { name: string; session: string; lo
     comeBack(s, back.id, opts.now);
     return back;
   }
-  if (s.phase !== "LOBBY") throw new RuleError("THE SLAB ALREADY DROPPED. WAIT FOR THE NEXT MATCH");
+  if (s.phase !== "LOBBY") throw new RuleError("MATCH ALREADY STARTED");
   let name = cleanName(opts.name);
   if (!name) throw new RuleError("ENTER A NAME FIRST");
-  if (s.players.filter((p) => !p.bot).length >= RULES.MAX_PLAYERS) throw new RuleError("THIS PIT IS FULL");
+  if (s.players.filter((p) => !p.bot).length >= RULES.MAX_PLAYERS) throw new RuleError("ROOM IS FULL");
   for (let n = 2; s.players.some((p) => !p.bot && p.name === name); n++) {
     name = `${name.replace(/ \d+$/, "").slice(0, 11)} ${n}`;
   }
@@ -733,12 +733,12 @@ function checkWin(s: GameState, now: number, dayOver: boolean): boolean {
   const living = alive(s);
   const gluttons = living.filter((p) => p.role === "GLUTTON").length;
   const inmates = living.length - gluttons;
-  if (inmates === 0) end(s, now, "GLUTTONS", "NOBODY WAS LEFT TO RIDE THE LIFT");
-  else if (s.snapped >= RULES.CABLES) end(s, now, "GLUTTONS", "TWO INNOCENTS THROWN. THE LAST CABLE SNAPPED");
-  else if (gluttons === 0) end(s, now, "INMATES", "THE LAST GLUTTON IS GONE. THE LIFT RUNS LIGHT");
-  else if (dayOver && s.height >= RULES.SURFACE) end(s, now, "INMATES", "THE LIFT REACHED THE SURFACE");
-  else if (gluttons >= inmates) end(s, now, "GLUTTONS", "THE GLUTTONS OUTNUMBER THE HUNGRY");
-  else if (dayOver && s.day >= RULES.MAX_DAYS) end(s, now, "GLUTTONS", "THE LIFT NEVER REACHED THE SURFACE");
+  if (inmates === 0) end(s, now, "GLUTTONS", "NOBODY LEFT");
+  else if (s.snapped >= RULES.CABLES) end(s, now, "GLUTTONS", "BOTH CABLES SNAPPED");
+  else if (gluttons === 0) end(s, now, "INMATES", "EVERY GLUTTON IS GONE");
+  else if (dayOver && s.height >= RULES.SURFACE) end(s, now, "INMATES", "THE LIFT MADE IT OUT");
+  else if (gluttons >= inmates) end(s, now, "GLUTTONS", "THE GLUTTONS TOOK OVER");
+  else if (dayOver && s.day >= RULES.MAX_DAYS) end(s, now, "GLUTTONS", "THE LIFT NEVER MADE IT");
   else return false;
   return true;
 }
@@ -932,7 +932,7 @@ export function claim(s: GameState, p: PlayerState, now: number, c: Claim): void
 /** Who may open their mouth right now. */
 function voiceProblem(s: GameState, p: PlayerState): string | null {
   if (!p.alive || s.phase !== "LIFT") return null;
-  if (s.twist === "SILENCE" && s.stage !== "LAST_WORDS") return "HOLD YOUR TONGUE";
+  if (s.twist === "SILENCE" && s.stage !== "LAST_WORDS") return "NO TALKING";
   return s.stage === "LAST_WORDS" && s.doomed !== p.id ? "LET THEM SPEAK" : null;
 }
 
@@ -956,11 +956,11 @@ function need(ok: unknown, message: string): asserts ok {
 
 export function applyAction(s: GameState, playerId: string, a: Action, now: number): void {
   const p = byId(s, playerId);
-  need(p, "YOU ARE NOT IN THIS PIT");
+  need(p, "YOU ARE NOT IN THIS ROOM");
 
   switch (a.type) {
     case "LOOK":
-      need(s.phase === "LOBBY", "TOO LATE TO CHANGE CLOTHES");
+      need(s.phase === "LOBBY", "TOO LATE");
       p.look = -1;
       p.look = freeLook(s, a.look);
       return;
@@ -974,7 +974,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       syncBots(s);
       return;
     case "START":
-      need(s.phase === "LOBBY" && p.id === s.hostId, "ONLY THE HOST DROPS THE SLAB");
+      need(s.phase === "LOBBY" && p.id === s.hostId, "ONLY THE HOST STARTS");
       startMatch(s, now);
       return;
     case "REMATCH":
@@ -1016,7 +1016,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     }
     case "ROT": {
       need(!p.alive && s.phase === "FEED", "ONLY THE DEAD CAN DO THAT");
-      need(s.rotsLeft > 0, "ENOUGH ROT FOR ONE DAY");
+      need(s.rotsLeft > 0, "ONCE A DAY");
       const plate = s.plates.find((x) => x.id === a.plateId);
       need(plate && plate.state === "FULL" && !plate.rotten && !plate.fake, "NOT THAT ONE");
       plate.rotten = true;
@@ -1025,7 +1025,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     }
   }
 
-  need(p.alive, "THE DEAD ONLY WATCH");
+  need(p.alive, "YOU ARE DEAD");
 
   if (a.type === "MOVE") {
     if (!Number.isFinite(a.x) || !Number.isFinite(a.y) || p.stunUntil > now || p.brain) return;
@@ -1046,8 +1046,8 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     return;
   }
   if (a.type === "SWEAR") {
-    need(s.phase === "LIFT" && s.stage === "SWEAR", "THE BOARD IS CLOSED");
-    need(p.saw, "YOU NEVER SAW THE SLAB");
+    need(s.phase === "LIFT" && s.stage === "SWEAR", "TOO LATE");
+    need(p.saw, "YOU SAW NOTHING");
     const ok = (n: number | null) => n === null || (Number.isInteger(n) && n >= 0 && n <= 30);
     need(ok(a.came) && ok(a.left), "SWEAR A NUMBER");
     p.oath = { floor: p.saw.floor, came: a.came, left: a.left };
@@ -1055,10 +1055,10 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     return;
   }
   if (a.type === "POINT") {
-    need(s.phase === "LIFT" && (s.stage === "POINT" || s.stage === "LAST_WORDS"), "NO FINGERS YET");
+    need(s.phase === "LIFT" && (s.stage === "POINT" || s.stage === "LAST_WORDS"), "NOT YET");
     if (s.stage === "LAST_WORDS") {
       // Mercy only: nobody swings a finger onto somebody new in the last seconds
-      need(a.target === null && p.point === s.doomed && p.id !== s.doomed, "TOO LATE TO POINT");
+      need(a.target === null && p.point === s.doomed && p.id !== s.doomed, "TOO LATE");
       p.point = null;
       emit(s, now, { kind: "MERCY", floor: 0, actorId: p.id, targetId: s.doomed ?? undefined });
       return;
@@ -1071,11 +1071,11 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     return;
   }
   if (a.type === "CLAIM") {
-    need(s.phase === "LIFT", "SAVE IT FOR THE LIFT");
+    need(s.phase === "LIFT", "NOT NOW");
     need(CLAIM_KINDS.includes(a.kind), "SAY SOMETHING ELSE");
     const aboutOther = ABOUT_OTHERS.has(a.kind);
     need(!aboutOther || (a.targetId !== p.id && byId(s, a.targetId)), "NAME SOMEBODY");
-    need(a.kind !== "I_AM" || (a.job && a.job in JOBS && a.job !== "FORGER"), "SAY WHAT YOU ARE");
+    need(a.kind !== "I_AM" || (a.job && a.job in JOBS && a.job !== "FORGER"), "PICK A JOB");
     const last = s.chat.filter((l) => l.fromId === p.id).slice(-3);
     need(last.length < 3 || now - last[0].at > 3000, "SLOW DOWN");
     const problem = voiceProblem(s, p);
@@ -1088,7 +1088,7 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     return;
   }
   if (a.type === "WEIGH" || a.type === "CHECK") {
-    need(p.job === (a.type === "WEIGH" ? "WEIGHER" : "CLERK"), "THAT IS NOT YOUR JOB");
+    need(p.job === (a.type === "WEIGH" ? "WEIGHER" : "CLERK"), "NOT YOUR JOB");
     need(s.phase === "LIFT" && s.stage === "TALK", "NOT NOW");
     need(!p.usedJob, "ONCE A NIGHT");
     const t = byId(s, a.targetId);
@@ -1116,19 +1116,19 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
   }
 
   need(s.phase === "FEED", "NOT NOW");
-  need(p.stunUntil <= now, "YOU ARE ON THE FLOOR");
+  need(p.stunUntil <= now, "NOT NOW");
   const here = slabAt(s, p.floor);
   const at = whereIs(p, now);
 
   switch (a.type) {
     case "EAT": {
       if (p.eating) return;
-      need(here, "THE SLAB IS NOT HERE");
-      need(!p.riding && !p.rode, "RIDERS DON'T EAT");
-      need(inHole(at.x, at.y, ROOM.SLAB_REACH + 20), "GET CLOSER TO THE SLAB");
+      need(here, "NO FOOD HERE");
+      need(!p.riding && !p.rode, "RIDERS CAN'T EAT");
+      need(inHole(at.x, at.y, ROOM.SLAB_REACH + 20), "GET CLOSER");
       const plate =
         s.plates.find((x) => x.id === a.plateId && x.state === "FULL") ?? s.plates.find((x) => x.state === "FULL");
-      need(plate, "ONLY BONES LEFT");
+      need(plate, "NO FOOD LEFT");
       p.cranking = null;
       plate.state = "BEING_EATEN";
       p.eating = { plateId: plate.id, endsAt: now + RULES.EAT_MS };
@@ -1137,9 +1137,9 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     case "CRANK": {
       const w = s.winches[p.floor - 1];
       const fix = !a.jam && p.job === "MECHANIC" && winchState(w) === "JAMMED";
-      need(!a.jam || p.role === "GLUTTON", "YOU WOULD NEVER");
-      need(!a.jam || p.jamsLeft > 0, "NO JAMS LEFT IN YOU");
-      need(!p.riding && atWinch(at.x, at.y), "GET TO THE WINCH");
+      need(!a.jam || p.role === "GLUTTON", "GLUTTONS ONLY");
+      need(!a.jam || p.jamsLeft > 0, "NO JAMS LEFT");
+      need(!p.riding && atWinch(at.x, at.y), "GET CLOSER");
       need(fix || !winchDone(w), "THE WINCH IS UP");
       stopHands(s, p);
       p.peeking = false;
@@ -1147,11 +1147,11 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       return;
     }
     case "FORGE": {
-      need(p.job === "FORGER", "YOU WOULD NEVER");
+      need(p.job === "FORGER", "GLUTTONS ONLY");
       need(!p.forgedToday, "ONCE A DAY");
-      need(here && !p.riding && inHole(at.x, at.y, ROOM.SLAB_REACH + 20), "GET CLOSER TO THE SLAB");
+      need(here && !p.riding && inHole(at.x, at.y, ROOM.SLAB_REACH + 20), "GET CLOSER");
       const bone = s.plates.find((x) => x.state === "GONE");
-      need(bone, "NO EMPTY PLATE TO DRESS UP");
+      need(bone, "NO EMPTY PLATE");
       bone.state = "FULL";
       bone.fake = true;
       p.forgedToday = true;
@@ -1164,10 +1164,10 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
       return;
     case "RIDE":
       if (a.on === p.riding) return;
-      need(here, p.riding ? "HOLD ON UNTIL IT STOPS" : "THE SLAB IS NOT HERE");
+      need(here, p.riding ? "WAIT" : "NO FOOD HERE");
       need(!a.on || !p.rode, "ONE RIDE A DAY");
-      need(!a.on || s.slabStop < s.floors - 1, "IT GOES NO FURTHER");
-      need(a.on ? inHole(at.x, at.y, ROOM.SLAB_REACH + 20) : true, "GET CLOSER TO THE SLAB");
+      need(!a.on || s.slabStop < s.floors - 1, "LAST LEVEL");
+      need(a.on ? inHole(at.x, at.y, ROOM.SLAB_REACH + 20) : true, "GET CLOSER");
       stopHands(s, p);
       halt(p, now);
       p.riding = p.rode = a.on;
@@ -1181,8 +1181,8 @@ export function applyAction(s: GameState, playerId: string, a: Action, now: numb
     case "SHOVE": {
       const t = byId(s, a.targetId);
       need(t && t !== p && t.alive && t.floor === p.floor, "NOBODY THERE");
-      need(p.shoveReadyAt <= now, "CATCH YOUR BREATH");
-      need((!p.riding && !t.riding) || here, "HOLD ON UNTIL IT STOPS");
+      need(p.shoveReadyAt <= now, "WAIT");
+      need((!p.riding && !t.riding) || here, "WAIT");
       // Humans report what they saw; bots' spots are known exactly
       const from = p.brain ? at : near(at, { x: a.x, y: a.y });
       const to = t.brain ? whereIs(t, now) : near(whereIs(t, now), { x: a.tx, y: a.ty });

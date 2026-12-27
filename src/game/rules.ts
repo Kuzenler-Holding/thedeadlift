@@ -103,11 +103,11 @@ export type TwistId = "NONE" | "LEAN" | "FEAST" | "BLACKOUT" | "SILENCE" | "INVE
 
 export const TWISTS: Record<TwistId, { title: string; line: string }> = {
   NONE: { title: "", line: "" },
-  LEAN: { title: "LEAN DAY", line: "Fewer plates than mouths." },
-  FEAST: { title: "FEAST DAY", line: "The slab is overflowing. The lift is not any stronger." },
-  BLACKOUT: { title: "BLACKOUT", line: "The lights are dead. You only see what is next to you." },
-  SILENCE: { title: "HOLD YOUR TONGUES", line: "Nobody speaks on the lift tonight. Fingers only." },
-  INVERTED: { title: "UPSIDE DOWN", line: "The slab feeds the bottom first." },
+  LEAN: { title: "LEAN DAY", line: "Not enough plates." },
+  FEAST: { title: "FEAST DAY", line: "Too much food. Same weak lift." },
+  BLACKOUT: { title: "BLACKOUT", line: "Lights out." },
+  SILENCE: { title: "NO TALKING", line: "Just point tonight." },
+  INVERTED: { title: "UPSIDE DOWN", line: "Food comes from below." },
 };
 
 /** Days on which a twist is dealt. Day 1 teaches, day 2 brings the notes, day 5 is the last night. */
@@ -120,14 +120,14 @@ export type Job = "NONE" | "WEIGHER" | "LOOKOUT" | "MECHANIC" | "EAR" | "MEDIC" 
 export const INMATE_JOBS = ["WEIGHER", "LOOKOUT", "MECHANIC", "EAR", "MEDIC", "CLERK"] as const satisfies readonly Job[];
 
 export const JOBS: Record<Job, { title: string; line: string }> = {
-  NONE: { title: "NOBODY SPECIAL", line: "Two eyes, one mouth. Use both." },
-  WEIGHER: { title: "THE WEIGHER", line: "Once a night, stand next to someone on the lift and weigh them." },
-  LOOKOUT: { title: "THE LOOKOUT", line: "Everyone sees shadows down the hole. You see faces." },
-  MECHANIC: { title: "THE MECHANIC", line: "You feel it when your winch is jammed, and you can fix it." },
-  EAR: { title: "THE EAR", line: "You know every voice in the shaft. At night you hear how many winches were jammed." },
-  MEDIC: { title: "THE MEDIC", line: "On the lift you see who is starving and who is full. You know what the dead really were." },
-  CLERK: { title: "THE CLERK", line: "Once a night, check one oath. You learn if it was a lie." },
-  FORGER: { title: "THE FORGER", line: "Once a day, make an empty plate look full." },
+  NONE: { title: "NO JOB", line: "Watch. Talk. Survive." },
+  WEIGHER: { title: "THE WEIGHER", line: "Weigh one person a night." },
+  LOOKOUT: { title: "THE LOOKOUT", line: "Look down. You see faces." },
+  MECHANIC: { title: "THE MECHANIC", line: "Spot a jammed winch. Fix it." },
+  EAR: { title: "THE EAR", line: "Know every voice. Count the jams." },
+  MEDIC: { title: "THE MEDIC", line: "See who is full, and what the dead were." },
+  CLERK: { title: "THE CLERK", line: "Check one oath a night." },
+  FORGER: { title: "THE FORGER", line: "Make an empty plate look full." },
 };
 
 /** How many inmates get a job. Always leaves enough unused jobs for every glutton's cover. */
@@ -138,10 +138,10 @@ export function jobCount(players: number): number {
 export type NoteId = "TWO" | "IDLE" | "LIE" | "PUSH";
 /** A dirty note: do it and somebody pays you in life. It makes honest people look guilty. */
 export const NOTES: Record<NoteId, { order: string }> = {
-  TWO: { order: "Eat two plates today." },
-  IDLE: { order: "Do not touch the winch today." },
-  LIE: { order: "Swear a false number tonight." },
-  PUSH: { order: "Shove somebody today." },
+  TWO: { order: "Eat two plates." },
+  IDLE: { order: "Leave the winch alone." },
+  LIE: { order: "Swear a lie." },
+  PUSH: { order: "Shove somebody." },
 };
 
 /** Jams a glutton gets for the whole match. */

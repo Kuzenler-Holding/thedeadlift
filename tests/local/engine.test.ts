@@ -61,7 +61,7 @@ describe("the slab", () => {
     stand(a, 280, 200);
     expect(() => applyAction(s, a.id, { type: "EAT" }, now(s))).toThrow(/CLOSER/);
     const [b] = onFloor(s, slabFloor(s) + 1);
-    expect(() => applyAction(s, b.id, { type: "EAT" }, now(s))).toThrow(/NOT HERE/);
+    expect(() => applyAction(s, b.id, { type: "EAT" }, now(s))).toThrow(/NO FOOD HERE/);
   });
   test("one ride is one level, and riders do not eat", () => {
     const s = feeding(9);
@@ -339,7 +339,7 @@ describe("the dead", () => {
     advance(s, s.slabNextAt);
     expect(() => applyAction(s, onFloor(s, 1)[0].id, { type: "ROT", plateId: 0 }, now(s))).toThrow(/ONLY THE DEAD/);
     applyAction(s, ghost.id, { type: "ROT", plateId: 0 }, now(s));
-    expect(() => applyAction(s, ghost.id, { type: "ROT", plateId: 1 }, now(s))).toThrow(/ENOUGH/);
+    expect(() => applyAction(s, ghost.id, { type: "ROT", plateId: 1 }, now(s))).toThrow(/ONCE A DAY/);
     const [x, y] = onFloor(s, 1);
     expect(JSON.stringify(viewFor(s, x.id, now(s), "r"))).not.toMatch(/rotten/);
     stand(x, 140, 60);
