@@ -522,8 +522,9 @@ function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: numb
     case "SIT": {
       // On the edge of a bed: elbows on the knees, or hands on the mattress
       const slump = Math.sin(t * 0.21) > 0 ? 1 : 0;
-      P.crouch = 0.94;
-      P.hunch += 2 + slump * 8;
+      // Hips on the mattress, legs over the side
+      P.crouch = 0.04;
+      P.hunch += 3 + slump * 7;
       P.lean = Math.sin(t * 0.5) * 0.03;
       put(0, slump ? -4 : -sw - 7, slump ? hip + 2 : hip + 11);
       put(1, slump ? 4 : sw + 7, slump ? hip + 2 : hip + 11);

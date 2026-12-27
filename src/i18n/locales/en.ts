@@ -116,9 +116,9 @@ export const en = {
       {
         title: "THE PIT",
         lines: [
-          "Stacked in concrete cells, level over level.",
-          "Food goes down by day. The lift goes up by night.",
+          "Food comes down by day, level by level.",
           "You only see your own cell.",
+          "At night the same table is your way out.",
         ],
       },
       {

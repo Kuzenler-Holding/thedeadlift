@@ -84,6 +84,19 @@ const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 const BERTHS = [{ x: -226, y: -157 }, { x: 196, y: -157 }, { x: -152, y: -157 }];
 
 const TITLE_PLATES: Plate[] = Array.from({ length: 10 }, (_, i) => ({ id: i, dish: i, state: i === 3 || i === 7 ? "GONE" : "FULL" }));
+/** Behind the title: the top cell, so two of them. */
+const TITLE_CAST = [
+  { id: "title:a", look: 2, x: 26, y: 146 },
+  { id: "title:b", look: 3, x: 176, y: -8 },
+];
+/** Upright the menu covers the front of the cell. */
+const TITLE_CAST_TALL = [{ ...TITLE_CAST[0], x: -158, y: -30 }, { ...TITLE_CAST[1], x: 158, y: -44 }];
+/** Who takes which plate, and when (ms into the round). One of them does not stop at one. */
+const TITLE_BITES = [
+  { id: "title:a", from: 4800, plate: 6 },
+  { id: "title:b", from: 5700, plate: 2 },
+  { id: "title:a", from: 8300, plate: 9 },
+];
 const FEAST_PLATES: Plate[] = Array.from({ length: 12 }, (_, i) => ({ id: i, dish: i * 3 + 1, state: i % 5 === 4 ? "GONE" : "FULL" }));
 
 function lookOf(p: { look: number }) {
@@ -1383,24 +1396,36 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     // 16 s loop: the slab sinks in, waits, and drops away
     const t = (clock / 1000) % 16;
     const z = t < 4 ? SLAB_DROP * (1 - ease(t / 4)) : t < 12 ? 0 : t < 15 ? -SLAB_DROP * ((t - 12) / 3) ** 1.6 : null;
-    table.sync(0, TITLE_PLATES, []);
+    // The table comes back full once it is out of sight
+    const round = Math.floor(clock / 1000 / 16 + 1 / 16);
+    const since = z === null ? -1 : t * 1000;
+    const bite = TITLE_BITES.filter((q) => since >= q.from && since < q.from + RULES.EAT_MS);
+    const crew = width < height ? TITLE_CAST_TALL : TITLE_CAST;
+    const at = (id: string) => crew.find((q) => q.id === id)!;
+    table.sync(
+      round,
+      TITLE_PLATES.map((p) => {
+        const q = TITLE_BITES.find((o) => o.plate === p.id);
+        return !q || since < q.from ? p : { ...p, state: bite.includes(q) ? "BEING_EATEN" : "GONE" };
+      }),
+      bite.map((q) => ({ id: q.id, x: at(q.id).x, y: at(q.id).y, isSelf: false }))
+    );
     table.veil = 0;
-    const inmate = (look: number, x: number, y: number): Actor => {
-      const id = `title${look}`;
+    actors = crew.map(({ id, look, x, y }) => {
       let b = walkers.get(id);
       if (!b) walkers.set(id, (b = newBody(id, x, y, 0)));
       const a = newActor(id, "", INMATE_ARCHETYPES[look], x, y);
       a.rig = b.rig;
       a.facing = facingToward(x, y, 0, 0);
+      const mine = bite.find((q) => q.id === id);
+      poseInCell(a, b, {
+        now: clock, clock, dt, table, slabHere: z === 0, doing: mine ? "EAT" : "IDLE",
+        eatEndsAt: mine ? clock - since + mine.from + RULES.EAT_MS : 0, talking: false, mayRest: false,
+      });
       a.warm = z !== null && Math.abs(z) < 40 ? 0.7 : 0;
       a.light = Math.max(-1, Math.min(1, -x / 150));
       return a;
-    };
-    const sitter = inmate(4, 206, -157);
-    sitter.act = "SIT";
-    sitter.z = 16;
-    sitter.facing = "DOWN";
-    actors = [sitter, inmate(3, -40, -122), inmate(2, 34, 142)];
+    });
     const specs = roomSpecs(0, 0);
     if (shifted) {
       specs.own.left += width * 0.1;

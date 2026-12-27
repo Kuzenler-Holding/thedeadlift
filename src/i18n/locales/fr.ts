@@ -118,16 +118,16 @@ export const fr: Messages = {
       {
         title: "LA FOSSE",
         lines: [
-          "Enfermés en cellules, étage sur étage.",
-          "Le jour la table descend. La nuit la cage remonte.",
+          "Le jour, la bouffe descend, étage par étage.",
           "Tu ne vois que ta propre cellule.",
+          "La nuit, cette même table, c'est ta sortie.",
         ],
       },
       {
         title: "UNE ASSIETTE CHACUN",
         lines: [
           "Une assiette et tu tiens le coup.",
-          "Une par tête, et le monte-charge tient.",
+          "Une par tête, et la cage tient.",
           "Les gloutons bouffent plus. Ils pèsent double.",
         ],
       },
@@ -271,7 +271,7 @@ export const fr: Messages = {
     },
     why: {
       IN_THE_CELLS: "SEULEMENT EN CELLULE",
-      ON_THE_LIFT: "CETTE NUIT, SUR LE MONTE-CHARGE",
+      ON_THE_LIFT: "CETTE NUIT, DANS LA CAGE",
       WHEN_THEY_TALK: "QUAND ÇA PARLERA",
       NOT_NOW: "PAS MAINTENANT",
       TO_THE_EDGE: "VA AU BORD",
@@ -290,7 +290,7 @@ export const fr: Messages = {
     },
     when: {
       DAY: "UNE FOIS PAR JOUR, EN CELLULE",
-      NIGHT: "UNE FOIS PAR NUIT, SUR LE MONTE-CHARGE",
+      NIGHT: "UNE FOIS PAR NUIT, DANS LA CAGE",
       ALWAYS: "TOUJOURS ACTIF",
     },
     usedToday: "GRILLÉ POUR AUJOURD'HUI",

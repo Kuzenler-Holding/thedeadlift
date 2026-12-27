@@ -118,9 +118,9 @@ export const tr: Messages = {
       {
         title: "ÇUKUR",
         lines: [
-          "Üst üste beton hücrelere tıkıldınız.",
-          "Gündüz sofra aşağı iner. Gece asansör yukarı çıkar.",
+          "Gündüz sofra kat kat aşağı iner.",
           "Herkes sadece kendi hücresini görür.",
+          "Gece aynı sofra çıkış biletiniz olur.",
         ],
       },
       {

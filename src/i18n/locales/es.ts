@@ -118,9 +118,9 @@ export const es: Messages = {
       {
         title: "EL FOSO",
         lines: [
-          "Encerrados en celdas, planta sobre planta.",
-          "De día baja la comida. De noche sube el ascensor.",
+          "De día baja la comida, planta a planta.",
           "Solo ves tu propia celda.",
+          "De noche, esa misma mesa es la salida.",
         ],
       },
       {
@@ -271,7 +271,7 @@ export const es: Messages = {
     },
     why: {
       IN_THE_CELLS: "SOLO EN LA CELDA",
-      ON_THE_LIFT: "ESTA NOCHE, EN EL MONTACARGAS",
+      ON_THE_LIFT: "ESTA NOCHE, EN EL ASCENSOR",
       WHEN_THEY_TALK: "CUANDO EMPIECEN A HABLAR",
       NOT_NOW: "AHORA NO",
       TO_THE_EDGE: "VE AL BORDE",
@@ -290,7 +290,7 @@ export const es: Messages = {
     },
     when: {
       DAY: "UNA VEZ AL DÍA, EN LA CELDA",
-      NIGHT: "UNA VEZ POR NOCHE, EN EL MONTACARGAS",
+      NIGHT: "UNA VEZ POR NOCHE, EN EL ASCENSOR",
       ALWAYS: "SIEMPRE ACTIVO",
     },
     usedToday: "GASTADO POR HOY",

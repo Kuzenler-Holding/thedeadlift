@@ -118,9 +118,9 @@ export const de: Messages = {
       {
         title: "DER SCHACHT",
         lines: [
-          "Eingesperrt in Betonzellen, Ebene über Ebene.",
-          "Tagsüber fährt das Essen runter. Nachts der Lift rauf.",
-          "Jeder sieht nur seine eigene Zelle.",
+          "Tagsüber kommt das Essen runter, Ebene für Ebene.",
+          "Du siehst nur deine eigene Zelle.",
+          "Nachts ist derselbe Tisch dein Weg nach draußen.",
         ],
       },
       {
