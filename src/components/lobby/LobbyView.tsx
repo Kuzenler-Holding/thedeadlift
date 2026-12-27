@@ -19,6 +19,7 @@ import {
   VolumeOnIcon,
 } from "@/components/icons/PrisonIcons";
 import { ConcreteCellCanvas } from "@/components/game/ConcreteCellCanvas";
+import { PitBriefingPanel } from "@/components/lobby/PitBriefingPanel";
 import {
   INMATE_ARCHETYPES,
   getSavedSelfAppearanceIndex,
@@ -55,6 +56,7 @@ export function LobbyView({
     SLAB_DISH_CATALOG[0].kind
   );
   const [selfLookIdx, setSelfLookIdx] = useState<number>(0);
+  const [showBriefing, setShowBriefing] = useState(false);
 
   useEffect(() => {
     setMuted(pitAudio.isMuted());
@@ -63,6 +65,15 @@ export function LobbyView({
     const id = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (!showBriefing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowBriefing(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showBriefing]);
 
   const handleCycleLook = (delta: 1 | -1) => {
     pitAudio.playClick();
@@ -195,7 +206,7 @@ export function LobbyView({
 
       {/* ------------------------- TITLE SCREEN OVERLAY ------------------------ */}
       {!room ? (
-        <main className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-end sm:justify-center p-6 sm:p-12 lg:p-16">
+        <main className="pointer-events-none fixed inset-0 z-20 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 justify-end sm:justify-center p-6 sm:p-12 lg:p-14">
           {/* Dark left-edge campaign poster wash for razor-sharp stencil contrast */}
           <div
             aria-hidden="true"
@@ -213,6 +224,11 @@ export function LobbyView({
               >
                 {GAME_TITLE}
               </h1>
+              <p className="max-w-sm text-xs font-mono leading-relaxed text-pit-bone/80">
+                Concrete pit, 2 inmates per cell. A circular slab drops floor by floor:
+                eat your own plate, ration the drinks, watch HP · HGR · ENR · TRST.
+                Secretly ORDER or RAVAGERS. Hunger turns the pit against itself.
+              </p>
             </div>
 
             {error && (
@@ -317,6 +333,13 @@ export function LobbyView({
                   </button>
                 </form>
               )}
+              <button
+                type="button"
+                onClick={() => { pitAudio.playClick(); setShowBriefing(true); }}
+                className="lg:hidden group font-display text-xl uppercase tracking-wider text-pit-amber hover:text-pit-bone flex items-center gap-2"
+              >
+                <span>▸</span><span>RULES &amp; ECONOMY</span>
+              </button>
             </nav>
 
             <div className="pt-2 flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.2em] text-pit-stencil">
@@ -327,6 +350,9 @@ export function LobbyView({
               />
               <span>{mode === "CONVEX" ? "LIVE SERVERS" : "LOCAL SIM"}</span>
             </div>
+          </div>
+          <div className="hidden lg:flex pointer-events-auto relative z-10 items-center justify-end pr-6">
+            <PitBriefingPanel compact />
           </div>
         </main>
       ) : (
@@ -445,6 +471,17 @@ export function LobbyView({
               {(room.commsMode ?? "OPEN_DISCORD") === "STRICT_SHAFT"
                 ? "STRICT"
                 : "DISCORD"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                pitAudio.playClick();
+                setShowBriefing(true);
+              }}
+              className="border border-pit-amber/70 bg-pit-void/80 px-2 py-0.5 text-[11px] font-mono uppercase text-pit-amber hover:border-pit-bone hover:text-pit-bone transition-colors"
+            >
+              [?] RULES
             </button>
 
             <button
@@ -623,6 +660,16 @@ export function LobbyView({
             </div>
           </div>
         </main>
+      )}
+      {showBriefing && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rules and pit economy manual"
+          className="fixed inset-0 z-50 bg-pit-void/90 flex items-center justify-center p-4"
+        >
+          <PitBriefingPanel onClose={() => setShowBriefing(false)} />
+        </div>
       )}
     </div>
   );
