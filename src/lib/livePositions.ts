@@ -7,6 +7,11 @@ import type { LiveRemotePosition, PlayerFacing } from "@/types/game";
 export const RELAY_HEARTBEAT_MS = 5000;
 const RELAY_FRESH_MS = 7000;
 
+/** Heard from on the relay lately. Whoever is not has to be read from Convex. */
+export function isOnRelay(live: LiveRemotePosition | undefined, perfNow: number): boolean {
+  return live?.source === "RELAY" && perfNow - live.receivedAt < RELAY_FRESH_MS;
+}
+
 /** A moving peer who goes quiet for this long lost its stop packet (hidden tab, dropped socket). */
 const MOVING_STALE_MS = 1200;
 
@@ -37,7 +42,7 @@ export function applyRelayPosition(
 }
 
 /**
- * Merge one Convex result. The query returns every row on the floor whenever any
+ * Merge one Convex result: the people on `floor`, or in the whole pit when it is -1. The query returns every row on the floor whenever any
  * of them changes, so unchanged rows must keep their original `receivedAt`;
  * restamping them would rewind a walking peer to an old spot.
  */
@@ -54,7 +59,7 @@ export function applyConvexPositions(
     present.add(row.playerId);
     if (row.playerId === selfId) continue;
     const prev = map.get(row.playerId);
-    if (prev?.source === "RELAY" && perfNow - prev.receivedAt < RELAY_FRESH_MS) continue;
+    if (isOnRelay(prev, perfNow)) continue;
     if (prev?.source === "CONVEX" && row.updatedAt <= prev.seq) continue;
     map.set(row.playerId, {
       x: row.x,
@@ -70,13 +75,13 @@ export function applyConvexPositions(
   }
   // The server deletes rows on a reshuffle or rematch
   for (const [id, entry] of map) {
-    if (entry.source === "CONVEX" && entry.floor === floor && !present.has(id)) {
+    if (entry.source === "CONVEX" && (floor < 0 || entry.floor === floor) && !present.has(id)) {
       map.delete(id);
     }
   }
 }
 
-/** Our own relay socket closed: its entries stop updating, so Convex must take over. */
+/** Our own relay socket closed or moved to another level: what it told us is over. */
 export function dropRelayPositions(map: LiveMap): void {
   for (const [id, entry] of map) {
     if (entry.source === "RELAY") map.delete(id);

@@ -54,6 +54,14 @@ describe("live position merge", () => {
     expect(map.size).toBe(0);
   });
 
+  it("reads the whole pit at once for the dead", () => {
+    const map = newMap();
+    applyConvexPositions(map, [row("a", 1, 30), { ...row("b", 1, 40), floor: 3 }], "me", -1, 0, 0);
+    expect([...map.keys()]).toEqual(["a", "b"]);
+    applyConvexPositions(map, [{ ...row("b", 1, 40), floor: 3 }], "me", -1, 10, 10);
+    expect([...map.keys()]).toEqual(["b"]);
+  });
+
   it("stops the walk animation when the stop packet never arrives", () => {
     const map = newMap();
     applyConvexPositions(map, [row("peer", 1, 30, 200)], "me", 1, 0, 0);

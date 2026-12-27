@@ -1,62 +1,18 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
-import { makeFunctionReference } from "convex/server";
-import { ConvexError } from "convex/values";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isConvexConfigured } from "@/components/ConvexClientProvider";
 import { generateRoomCode } from "@/config/game";
 import { RuleError, advance, applyAction, createGame, nextWake } from "@/game/engine";
 import { viewFor } from "@/game/view";
-import { ROOM } from "@/game/rules";
 import type { Action, GameState, PitSession, PitView } from "@/game/types";
-import { applyConvexPositions, type FloorPositionRow } from "@/lib/livePositions";
 import { observeServerNow } from "@/lib/serverClock";
-import { useMovementSync } from "@/lib/useMovementSync";
-import type { LiveRemotePosition, PlayerFacing } from "@/types/game";
+import { useOnlinePit, type Core } from "@/lib/useOnlinePit";
+import type { LiveRemotePosition } from "@/types/game";
 
-const SESSION_KEY = "deadlift_session";
-const PIT_KEY = "deadlift_pit";
 const LOCAL_SESSION = "local-session";
 
-type Ok = null;
-const createRef = makeFunctionReference<
-  "mutation", { name: string; session: string; look: number; fillBots: boolean }, { pitId: string }
->("pit:create");
-const joinRef = makeFunctionReference<
-  "mutation", { code: string; name: string; session: string; look: number }, { pitId: string }
->("pit:join");
-const actRef = makeFunctionReference<
-  "mutation",
-  { pitId: string; session: string; action: Action; at?: { x: number; y: number } },
-  Ok
->("pit:act");
-const leaveRef = makeFunctionReference<"mutation", { pitId: string; session: string }, Ok>("pit:leave");
-const viewRef = makeFunctionReference<"query", { pitId: string; session: string }, PitView | null>("pit:view");
-const moveRef = makeFunctionReference<
-  "mutation",
-  { pitId: string; session: string; x: number; y: number; vx: number; vy: number; facing: PlayerFacing; floor: number },
-  { serverNow: number } | null
->("pit:move");
-const positionsRef = makeFunctionReference<
-  "query", { pitId: string; session: string; floor: number }, FloorPositionRow[]
->("pit:positions");
-
-function errorText(err: unknown): string {
-  if (err instanceof RuleError) return err.message;
-  if (err instanceof ConvexError && typeof err.data === "string") return err.data;
-  const raw = err instanceof Error ? err.message : "";
-  if (/Could not find public function/i.test(raw)) return "ONLINE ROOMS ARE BEING UPDATED. TRY AGAIN SOON";
-  return "THE PIT DID NOT ANSWER. TRY AGAIN";
-}
-
-/** The movement-sync channel a view belongs to. */
-export function syncFloor(view: PitView | null): number {
-  if (!view || view.phase === "LOBBY" || view.phase === "ENDED") return ROOM.LOBBY_FLOOR;
-  return view.phase === "LIFT" || view.phase === "RECKONING" ? ROOM.LIFT_FLOOR : view.me.floor;
-}
-
-type Core = Omit<PitSession, "mode" | "error" | "offline" | "rejoin"> & { active: boolean };
+const errorText = (err: unknown) => (err instanceof RuleError ? err.message : "THE PIT DID NOT ANSWER. TRY AGAIN");
 
 /** Solo match: the engine runs right here, no server involved. */
 function useLocalPit(setError: (e: string | null) => void): Core {
@@ -114,6 +70,8 @@ function useLocalPit(setError: (e: string | null) => void): Core {
     active,
     view,
     busy: false,
+    offline: false,
+    rejoin: null,
     create: async (name, look) => {
       try {
         const now = Date.now();
@@ -149,114 +107,6 @@ function applyMove(s: GameState, x: number, y: number): void {
   }
 }
 
-function useOnlinePit(setError: (e: string | null) => void): Core {
-  const [session, setSession] = useState("");
-  const [pitId, setPitId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const spotRef = useRef<{ x: number; y: number } | null>(null);
-
-  useEffect(() => {
-    let s = window.sessionStorage.getItem(SESSION_KEY);
-    if (!s) {
-      s = crypto.randomUUID();
-      window.sessionStorage.setItem(SESSION_KEY, s);
-    }
-    setSession(s);
-    setPitId(window.sessionStorage.getItem(PIT_KEY));
-  }, []);
-
-  const remember = useCallback((id: string | null) => {
-    setPitId(id);
-    if (id) window.sessionStorage.setItem(PIT_KEY, id);
-    else window.sessionStorage.removeItem(PIT_KEY);
-  }, []);
-
-  const raw = useQuery(viewRef, pitId && session ? { pitId, session } : "skip");
-  useEffect(() => {
-    if (raw) observeServerNow(raw.serverNow);
-    else if (raw === null) remember(null);
-  }, [raw, remember]);
-  const view = (pitId && raw) || null;
-
-  const createMut = useMutation(createRef);
-  const joinMut = useMutation(joinRef);
-  const actMut = useMutation(actRef);
-  const leaveMut = useMutation(leaveRef);
-  const moveMut = useMutation(moveRef);
-
-  const floor = syncFloor(view);
-  const floorRef = useRef(floor);
-  floorRef.current = floor;
-  const { livePositionsRef, sendMove } = useMovementSync({
-    enabled: Boolean(view && view.me.alive),
-    roomId: pitId,
-    playerId: view?.me.id ?? null,
-    floor,
-    onConvexFallbackMove: useCallback(
-      async (x: number, y: number, facing: PlayerFacing, vx: number, vy: number) => {
-        if (!pitId) return;
-        const res = await moveMut({ pitId, session, x, y, vx, vy, facing, floor: floorRef.current });
-        if (res) observeServerNow(res.serverNow);
-      },
-      [pitId, session, moveMut]
-    ),
-  });
-
-  const rows = useQuery(positionsRef, view && pitId ? { pitId, session, floor } : "skip");
-  const selfId = view?.me.id ?? "";
-  useEffect(() => {
-    if (!rows) return;
-    const receivedAt = performance.now();
-    const apply = () =>
-      applyConvexPositions(livePositionsRef.current, rows, selfId, floor, receivedAt, performance.now());
-    apply();
-    const id = window.setInterval(apply, 1000);
-    return () => window.clearInterval(id);
-  }, [rows, selfId, floor, livePositionsRef]);
-
-  const enter = useCallback(
-    async (go: () => Promise<{ pitId: string }>) => {
-      setBusy(true);
-      try {
-        remember((await go()).pitId);
-      } catch (err) {
-        setError(errorText(err));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [remember, setError]
-  );
-
-  return {
-    active: view !== null,
-    view,
-    busy: busy || Boolean(pitId && raw === undefined),
-    create: (name, look) => enter(() => createMut({ name, look, session, fillBots: true })),
-    join: (code, name, look) => enter(() => joinMut({ code, name, look, session })),
-    act: useCallback(
-      (action: Action) => {
-        if (!pitId) return;
-        const at = spotRef.current ?? undefined;
-        actMut({ pitId, session, action, at }).catch((err) => setError(errorText(err)));
-      },
-      [pitId, session, actMut, setError]
-    ),
-    move: useCallback(
-      (x: number, y: number, facing: PlayerFacing, vx: number, vy: number) => {
-        spotRef.current = { x, y };
-        sendMove(x, y, facing, vx, vy);
-      },
-      [sendMove]
-    ),
-    leave: () => {
-      if (pitId) leaveMut({ pitId, session }).catch(() => undefined);
-      remember(null);
-    },
-    livePositionsRef,
-  };
-}
-
 const ONLINE = isConvexConfigured();
 
 export function usePitSession(): PitSession {
@@ -278,8 +128,9 @@ export function usePitSession(): PitSession {
       mode: core === local ? ("LOCAL" as const) : ("CONVEX" as const),
       view: core.view,
       busy: core.busy,
-      offline: false,
-      rejoin: null,
+      offline: core.offline,
+      // Offered on the title screen, where nothing is being played yet
+      rejoin: local.active ? null : (online?.rejoin ?? null),
       error,
       // Solo always runs in the browser: no lag, no server cost
       create: (name, look, { solo }) => (solo || !online ? local : online).create(name, look, { solo }),
@@ -290,6 +141,6 @@ export function usePitSession(): PitSession {
       livePositionsRef: core.livePositionsRef,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [core.view, core.busy, core.act, core.move, error, ONLINE]
+    [core.view, core.busy, core.offline, online?.rejoin, core.act, core.move, error, ONLINE]
   );
 }
