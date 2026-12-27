@@ -1,4 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
+import type { TurnBudgetDO } from "./budget";
+import { TURN_TTL_S, hasTurn, mintTurn, monthOf, monthlyLimit, setAside, type IceServer, type TurnEnv } from "./turn";
+
+export { TurnBudgetDO } from "./budget";
 
 /**
  * Forwards steps between people who stand in the same place, and tells nobody else anything:
@@ -8,13 +12,11 @@ import { DurableObject } from "cloudflare:workers";
  * Voices go straight from browser to browser. The relay introduces them to each other and tells
  * each one who may get their sound right now, by the same word of the game server.
  */
-export interface Env {
+export interface Env extends TurnEnv {
   ROOM_RELAY: DurableObjectNamespace<RoomRelayDO>;
+  TURN_BUDGET: DurableObjectNamespace<TurnBudgetDO>;
   /** The game server, e.g. https://name.eu-west-1.convex.cloud */
   CONVEX_URL?: string;
-  /** Both set: voices take the detour through Cloudflare TURN and nobody learns anybody's IP address. */
-  TURN_KEY_ID?: string;
-  TURN_KEY_API_TOKEN?: string;
 }
 
 type Facing = "UP" | "DOWN" | "LEFT" | "RIGHT";
@@ -77,8 +79,8 @@ const MAX_INTRO = 8192;
 /** Introductions: twelve people joining at once fit, a flood does not. */
 const INTRO_BURST = 150;
 const INTRO_PER_S = 15;
-const TURN_TTL_S = 6 * 60 * 60;
-const TURN_GAP_MS = 20_000;
+/** One browser, one question at a time. */
+const TURN_GAP_MS = 8000;
 /** Close codes a browser understands (src/lib/useMovementSync.ts). */
 const REPLACED = 4001;
 const NO_WORD = 4002;
@@ -98,31 +100,18 @@ async function askServer(env: Env, seat: string): Promise<Place | null> {
   return body.value ?? null;
 }
 
-/** Short-lived TURN credentials. Browsers block port 53, so those addresses would only cost time. */
-async function mintTurn(env: Env): Promise<unknown[]> {
-  const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ ttl: TURN_TTL_S }),
-  });
-  if (!res.ok) throw new Error(`TURN ${res.status}`);
-  const { iceServers } = (await res.json()) as { iceServers?: unknown };
-  const list = (Array.isArray(iceServers) ? iceServers : [iceServers]) as { urls?: string | string[]; username?: string }[];
-  const usable = list
-    .filter((x) => x?.username && x.urls)
-    .map((x) => ({ ...x, urls: [x.urls!].flat().filter((u) => !/:53(\?|$)/.test(u)) }));
-  if (!usable.length) throw new Error("TURN without servers");
-  return usable;
-}
-
-const hasTurn = (env: Env) => Boolean(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN);
+const budget = (env: Env) => env.TURN_BUDGET.get(env.TURN_BUDGET.idFromName(monthOf(Date.now())));
+const reserved = async (env: Env) => Math.round((await budget(env).spent()) / 1e7) / 100;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/health") {
+      const turn = hasTurn(env)
+        ? { reservedGB: await reserved(env).catch(() => null), limitGB: monthlyLimit(env) / 1e9 }
+        : false;
       return Response.json(
-        { ok: Boolean(env.CONVEX_URL), service: "the-dead-lift-relay", protocol: PROTOCOL, server: Boolean(env.CONVEX_URL), turn: hasTurn(env) },
+        { ok: Boolean(env.CONVEX_URL), service: "the-dead-lift-relay", protocol: PROTOCOL, server: Boolean(env.CONVEX_URL), turn },
         { headers: { "access-control-allow-origin": "*" } }
       );
     }
@@ -204,22 +193,26 @@ export class RoomRelayDO extends DurableObject<Env> {
   }
 
   /**
-   * How to reach the others. Asked for before anything else. `via`: only by the detour; when that
-   * cannot be had (`ice` null) there is no voice, rather than addresses leaking without a word.
+   * How to reach the others. `ice`: only through these servers, so nobody sees anybody's address.
+   * null: directly, because there is no TURN key, the month is used up, or Cloudflare refused.
    */
   private async sendIce(ws: WebSocket, att: Attachment): Promise<void> {
-    const via = hasTurn(this.env);
-    let ice: unknown[] | null = null;
-    if (via) {
-      if (!att.place.voice || Date.now() - (att.turnAt ?? 0) < TURN_GAP_MS) return;
+    const seats = this.ctx.getWebSockets().flatMap((sock) => this.read(sock) ?? []);
+    const others = new Set(seats.filter((x) => !x.replaced && x.place.voice && x.seat !== att.seat).map((x) => x.seat)).size;
+    // Nobody to talk to, or the server has not said yet that this room talks: the browser asks again
+    if (!att.place.voice || !others) return;
+    let ice: IceServer[] | null = null;
+    if (hasTurn(this.env)) {
+      if (Date.now() - (att.turnAt ?? 0) < TURN_GAP_MS) return;
       this.write(ws, { ...att, turnAt: Date.now() });
       try {
-        ice = await mintTurn(this.env);
+        if (await budget(this.env).take(att.seat, setAside(others), monthlyLimit(this.env))) ice = await mintTurn(this.env);
+        else console.warn("TURN budget: refused, voice goes direct");
       } catch (err) {
-        console.error("No TURN credentials:", err instanceof Error ? err.message : err);
+        console.error("No TURN credentials, voice goes direct:", err instanceof Error ? err.message : err);
       }
     }
-    this.send(ws, JSON.stringify({ t: "vi", via, ice, ttl: TURN_TTL_S }));
+    this.send(ws, JSON.stringify({ t: "vi", ice, ttl: TURN_TTL_S }));
   }
 
   /** Session descriptions and network candidates, from one seat to one other. Who sent it is our word, not theirs. */

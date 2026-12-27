@@ -144,6 +144,6 @@ export function usePitSession(): PitSession {
       livePositionsRef: core.livePositionsRef,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [core.view, core.busy, core.offline, online?.rejoin, core.act, core.move, error, ONLINE]
+    [core.view, core.busy, core.offline, core.voice, online?.rejoin, core.act, core.move, error, ONLINE]
   );
 }

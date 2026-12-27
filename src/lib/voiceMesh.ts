@@ -39,6 +39,8 @@ export interface MeshState {
 const MIC_KEY = "deadlift_mic";
 const STUN: RTCIceServer[] = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
 const BITRATE = 24_000;
+/** Twice the usual packet: half the headers, which outweigh the speech itself, for 20 ms nobody hears. */
+const PACKET_MS = 40;
 const LOOK_MS = 100;
 /** Louder than this is a voice, and it counts for a while so pauses between words do not flicker. */
 const LOUD = 0.012;
@@ -96,7 +98,11 @@ function lean(sdp: string): string {
   const want = `maxaveragebitrate=${BITRATE};usedtx=1;stereo=0`;
   if (!pt) return sdp;
   const line = new RegExp(`(a=fmtp:${pt} [^\\r\\n]*)`);
-  return line.test(sdp) ? sdp.replace(line, `$1;${want}`) : sdp.replace(new RegExp(`(a=rtpmap:${pt} [^\\r\\n]*)`), `$1\r\na=fmtp:${pt} ${want}`);
+  const packets = `\r\na=ptime:${PACKET_MS}`;
+  const rest = sdp.replace(/a=ptime:.*\r\n/g, "");
+  return line.test(rest)
+    ? rest.replace(line, `$1;${want}${packets}`)
+    : rest.replace(new RegExp(`(a=rtpmap:${pt} [^\\r\\n]*)`), `$1\r\na=fmtp:${pt} ${want}${packets}`);
 }
 
 export class VoiceMesh implements RelayLine {
@@ -113,6 +119,9 @@ export class VoiceMesh implements RelayLine {
   private lineDownAt: number | null = null;
   private ice: { config: RTCConfiguration; until: number } | null = null;
   private iceAskedAt = -Infinity;
+  /** Page loads of everybody else with voice, and what they said before we knew how to reach them. */
+  private known = new Map<string, string>();
+  private early: { pid: string; n: string; d: Signal }[] = [];
 
   private word: { say: string; to: Set<string>; mics: Set<string> } = { say: "", to: new Set(), mics: new Set() };
   private peers = new Map<string, Peer>();
@@ -140,7 +149,7 @@ export class VoiceMesh implements RelayLine {
     for (const e of ["pointerdown", "keydown", "touchend"]) window.addEventListener(e, this.wake, true);
     window.addEventListener("online", this.otherNetwork);
     (navigator as { connection?: EventTarget }).connection?.addEventListener?.("change", this.otherNetwork);
-    this.askForIce();
+    this.hello();
     void this.reopen();
     this.publish();
   }
@@ -174,6 +183,8 @@ export class VoiceMesh implements RelayLine {
     for (const p of [...this.peers.values()]) this.drop(p);
     this.word = { say: "", to: new Set(), mics: new Set() };
     this.missing.clear();
+    this.known.clear();
+    this.early = [];
   }
 
   /* ---------- the relay ---------- */
@@ -182,8 +193,8 @@ export class VoiceMesh implements RelayLine {
     this.send = send;
     this.lineEver = true;
     this.lineDownAt = null;
-    if (this.ice) this.hello();
-    else this.askForIce(true);
+    this.iceAskedAt = -Infinity;
+    this.hello();
     this.publish();
   }
 
@@ -205,24 +216,21 @@ export class VoiceMesh implements RelayLine {
     }
   }
 
-  private askForIce(now = false): void {
-    if (!this.running || !this.send) return;
-    if (!now && performance.now() - this.iceAskedAt < 2500) return;
-    this.iceAskedAt = performance.now();
+  /** Only once there is somebody to reach: the relay's stock of detours is limited. */
+  private askForIce(): void {
+    const now = performance.now();
+    if (!this.known.size || !this.send || (this.ice && now < this.ice.until) || now - this.iceAskedAt < 2500) return;
+    this.iceAskedAt = now;
     this.send({ t: "vi" });
   }
 
   private setIce(msg: Record<string, unknown>): void {
     const ice = Array.isArray(msg.ice) ? (msg.ice as RTCIceServer[]) : null;
-    // Only by the detour, and there is none: no voice for now. Ask again in a while
-    if (msg.via && !ice) {
-      this.iceAskedAt = performance.now() + 25_000;
-      return;
-    }
     const ttl = Math.max(600, Number(msg.ttl) || 0) * 1000;
+    const renewed = this.ice !== null;
     this.ice = {
-      config: msg.via ? { iceServers: ice!, iceTransportPolicy: "relay" } : { iceServers: STUN },
-      until: msg.via ? performance.now() + ttl / 2 : Infinity,
+      config: ice ? { iceServers: ice, iceTransportPolicy: "relay" } : { iceServers: STUN, iceTransportPolicy: "all" },
+      until: ice ? performance.now() + ttl * 0.75 : Infinity,
     };
     for (const p of this.peers.values()) {
       try {
@@ -231,23 +239,30 @@ export class VoiceMesh implements RelayLine {
         // Then the old one serves until this connection ends
       }
     }
-    this.hello();
+    if (renewed) this.otherNetwork();
+    this.meetAll();
+    for (const { pid, n, d } of this.early.splice(0)) void this.signal(pid, n, d).catch(() => undefined);
   }
 
   private hello(): void {
-    this.send?.({ t: "vh", n: this.n, on: this.mic !== null });
+    if (this.running) this.send?.({ t: "vh", n: this.n, on: this.mic !== null });
+  }
+
+  private meetAll(): void {
+    if (this.ice) for (const [pid, n] of this.known) if (!this.peers.has(pid)) this.meet(pid, n);
   }
 
   private setWord(msg: Record<string, unknown>): void {
     const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
     this.word = { say: String(msg.say ?? ""), to: new Set(list(msg.to)), mics: new Set(list(msg.mics)) };
-    const known = new Map((Array.isArray(msg.peers) ? msg.peers : []) as [string, string][]);
+    this.known = new Map((Array.isArray(msg.peers) ? msg.peers : []) as [string, string][]);
     for (const p of [...this.peers.values()]) {
-      const n = known.get(p.id);
+      const n = this.known.get(p.id);
       if (n && n !== p.n) this.drop(p);
       else p.goneAt = n ? null : (p.goneAt ?? performance.now());
     }
-    for (const [pid, n] of known) if (!this.peers.has(pid)) this.meet(pid, n);
+    this.meetAll();
+    this.askForIce();
     this.route();
     this.publish();
   }
@@ -321,6 +336,7 @@ export class VoiceMesh implements RelayLine {
   }
 
   private async signal(pid: string, n: string, d: Signal): Promise<void> {
+    if (!this.ice) return void (this.early.length < 200 && this.early.push({ pid, n, d }));
     let p = this.peers.get(pid);
     if (d.k === "o") {
       if (this.n < n) return;
@@ -569,7 +585,7 @@ export class VoiceMesh implements RelayLine {
 
   private check(): void {
     const now = performance.now();
-    if (!this.ice || now > this.ice.until) this.askForIce();
+    this.askForIce();
     for (const p of [...this.peers.values()]) {
       if (p.goneAt !== null && now - p.goneAt > PEER_KEEPS_MS) this.drop(p);
       else if (p.downAt !== null && this.send && p.goneAt === null) {
