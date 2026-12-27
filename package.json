@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "convex": "^1.23.0",
-    "fflate": "^0.8.4",
     "next": "^16.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

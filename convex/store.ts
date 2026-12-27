@@ -1,20 +1,22 @@
 /** How a match is kept in its row, and the small seat rows that mirror it. No I/O in here. */
-import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
 import { ROOM } from "../src/game/rules";
 import type { GameState, PlayerState } from "../src/game/types";
+import { ROOM_VERSION } from "../src/lib/roomVersion";
 import { voiceWord, type VoiceWord } from "../src/lib/voiceRules";
+import { squeeze, unsqueeze } from "./squeeze";
 
 /** Three decimals are plenty for a spot or a hunch, and long fractions are most of what will not compress. */
 const short = (_: string, v: unknown) =>
   typeof v === "number" && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v;
 
 export function pack(s: GameState): ArrayBuffer {
-  return deflateSync(strToU8(JSON.stringify(s, short))).slice().buffer as ArrayBuffer;
+  return squeeze(JSON.stringify(s, short), ROOM_VERSION);
 }
 
 /** null = written by an older version of the game. */
 export function unpack(state: unknown): GameState | null {
-  return state instanceof ArrayBuffer ? (JSON.parse(strFromU8(inflateSync(new Uint8Array(state)))) as GameState) : null;
+  const text = state instanceof ArrayBuffer ? unsqueeze(state, ROOM_VERSION) : null;
+  return text === null ? null : (JSON.parse(text) as GameState);
 }
 
 export const running = (s: GameState): boolean => s.phase !== "LOBBY" && s.phase !== "ENDED";
