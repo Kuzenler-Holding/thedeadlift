@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
+import { JobIcon, SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { JOBS, NOTES } from "@/game/rules";
 import type { DayTruth, NightReport, PitView, PlayerView } from "@/game/types";
 import { ChalkNumber } from "./chalk";
@@ -11,8 +11,11 @@ import { Portrait } from "./Portrait";
 import { Key, type Act } from "./parts";
 import { nameOf } from "./words";
 
+const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} AND ${names.at(-1)}` : names.join(""));
+
 /** The result, with how close it was. */
 function headline(view: PitView): string {
+  if (view.winner === "BAIT") return view.baitWon === view.me.id ? "THEY TOOK THE BAIT" : "YOU TOOK THE BAIT";
   const short = view.surface - view.height;
   if (view.winner === "INMATES") {
     if (short > 0) return "NO GLUTTONS LEFT";
@@ -25,6 +28,11 @@ function headline(view: PitView): string {
 
 /** The last body, when it was that body that ended it. */
 function lastStraw(view: PitView): string {
+  if (view.winner === "BAIT") {
+    // The people who did the bait's work for them
+    const hands = (view.truths?.at(-1)?.people ?? []).filter((p) => p.point === view.baitWon).map((p) => nameOf(view, p.id));
+    return hands.length ? `${list(hands)} HELPED.` : "";
+  }
   const last = (role: PlayerView["role"]) =>
     view.players
       .filter((p) => p.death && p.role === role)
@@ -79,7 +87,8 @@ export function EndScreen({
 }) {
   const cover = useCover(onInsets);
   const { me } = view;
-  const won = (view.winner === "GLUTTONS") === (me.role === "GLUTTON");
+  const bait = view.winner === "BAIT" ? view.players.find((p) => p.id === view.baitWon) : undefined;
+  const won = bait ? bait.id === me.id : (view.winner === "GLUTTONS") === (me.role === "GLUTTON");
   const gluttons = view.players.filter((p) => p.role === "GLUTTON");
   const side = layout !== "PHONE";
   const host = view.hostId === me.id;
@@ -95,9 +104,19 @@ export function EndScreen({
     >
       {side && <span className="pointer-events-none absolute inset-y-0 left-full w-24 bg-gradient-to-r from-pit-void/92 to-transparent" aria-hidden="true" />}
       <div className="pit-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-9 pb-8 pt-9 touch:px-5 touch:pb-5 touch:pt-5">
+        {bait && (
+          <div className="pit-slam relative -mx-9 -mt-9 mb-7 flex h-[34vh] items-end gap-6 overflow-hidden bg-pit-amber px-9 text-pit-void touch:-mx-5 touch:-mt-5 touch:mb-5 touch:h-[17vh] touch:gap-4 touch:px-5 land:h-[34vh]">
+            <Portrait look={bait.look} width={250} height={270} head className="max-h-[92%] w-auto! shrink-0" />
+            <div className="min-w-0 pb-6 font-display uppercase leading-[0.95] touch:pb-3">
+              <div className="text-3xl touch:text-xl">THE BAIT</div>
+              <div className="pit-stencil text-[clamp(2.4rem,5vw,5.4rem)]">{bait.id === me.id ? "YOU" : bait.name}</div>
+            </div>
+            <JobIcon job="BAIT" className="absolute right-6 top-0 h-24 w-24 touch:h-14 touch:w-14" />
+          </div>
+        )}
         <div className="pit-slam">
           <span className={`inline-block px-2.5 pb-1 pt-0.5 font-display text-2xl uppercase leading-none ${won ? "bg-pit-signal text-pit-void" : "bg-pit-blood text-[#fff6ea]"}`}>
-            {won ? "YOU WON" : "YOU LOST"}
+            {won ? (bait ? "YOU WON ALONE" : "YOU WON") : "YOU LOST"}
           </span>
           <h1 className="pit-stencil mt-2 font-display text-[clamp(2.6rem,5.6vw,6rem)] uppercase leading-[0.95] text-pit-bone">{headline(view)}</h1>
           {straw && <p className="mt-2.5 font-display text-2xl uppercase leading-tight text-pit-bone/85 touch:text-xl">{straw}</p>}
@@ -123,7 +142,7 @@ export function EndScreen({
                 className="pit-rise font-display text-3xl uppercase leading-none text-pit-bone touch:text-2xl"
                 style={{ animationDelay: `${1.1 + i * 0.5}s` }}
               >
-                {l.ids.map((id) => nameOf(view, id)).join(" AND ")} SWORE <span className="text-pit-alarm">{l.said ?? "NOTHING"}</span>. IT WAS {l.was}.
+                {list(l.ids.map((id) => nameOf(view, id)))} SWORE <span className="text-pit-alarm">{l.said ?? "NOTHING"}</span>. IT WAS {l.was}.
               </li>
             ))}
           </ul>
@@ -183,6 +202,7 @@ function deeds(view: PitView, t: DayTruth): { id: string; text: string; bad: boo
     const out: { id: string; text: string; bad: boolean; done?: boolean }[] = [];
     if (p.ate > 1) out.push({ id: p.id, text: `ATE ${p.ate}`, bad: true });
     if (p.forged) out.push({ id: p.id, text: "FAKED A PLATE", bad: true });
+    if (p.planted) out.push({ id: p.id, text: `GAVE ${nameOf(view, p.planted)} A STONE`, bad: true });
     if (p.shoved > 0) out.push({ id: p.id, text: p.shoved > 1 ? `SHOVED ${p.shoved} TIMES` : "SHOVED SOMEBODY", bad: false });
     if (p.note) out.push({ id: p.id, text: `NOTE: ${NOTES[p.note].order.replace(/\.$/, "")}`, bad: false, done: p.noteDone });
     return out;
@@ -192,7 +212,7 @@ function deeds(view: PitView, t: DayTruth): { id: string; text: string; bad: boo
 function Night({ view, truth, report }: { view: PitView; truth: DayTruth; report?: NightReport }) {
   const thrown = view.players.find((p) => p.id === report?.thrownId);
   const caught = report?.thrownRole === "GLUTTON";
-  const list = deeds(view, truth);
+  const did = deeds(view, truth);
   return (
     <article className="mt-6 border-t-2 border-pit-bone/25 pt-4">
       <header className="flex items-end justify-between gap-3 font-display uppercase leading-none">
@@ -235,9 +255,9 @@ function Night({ view, truth, report }: { view: PitView; truth: DayTruth; report
         })}
       </div>
 
-      {list.length > 0 && (
+      {did.length > 0 && (
         <ul className="mt-3 space-y-1 font-mono text-[13px] leading-snug text-pit-bone">
-          {list.map((d, i) => (
+          {did.map((d, i) => (
             <li key={i} className="flex items-center gap-1.5">
               <b className={d.bad ? "text-pit-alarm" : "text-pit-amber"}>{nameOf(view, d.id)}</b>
               <span className="uppercase">{d.text}</span>

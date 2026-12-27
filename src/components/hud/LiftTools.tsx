@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import type { PitContext, PitCanvasHandle } from "@/components/game/PitCanvas";
 import { FingerIcon, TickIcon } from "@/components/icons/PrisonIcons";
-import { INMATE_JOBS, JOBS, RULES } from "@/game/rules";
+import { JOBS, RULES, rosterFor, type Job } from "@/game/rules";
 import type { Claim, ClaimKind, PitView, PlayerView } from "@/game/types";
 import { pitAudio } from "@/lib/audio";
 import { Tally } from "./chalk";
@@ -129,7 +129,9 @@ export function SwearForm({ view, act, big }: { view: PitView; act: Act; big: bo
 
 /* ---------- TALK ---------- */
 
-type Line = { kind: ClaimKind; label: string };
+type Line = { kind: ClaimKind; label: string; strong?: boolean };
+
+const gotStone = (view: PitView) => view.me.intel.some((i) => i.kind === "STONE" && i.day === view.day);
 
 function linesAbout(view: PitView): Line[] {
   const job = publicJob(view);
@@ -151,6 +153,10 @@ function linesAboutMe(view: PitView): Line[] {
     { kind: "NOT_ME", label: "NOT ME" },
     { kind: "I_AM", label: "I AM…" },
   ];
+  const stone = { kind: "I_HAD_A_STONE", label: "STONE IN MY POCKET", strong: gotStone(view) } as const;
+  // True or not, anybody may say it; whoever has one hears it first
+  if (stone.strong) lines.unshift(stone);
+  else lines.push(stone);
   if (view.day >= RULES.NOTES_FROM_DAY) lines.push({ kind: "I_HAD_A_NOTE", label: "HAD A NOTE" });
   if (doomed) return lines;
   lines.push(
@@ -210,7 +216,8 @@ export function SayBar({
     );
   };
   const mine = publicJob(view);
-  const others = (["NONE", ...INMATE_JOBS] as const).filter((j) => j !== mine);
+  const possible = rosterFor(view.players.length);
+  const others = (["NONE", ...possible.inmateJobs, ...(possible.maybeBait ? ["BAIT" as const] : [])] as Job[]).filter((j) => j !== mine);
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
       <button
@@ -232,7 +239,7 @@ export function SayBar({
                 {l.label}
               </Key>
             ) : (
-              chip({ kind: l.kind, ...(target ? { targetId: target.id } : {}) }, l.label)
+              chip({ kind: l.kind, ...(target ? { targetId: target.id } : {}) }, l.label, l.strong)
             )
           )}
     </div>

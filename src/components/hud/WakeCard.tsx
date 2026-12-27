@@ -1,28 +1,35 @@
 "use client";
 
 import React, { useState } from "react";
-import { DownIcon, PlateIcon, SkullIcon, UpIcon } from "@/components/icons/PrisonIcons";
-import { JOBS, TWISTS } from "@/game/rules";
+import { DownIcon, JobIcon, PlateIcon, SkullIcon, UpIcon } from "@/components/icons/PrisonIcons";
+import { JOBS, RULES, TWISTS } from "@/game/rules";
 import type { PitView } from "@/game/types";
 import { NoteScrap } from "./FeedHud";
 import { Portrait } from "./Portrait";
 import { ReadyKey } from "./LiftTools";
+import { RosterCard } from "./Roster";
 import { Key, useBeats, type Act } from "./parts";
 import { nameOf } from "./words";
 
-/** One thing at a time: which day, who you are (first day only), where you woke up. */
+/** One thing at a time. First morning: who could be here, who you are, where you woke up. After that: which day, where. */
 export function WakeCard({ view, act }: { view: PitView; act: Act }) {
   const { me, day } = view;
   const news = view.starvedLastNight.length > 0 || view.twist !== "NONE";
-  const first = day === 1 ? 1300 : news ? 2800 : 1500;
-  const auto = useBeats(view.phaseStartedAt, day === 1 ? [first, 7600] : [first]);
+  const auto = useBeats(view.phaseStartedAt, day === 1 ? [RULES.ROSTER_MS, RULES.ROSTER_MS + 7000] : [news ? 2800 : 1500]);
   const [pushed, setPushed] = useState(0);
   const last = !me.alive ? 0 : day === 1 ? 2 : 1;
   const step = Math.min(last, Math.max(auto, pushed));
 
   return (
     <div className={`absolute inset-0 transition-colors duration-300 ${step === last && me.alive ? "bg-pit-void/70" : "bg-pit-void/90"}`} role="status">
-      {step === 0 && <Day view={view} />}
+      {step === 0 &&
+        (day === 1 ? (
+          <div className="absolute inset-0 flex items-center justify-center px-10 pb-24 touch:px-5 touch:pb-20 land:pb-12">
+            <RosterCard players={view.players.length} className="max-w-7xl" />
+          </div>
+        ) : (
+          <Day view={view} />
+        ))}
       {step === 1 && last === 2 && <Who view={view} />}
       {step === last && me.alive && step > 0 && <Where view={view} />}
       {me.alive && (
@@ -68,28 +75,32 @@ function Day({ view }: { view: PitView }) {
 function Who({ view }: { view: PitView }) {
   const { me } = view;
   const glutton = me.role === "GLUTTON";
+  const bait = me.job === "BAIT";
   const look = view.players.find((p) => p.id === me.id)?.look ?? 0;
   const partners = view.players.filter((p) => p.role === "GLUTTON" && p.id !== me.id);
   const job = JOBS[me.job];
   return (
     <div className="absolute inset-0 flex flex-col justify-center pb-16 land:pb-0">
-      <div className={`pit-slam relative ${glutton ? "bg-pit-blood text-[#fff6ea]" : "bg-pit-bone text-pit-void"}`}>
+      <div className={`pit-slam relative ${glutton ? "bg-pit-blood text-[#fff6ea]" : bait ? "bg-pit-amber text-pit-void" : "bg-pit-bone text-pit-void"}`}>
         <div className="mx-auto flex max-w-5xl items-end justify-between px-6">
           <div className="py-5 land:py-2">
-            <div className="font-display text-3xl uppercase leading-none land:text-xl">{glutton ? "YOU ARE A" : "YOU ARE AN"}</div>
-            <div className="pit-stencil font-display text-[min(24vw,30vh)] uppercase leading-[0.95]">{glutton ? "GLUTTON" : "INMATE"}</div>
+            <div className="font-display text-3xl uppercase leading-none land:text-xl">{glutton ? "YOU ARE A" : bait ? "YOU ARE THE" : "YOU ARE AN"}</div>
+            <div className="pit-stencil font-display text-[min(24vw,30vh)] uppercase leading-[0.95]">{glutton ? "GLUTTON" : bait ? "BAIT" : "INMATE"}</div>
           </div>
           <Portrait look={look} width={190} height={250} still={false} className="-mb-1 hidden shrink-0 sm:block land:hidden" />
         </div>
       </div>
       <div className="mx-auto w-full max-w-5xl px-6">
         <p className="pit-rise mt-5 font-mono text-lg font-semibold text-pit-bone touch:text-base land:mt-3" style={{ animationDelay: "0.35s" }}>
-          {glutton ? "You weigh double. Don't get caught." : "One plate each and the lift holds."}
+          {glutton ? "You weigh double. Don't get caught." : bait ? job.line : "One plate each and the lift holds."}
         </p>
         <div className="mt-6 flex flex-wrap items-start gap-x-14 gap-y-5 land:mt-3">
-          {me.job !== "NONE" && (
+          {me.job !== "NONE" && !bait && (
             <div className="pit-rise" style={{ animationDelay: "1.1s" }}>
-              <div className="font-display text-4xl uppercase leading-none text-pit-signal touch:text-3xl">{job.title}</div>
+              <div className="flex items-center gap-3 font-display text-4xl uppercase leading-none text-pit-signal touch:text-3xl">
+                <JobIcon job={me.job} className="h-9 w-9 touch:h-7 touch:w-7" />
+                {job.title}
+              </div>
               <p className="mt-2 font-mono text-base text-pit-bone">{job.line}</p>
             </div>
           )}

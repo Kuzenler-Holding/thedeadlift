@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
-import { MenuIcon, PageIcon } from "@/components/icons/PrisonIcons";
+import { CrowdIcon, MenuIcon, PageIcon } from "@/components/icons/PrisonIcons";
 import type { PitSession, PitView, PitVoice } from "@/game/types";
 import { pitAudio } from "@/lib/audio";
 import { ChalkDefs } from "./chalk";
@@ -13,6 +13,7 @@ import { Menu } from "./Menu";
 import { Notebook, News } from "./Notebook";
 import { MicButton, VoiceProvider } from "./Voice";
 import { Reckoning } from "./Reckoning";
+import { RosterSheet } from "./Roster";
 import { WakeCard } from "./WakeCard";
 import { useLayout, type Insets } from "./layout";
 import { usePitAudio } from "./usePitAudio";
@@ -36,7 +37,7 @@ export function MatchHud(props: MatchHudProps) {
   const { view, act, leave, voice, error, ctx, controls, selectedId, onSelect, onTyping, onInsets, onHelp } = props;
   usePitAudio(view);
   const layout = useLayout();
-  const [page, setPage] = useState<"NONE" | "MENU" | "NOTES">("NONE");
+  const [page, setPage] = useState<"NONE" | "MENU" | "NOTES" | "ROSTER">("NONE");
   const [read, setRead] = useState(0);
   const { phase, me } = view;
   const news = me.intel.length;
@@ -46,6 +47,7 @@ export function MatchHud(props: MatchHudProps) {
     setPage(p);
     if (p === "NOTES") setRead(news);
   };
+  const close = useCallback(() => setPage("NONE"), []);
   useEffect(() => onTyping(page !== "NONE"), [page, onTyping]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -99,16 +101,22 @@ export function MatchHud(props: MatchHudProps) {
               <MenuIcon className="h-7 w-7" />
             </button>
             {phase !== "ENDED" && (
-              <button type="button" aria-label="What you know" onClick={() => open("NOTES")} className={corner}>
-                <PageIcon className="h-7 w-7" />
-                {news > read && <span className="absolute right-1 top-1 h-3 w-3 bg-pit-alarm" />}
-              </button>
+              <>
+                <button type="button" aria-label="Who can be in the pit" onClick={() => open("ROSTER")} className={corner}>
+                  <CrowdIcon className="h-7 w-7" />
+                </button>
+                <button type="button" aria-label="What you know" onClick={() => open("NOTES")} className={corner}>
+                  <PageIcon className="h-7 w-7" />
+                  {news > read && <span className="absolute right-1 top-1 h-3 w-3 bg-pit-alarm" />}
+                </button>
+              </>
             )}
           </>
         )}
       </div>
-      {page === "NOTES" && <Notebook view={view} onClose={() => setPage("NONE")} />}
-      {page === "MENU" && <Menu onClose={() => setPage("NONE")} onHelp={onHelp} leave={leave} />}
+      {page === "NOTES" && <Notebook view={view} onClose={close} />}
+      {page === "ROSTER" && <RosterSheet players={view.players.length} onClose={close} />}
+      {page === "MENU" && <Menu onClose={close} onHelp={onHelp} leave={leave} />}
     </main>
     </VoiceProvider>
   );

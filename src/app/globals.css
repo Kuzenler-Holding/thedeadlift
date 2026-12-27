@@ -516,3 +516,8 @@
 .pit-scroll::-webkit-scrollbar-thumb:hover {
   background: #858479;
 }
+
+/* The bait, reeled in */
+.pit-hooked { animation: pit-hooked 0.9s cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+@keyframes pit-hooked { from { transform: translateY(-100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pit-hooked { animation: none; } }

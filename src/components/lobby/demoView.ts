@@ -114,6 +114,7 @@ export function demoView(demo: Demo): PitView {
       stunUntil: 0,
       shoveReadyAt: 0,
       canForge: false,
+      canPlant: false,
       canRot: false,
       canUseJob: false,
       canSkip: false,
@@ -140,6 +141,7 @@ export function demoView(demo: Demo): PitView {
     missing: [],
     winner: null,
     winReason: "",
+    baitWon: null,
     truths: null,
     awards: null,
   };

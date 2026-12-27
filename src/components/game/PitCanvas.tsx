@@ -53,6 +53,10 @@ export interface PitContext {
   /** FORGER next to the slab with an empty plate on it. */
   forge: boolean;
   shoveTarget: string | null;
+  /** Somebody hanging over the edge, close enough to grab. */
+  pullTarget: string | null;
+  /** SMUGGLER with the stone still in hand: the nearest pocket. */
+  plantTarget: string | null;
   /** WEIGHER on the lift: whoever is close enough to weigh. */
   weighTarget: string | null;
   /** The dead: the level on screen right now. */
@@ -67,6 +71,8 @@ export interface PitCanvasHandle {
   ride(): void;
   shove(): void;
   forge(): void;
+  pull(): void;
+  plant(): void;
   weigh(): void;
   /** The dead pick a level to watch; null follows the slab. Tapping a plate there spoils it. */
   watch(floor: number | null): void;
@@ -124,6 +130,8 @@ export const IDLE_CONTEXT: PitContext = {
   peeking: false,
   forge: false,
   shoveTarget: null,
+  pullTarget: null,
+  plantTarget: null,
   weighTarget: null,
   watching: null,
 };
@@ -219,6 +227,8 @@ export const PitCanvas = forwardRef<PitCanvasHandle, PitCanvasProps>(function Pi
       ride: () => screenRef.current?.ride(),
       shove: () => screenRef.current?.shove(),
       forge: () => screenRef.current?.forge(),
+      pull: () => screenRef.current?.pull(),
+      plant: () => screenRef.current?.plant(),
       weigh: () => screenRef.current?.weigh(),
       watch: (floor) => screenRef.current?.watch(floor),
       setStick: (x, y) => screenRef.current?.setStick(x, y),
@@ -477,6 +487,14 @@ function createPitScreen(
     getProps().act({ type: "SHOVE", targetId, x: self.x, y: self.y, tx: at.x, ty: at.y });
   };
 
+  const pull = () => {
+    if (context.pullTarget) getProps().act({ type: "PULL", targetId: context.pullTarget });
+  };
+
+  const plant = () => {
+    if (context.plantTarget) getProps().act({ type: "STONE", targetId: context.plantTarget });
+  };
+
   const forge = () => {
     if (context.forge) getProps().act({ type: "FORGE" });
   };
@@ -498,10 +516,11 @@ function createPitScreen(
     if (k === " ") e.preventDefault();
     if (e.repeat) return;
     if (k === " ") shove();
+    else if (k === "e" && context.pullTarget) pull();
     else if (k === "e") hold("USE", true);
     else if (k === "q") hold("JAM", true);
     else if (k === "f") ride();
-    else if (k === "g") forge();
+    else if (k === "g") (context.plantTarget ? plant : forge)();
   };
   const onKeyUp = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
@@ -670,6 +689,27 @@ function createPitScreen(
         }
       }
     }
+    let pullTarget: string | null = null;
+    let plantTarget: string | null = null;
+    if (free) {
+      let hand: number = RULES.HAND_REACH;
+      let pocket: number = RULES.HAND_REACH;
+      for (const p of view.players) {
+        if (p.id === view.me.id || !p.alive || p.floor !== view.me.floor) continue;
+        const at = spotOf(view, p.id);
+        const d = at ? Math.hypot(at.x - self.x, at.y - self.y) : Infinity;
+        if (p.doing === "HANG" && d < hand) {
+          hand = d;
+          pullTarget = p.id;
+        }
+        if (view.me.canPlant && d < pocket) {
+          pocket = d;
+          plantTarget = p.id;
+        }
+      }
+      // Whoever hangs there is the one a shove is about
+      if (pullTarget && now >= view.me.shoveReadyAt) shoveTarget = pullTarget;
+    }
     const peeking =
       free && !riding && !slabHere && view.me.floor < view.floors && atEdge(self.x, self.y);
     setContext({
@@ -682,6 +722,8 @@ function createPitScreen(
       forge:
         free && nearSlab && !riding && view.me.canForge && (view.slab.plates ?? []).some((p) => p.state === "GONE"),
       shoveTarget,
+      pullTarget,
+      plantTarget,
       weighTarget: null,
       watching: null,
     });
@@ -1160,6 +1202,8 @@ function createPitScreen(
     ride,
     shove,
     forge,
+    pull,
+    plant,
     weigh,
     watch(floor: number | null) {
       watched = floor;

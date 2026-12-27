@@ -1,14 +1,15 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { PitCanvasHandle } from "@/components/game/PitCanvas";
 import { INMATE_ARCHETYPES, setSavedSelfAppearanceIndex } from "@/components/game/inmateAppearance";
 import { Key, Stick } from "@/components/hud/parts";
 import { Menu } from "@/components/hud/Menu";
 import { Portrait } from "@/components/hud/Portrait";
+import { RosterSheet } from "@/components/hud/Roster";
 import { Chat, MicButton, VoiceMark, VoiceProvider } from "@/components/hud/Voice";
 import { useCover, useLayout, type Insets } from "@/components/hud/layout";
-import { KeysIcon, MenuIcon, MicIcon, PencilIcon, ShareIcon, TickIcon } from "@/components/icons/PrisonIcons";
+import { HeadIcon, KeysIcon, MenuIcon, MicIcon, PencilIcon, ShareIcon, TickIcon } from "@/components/icons/PrisonIcons";
 import { GAME_TITLE } from "@/config/game";
 import { RULES, gluttonCount } from "@/game/rules";
 import type { Comms, PitSession, PitView, PitVoice } from "@/game/types";
@@ -41,7 +42,9 @@ export function LobbyScreen({
   const layout = useLayout();
   const cover = useCover(onInsets);
   const [menu, setMenu] = useState(false);
-  useEffect(() => onTyping(menu), [menu, onTyping]);
+  const [roster, setRoster] = useState(false);
+  const closeRoster = useCallback(() => setRoster(false), []);
+  useEffect(() => onTyping(menu || roster), [menu, roster, onTyping]);
 
   const solo = view.roomId === "LOCAL";
   const host = view.hostId === view.me.id;
@@ -49,10 +52,18 @@ export function LobbyScreen({
   const count = view.fillBots ? Math.max(people.length, RULES.DEFAULT_PLAYERS) : people.length;
   const enough = count >= RULES.MIN_PLAYERS;
 
-  const start = host ? (
+  const start = host && !enough ? (
+    // Friends first; the pit can lend a few bodies if they do not come
+    <div className="flex items-center justify-between gap-4">
+      <p className="pit-onscene font-display text-3xl uppercase leading-none text-pit-bone touch:text-2xl">{RULES.MIN_PLAYERS - count} MORE TO START</p>
+      <Key tone="bone" disabled={busy} className="min-h-14 shrink-0 px-6 text-2xl land:min-h-12 land:px-4 land:text-xl" onClick={() => act({ type: "FILL_BOTS", on: true })}>
+        ADD BOTS
+      </Key>
+    </div>
+  ) : host ? (
     <Key
       tone="go"
-      disabled={!enough || busy}
+      disabled={busy}
       className="min-h-20 w-full px-10 text-6xl touch:min-h-16 touch:text-4xl land:min-h-14"
       onClick={() => {
         pitAudio.playSlabClank();
@@ -67,7 +78,7 @@ export function LobbyScreen({
     </p>
   );
   const you = <You view={view} act={act} onTyping={onTyping} layout={layout} />;
-  const bots = !solo && host && (
+  const bots = !solo && host && enough && (
     <Toggle on={view.fillBots} onClick={() => act({ type: "FILL_BOTS", on: !view.fillBots })}>
       BOTS
     </Toggle>
@@ -76,7 +87,7 @@ export function LobbyScreen({
   const crew = (
     <div className="flex items-end gap-5 land:gap-3">
       <div className="min-w-0 flex-1">
-        <Heads count={count} need={RULES.MIN_PLAYERS} />
+        <Heads count={count} need={RULES.MIN_PLAYERS} onOpen={() => setRoster(true)} />
       </div>
       {bots}
     </div>
@@ -109,7 +120,7 @@ export function LobbyScreen({
           </div>
           {!solo && (
             <div className="absolute left-[25rem] top-6">
-              <Invite code={view.code} />
+              <Invite code={view.code} alone={people.length < 2} />
               <People view={view} />
             </div>
           )}
@@ -129,7 +140,7 @@ export function LobbyScreen({
         <>
           {!solo && (
             <div className="absolute left-4 top-3">
-              <Invite code={view.code} />
+              <Invite code={view.code} alone={people.length < 2} />
               <People view={view} />
             </div>
           )}
@@ -159,7 +170,7 @@ export function LobbyScreen({
           </div>
           {!solo && (
             <div className="absolute left-[18.5rem] top-2">
-              <Invite code={view.code} />
+              <Invite code={view.code} alone={people.length < 2} />
               <People view={view} />
             </div>
           )}
@@ -174,6 +185,7 @@ export function LobbyScreen({
           </div>
         </>
       )}
+      {roster && <RosterSheet players={Math.max(count, RULES.MIN_PLAYERS)} onClose={closeRoster} />}
       {menu && <Menu onClose={() => setMenu(false)} onHelp={onHelp} leave={leave} />}
     </main>
     </VoiceProvider>
@@ -253,7 +265,7 @@ function You({ view, act, onTyping, layout }: { view: PitView; act: PitSession["
 }
 
 /** The code to read out loud, and the link to send. */
-function Invite({ code }: { code: string }) {
+function Invite({ code, alone }: { code: string; /** Nobody has come yet: this is the thing to do. */ alone: boolean }) {
   const [state, setState] = useState<"IDLE" | "SENT" | "COPIED" | "FAILED">("IDLE");
   const tell = (s: typeof state) => {
     setState(s);
@@ -283,7 +295,7 @@ function Invite({ code }: { code: string }) {
       <span className="pit-onscene select-all font-mono text-5xl font-bold leading-none tracking-[0.1em] text-pit-bone touch:text-3xl" style={{ pointerEvents: "auto" }}>
         {code}
       </span>
-      <Key tone={state === "FAILED" ? "blood" : "bone"} className="min-h-12 px-5 text-2xl touch:min-h-11 touch:px-4 touch:text-xl" onClick={invite} aria-live="polite">
+      <Key tone={state === "FAILED" ? "blood" : alone ? "go" : "bone"} className="min-h-12 px-5 text-2xl touch:min-h-11 touch:px-4 touch:text-xl" onClick={invite} aria-live="polite">
         {state === "COPIED" ? "COPIED" : state === "SENT" ? "SENT" : state === "FAILED" ? "NOT COPIED" : "INVITE"}
         {state === "IDLE" ? <ShareIcon className="h-5 w-5" /> : state !== "FAILED" && <TickIcon className="h-5 w-5" />}
       </Key>
@@ -370,22 +382,32 @@ function CommsPick({ value, host, onPick }: { value: Comms; host: boolean; onPic
   );
 }
 
-/** Everybody going down, and how many of them are gluttons. Empty places if there are too few. */
-function Heads({ count, need }: { count: number; need: number }) {
+/** Everybody going down, and how many of them are gluttons. Empty places if there are too few. Tap it for the jobs. */
+function Heads({ count, need, onOpen }: { count: number; need: number; onOpen: () => void }) {
   const bad = count >= need ? gluttonCount(count) : 0;
   const total = Math.max(count, need);
   return (
-    <div className="flex items-end justify-between" role="img" aria-label={count >= need ? `${count} players, ${bad} gluttons` : `${need - count} more needed`}>
-      {Array.from({ length: total }, (_, i) => {
-        const missing = i >= count;
-        const glutton = i >= count - bad && !missing;
-        return (
-          <svg key={i} viewBox="0 0 24 26" className={`h-8 min-w-0 flex-1 land:h-6 ${missing ? "text-pit-bone/40" : glutton ? "text-pit-alarm" : "text-pit-bone"}`} fill={missing ? "none" : "currentColor"} stroke={missing ? "currentColor" : "none"} strokeWidth="1.6" strokeDasharray="3 2">
-            <path d="M12 1.500a6 6 0 0 1 6 6c0 2.600-1.300 4.700-3 5.700 4 .8 7 3.300 7.500 11.300h-21C2 16.500 5 14 9 13.200c-1.700-1-3-3.100-3-5.700a6 6 0 0 1 6-6Z" />
-            {glutton && <path d="M8.300 8.600h7.400c-.3 2.400-1.900 3.700-3.700 3.700S8.600 11 8.300 8.600Z" fill="#0c0d0b" />}
-          </svg>
-        );
-      })}
-    </div>
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`${count >= need ? `${count} players, ${bad} gluttons` : `${need - count} more needed`}. Show the jobs.`}
+      className="group pointer-events-auto flex min-h-11 w-full items-end gap-3"
+    >
+      <span className="flex min-w-0 flex-1 items-end">
+        {Array.from({ length: total }, (_, i) => {
+          const missing = i >= count;
+          const glutton = i >= count - bad && !missing;
+          return (
+            <HeadIcon
+              key={i}
+              missing={missing}
+              mouth={glutton}
+              className={`h-8 min-w-0 max-w-9 flex-1 land:h-6 ${missing ? "text-pit-bone/40" : glutton ? "text-pit-alarm" : "text-pit-bone"}`}
+            />
+          );
+        })}
+      </span>
+      <span className="grid h-8 w-8 shrink-0 place-items-center border-2 border-pit-bone/70 font-display text-xl leading-none text-pit-bone group-hover:bg-pit-bone group-hover:text-pit-void land:h-7 land:w-7">?</span>
+    </button>
   );
 }

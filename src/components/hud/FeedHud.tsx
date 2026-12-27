@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import type { PitCanvasHandle, PitContext } from "@/components/game/PitCanvas";
-import { BonePlateIcon, DownIcon, PlateIcon, SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
+import { BonePlateIcon, DownIcon, JobIcon, PlateIcon, SkullIcon, TickIcon, UpIcon } from "@/components/icons/PrisonIcons";
 import { RULES } from "@/game/rules";
 import type { PitView } from "@/game/types";
 import { Portrait } from "./Portrait";
@@ -90,9 +90,10 @@ function Food({ view, now }: { view: PitView; now: number }) {
   );
 }
 
-/** One line, day one only, and only about the next thing to do. */
+/** One line, only about the next thing to do. Day one, or the bait's own errand. */
 function coach(view: PitView, ctx: PitContext): string {
   const { me } = view;
+  if (me.job === "BAIT" && view.day >= RULES.BAIT_FROM_DAY) return me.ateToday >= RULES.BAIT_PLATES ? "Now get thrown." : "Eat two.";
   if (view.day > 1 || ctx.peeking || ctx.riding) return "";
   const glutton = me.role === "GLUTTON";
   if (view.slab.where === "HERE") {
@@ -169,11 +170,24 @@ function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
   const c = controls.current;
   const eating = me.eatEndsAt > now ? 1 - (me.eatEndsAt - now) / RULES.EAT_MS : 0;
   const wait = Math.max(0, me.shoveReadyAt - now);
+  if (me.doing === "HANG" && me.stunUntil > now) {
+    return (
+      <span className="pit-stamp flex items-center gap-4 bg-pit-blood px-6 py-3 font-display text-6xl uppercase leading-none tabular-nums text-[#fff6ea] touch:text-4xl">
+        HOLD ON
+        <span key={secs(me.stunUntil, now)} className="pit-tick">{secs(me.stunUntil, now)}</span>
+      </span>
+    );
+  }
   if (me.stunUntil > now) {
     return <span className="pit-stamp bg-pit-blood px-5 py-3 font-display text-3xl uppercase leading-none text-[#fff6ea]">KNOCKED DOWN</span>;
   }
   return (
     <>
+      {ctx.pullTarget && (
+        <HoldKey cap="E" tone="go" className="min-h-16 px-7 text-4xl touch:min-w-36 touch:px-5 touch:text-2xl" onDown={() => c?.pull()}>
+          PULL UP {nameOf(view, ctx.pullTarget)}
+        </HoldKey>
+      )}
       {ctx.eat && (
         <HoldKey cap="E" tone={me.ateToday > 0 ? "dark" : "go"} fill={eating} onDown={() => c?.interactDown()} onUp={() => c?.interactUp()}>
           EAT
@@ -182,6 +196,12 @@ function Actions({ view, ctx, controls, now }: FeedHudProps & { now: number }) {
       {ctx.forge && (
         <HoldKey cap="G" tone="blood" onDown={() => c?.forge()}>
           FAKE
+        </HoldKey>
+      )}
+      {ctx.plantTarget && !ctx.pullTarget && (
+        <HoldKey cap="G" tone="blood" onDown={() => c?.plant()}>
+          <JobIcon job="SMUGGLER" className="h-7 w-7" />
+          STONE FOR {nameOf(view, ctx.plantTarget)}
         </HoldKey>
       )}
       {(ctx.ride || ctx.riding) && (
@@ -212,6 +232,9 @@ export function FeedHud(props: FeedHudProps) {
   const desk = layout === "DESK";
   const solo = view.roomId === "LOCAL";
   const line = coach(view, ctx);
+  const hanging = view.players.find((p) => p.id !== me.id && p.doing === "HANG" && p.floor === me.floor && p.stunUntil > now);
+  // Whoever took your hand, for as long as it takes to say thanks
+  const saved = view.events.find((e) => e.kind === "PULL" && e.targetId === me.id && e.actorId && now - e.at < 3000);
   const actions = <Actions {...props} now={now} />;
   const chat = !solo && <Chat view={view} act={act} onTyping={onTyping} placeholder="SHOUT" className={desk ? "w-72" : "w-44"} />;
 
@@ -221,7 +244,15 @@ export function FeedHud(props: FeedHudProps) {
       <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-pit-void/85 to-transparent land:h-24" aria-hidden="true" />
       <div className={`absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-2 text-center ${layout === "PHONE" ? "top-24" : "top-5 land:top-3"}`}>
         <Food view={view} now={now} />
-        {line && <p className="pit-onscene whitespace-nowrap font-mono text-base font-semibold text-pit-bone land:text-sm">{line}</p>}
+        {hanging ? (
+          <p className="pit-stamp mt-1 bg-pit-blood px-4 pb-2 pt-1.5 font-display text-4xl uppercase leading-none tabular-nums text-[#fff6ea] touch:text-2xl">
+            {hanging.name} HANGS ON {secs(hanging.stunUntil, now)}
+          </p>
+        ) : saved ? (
+          <p className="pit-stamp mt-1 bg-pit-signal px-4 pb-2 pt-1.5 font-display text-4xl uppercase leading-none text-pit-void touch:text-2xl">
+            {nameOf(view, saved.actorId)} PULLED YOU UP
+          </p>
+        ) : line && <p className="pit-onscene whitespace-nowrap font-mono text-base font-semibold text-pit-bone land:text-sm">{line}</p>}
       </div>
 
       {desk ? (

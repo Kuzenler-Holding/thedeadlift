@@ -1,4 +1,5 @@
 import React from "react";
+import type { Job } from "@/game/rules";
 
 /** Bone silhouettes. All draw in currentColor on a 24-unit grid. */
 export interface PrisonIconProps {
@@ -102,4 +103,72 @@ export const VolumeOnIcon = icon(
 export const VolumeOffIcon = icon(
   "VolumeOffIcon",
   "M3 9h4l6-5v16l-6-5H3Zm12.300.800 1.400-1.400 1.900 1.900 1.900-1.900 1.400 1.400-1.900 1.900 1.900 1.900-1.400 1.400-1.900-1.900-1.900 1.900-1.400-1.400 1.900-1.900Z"
+);
+
+/* ---------- jobs ---------- */
+
+const drawn = (d: string, extra?: React.ReactNode) =>
+  function Drawn() {
+    return (
+      <g fill="none" stroke="currentColor" strokeWidth="2.600">
+        <path d={d} />
+        {extra}
+      </g>
+    );
+  };
+const solid = (d: string) =>
+  function Solid() {
+    return <path d={d} fill="currentColor" fillRule="evenodd" />;
+  };
+
+const JOB_ART: Partial<Record<Job, () => React.ReactElement>> = {
+  WEIGHER: solid("M10.700 2h2.600v3H20v2.200h-.800L22.500 14a4.300 3.500 0 0 1-8.600 0l3.200-6.800h-3.800V19H18v3H6v-3h4.700V7.200H6.900L10.100 14a4.300 3.500 0 0 1-8.600 0l3.300-6.800H4V5h6.700Z"),
+  LOOKOUT: solid(
+    "M12 4.500c5 0 9 3.700 11.300 7.500-2.300 3.800-6.300 7.500-11.300 7.500S3 15.800.700 12C3 8.200 7 4.500 12 4.500Zm0 3a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9Zm0 2.200a2.300 2.300 0 1 1 0 4.600 2.300 2.300 0 0 1 0-4.600Z"
+  ),
+  COOK: solid("M6.500 14.300A5.200 5.200 0 0 1 6.200 4.500a6.200 6.200 0 0 1 11.600 0 5.200 5.200 0 0 1-.3 9.800V17h-11ZM6.500 18.700h11V22h-11Z"),
+  EAR: drawn("M6 9a6 6 0 1 1 12 0c0 4.500-3.800 5-4.300 8.500-.4 3-2 4.300-4.100 4.300A3.600 3.600 0 0 1 6 18.300M9.800 9.500a2.300 2.300 0 0 1 4.600 0c0 2-2.400 2-2.400 4.300"),
+  MEDIC: solid("M8.700 2h6.600v6.700H22v6.600h-6.700V22H8.700v-6.700H2V8.700h6.700Z"),
+  CLERK: drawn("M4.500 3v18M9.500 3v18M14.500 3v18M19.500 3v18M1 17.500 23 6.500"),
+  FORGER: solid(
+    "M11 4.500v15C5.600 19.200 1.200 16 1.200 12S5.600 4.800 11 4.500ZM13 4.500c5.500.300 9.800 3.500 9.800 7.500s-4.300 7.200-9.800 7.500v-2c4.300-.300 7.700-2.600 7.700-5.500S17.300 6.800 13 6.500Z"
+  ),
+  SMUGGLER: solid("M4.200 10 10 4.200l2 6.300-5 3.800ZM11.700 3.700l6 1.500 2.800 5.600-6.900.300ZM3 11.700l3.700 4L8 20.500H4.800L1.800 16ZM8.400 15.600l5-3.200 7.700-.300 1.700 4.200-3 4.200H9.800Z"),
+  BAIT: drawn("M16 7v7.800a5.800 5.800 0 0 1-11.600 0V10l4 4", <circle cx="16" cy="4" r="2.300" />),
+};
+
+/** What a job does, in one silhouette. A plain inmate has none. */
+export function JobIcon({ job, className = "h-6 w-6" }: { job: Job; className?: string }) {
+  const Art = JOB_ART[job];
+  if (!Art) return null;
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <Art />
+    </svg>
+  );
+}
+
+/** One body in a line-up. */
+export function HeadIcon({ className = "", missing = false, mouth = false, asks = false }: { className?: string; missing?: boolean; mouth?: boolean; asks?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 26"
+      className={className}
+      fill={missing ? "none" : "currentColor"}
+      stroke={missing ? "currentColor" : "none"}
+      strokeWidth="1.600"
+      strokeDasharray="3 2"
+      aria-hidden="true"
+    >
+      <path d="M12 1.500a6 6 0 0 1 6 6c0 2.600-1.300 4.700-3 5.700 4 .8 7 3.300 7.500 11.300h-21C2 16.500 5 14 9 13.200c-1.700-1-3-3.100-3-5.700a6 6 0 0 1 6-6Z" />
+      {mouth && <path d="M8.300 8.600h7.400c-.3 2.400-1.900 3.700-3.700 3.700S8.600 11 8.300 8.600Z" fill="#0c0d0b" />}
+      {asks && <path d="M9.200 6.800c0-1.900 1.200-3 2.900-3s2.900 1 2.900 2.600c0 2-2 2-2 3.700h-1.900c0-2.300 1.900-2.500 1.900-3.700 0-.6-.4-1-1-1s-1 .5-1 1.400ZM11 11h2.100v2H11Z" fill="#0c0d0b" stroke="none" />}
+    </svg>
+  );
+}
+
+/** Three heads: who can be in here. */
+export const CrowdIcon = icon(
+  "CrowdIcon",
+  "M12 3.500a3.700 3.700 0 0 1 1.900 6.900c2.700.7 4.300 3.200 4.600 9.600h-13c.3-6.400 1.900-8.900 4.600-9.600A3.700 3.700 0 0 1 12 3.500ZM5 5.500c.9 0 1.700.4 2.200 1-.5 1.800-.1 3.300.9 4.600-2.400 1.400-3.700 3.900-4.100 6.900H.500c.200-4 1.200-5.800 3-6.400A3 3 0 0 1 5 5.500Zm14 0a3 3 0 0 1 1.500 6.100c1.800.6 2.800 2.400 3 6.400H20c-.4-3-1.700-5.500-4.100-6.900 1-1.300 1.400-2.800.9-4.600a3 3 0 0 1 2.200-1Z"
 );

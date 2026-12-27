@@ -1,11 +1,38 @@
 "use client";
 
 import React from "react";
-import { SkullIcon } from "@/components/icons/PrisonIcons";
+import { JobIcon, SkullIcon } from "@/components/icons/PrisonIcons";
 import { JOBS, RECKON, RULES } from "@/game/rules";
 import type { PitView } from "@/game/types";
+import { Portrait } from "./Portrait";
 import { Ladder, useBeats } from "./parts";
 import { nameOf } from "./words";
+
+/** The one ending nobody saw coming. The whole screen is theirs. */
+function Hooked({ view, id }: { view: PitView; id: string }) {
+  const mine = id === view.me.id;
+  const look = view.players.find((p) => p.id === id)?.look ?? 0;
+  return (
+    <div className="absolute inset-0 overflow-hidden bg-pit-amber text-pit-void" role="status">
+      <div className="pit-hooked absolute left-[8vw] top-0 flex h-full w-[min(34vw,60vh)] flex-col items-center touch:left-1/2 touch:h-[52%] touch:w-[44vh] touch:-translate-x-1/2 land:left-[4vw] land:h-full land:w-[34vw] land:translate-x-0">
+        <span className="w-2 flex-1 bg-pit-void touch:w-1.5" aria-hidden="true" />
+        <JobIcon job="BAIT" className="-mb-[5vh] h-[20vh] w-[20vh] shrink-0 touch:h-[13vh] touch:w-[13vh] land:h-[20vh] land:w-[20vh]" />
+        <Portrait look={look} width={330} height={400} still={false} className="max-h-[58%] shrink-0" />
+      </div>
+      <div className="absolute right-[6vw] top-1/2 w-[50vw] -translate-y-1/2 touch:inset-x-5 touch:top-auto touch:bottom-[8vh] touch:w-auto touch:translate-y-0 touch:text-center land:bottom-auto land:left-[42vw] land:right-4 land:top-1/2 land:-translate-y-1/2 land:text-left">
+        <div className="pit-rise font-display text-[min(5vw,7vh)] uppercase leading-none touch:text-4xl" style={{ animationDelay: "0.5s" }}>
+          {mine ? "YOU WANTED THIS" : `${nameOf(view, id)} WANTED THIS`}
+        </div>
+        <div className="pit-slam pit-stencil mt-2 font-display text-[min(15vw,30vh)] uppercase leading-[0.9] touch:text-[24vw] land:text-[17vw]" style={{ animationDelay: "0.9s" }}>
+          THE BAIT
+        </div>
+        <div className="pit-rise mt-4 inline-block bg-pit-void px-5 pb-3 pt-2 font-display text-[min(6vw,8vh)] uppercase leading-none text-pit-amber touch:text-4xl" style={{ animationDelay: "1.6s" }}>
+          {mine ? "YOU WIN ALONE" : "WINS ALONE"}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** Follows RECKON to the millisecond. Until NAME_AT there is only the picture. */
 export function Reckoning({ view }: { view: PitView }) {
@@ -26,6 +53,9 @@ export function Reckoning({ view }: { view: PitView }) {
   const gone = view.snapped >= view.cables;
   const big = "font-display uppercase leading-none";
 
+  // For two seconds everybody believes they threw an innocent
+  if (report.hooked && thrown && beat >= 3) return <Hooked view={view} id={thrown.id} />;
+
   return (
     <>
       <div className="absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-pit-void via-pit-void/70 to-transparent" aria-hidden="true" />
@@ -43,7 +73,7 @@ export function Reckoning({ view }: { view: PitView }) {
                     >
                       {caught ? "GLUTTON" : "INNOCENT"}
                     </span>
-                    {job && (
+                    {job && !report.hooked && (
                       <span
                         className={`pit-rise pit-onscene ${big} text-[min(9vw,8vh)] ${goodThrow ? "text-pit-bone" : "text-pit-alarm"}`}
                         style={{ animationDelay: "0.8s" }}
