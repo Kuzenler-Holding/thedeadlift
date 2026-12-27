@@ -1478,6 +1478,7 @@ export function ConcreteCellCanvas({
                 engagePrompt,
                 engageLocked,
                 repTier: p.repTier,
+                shorted: p.alive && Boolean(p.shortedToday),
                 perfNow,
               }),
           });
@@ -3388,6 +3389,7 @@ function drawInmateCharacter(
     engagePrompt?: string | null;
     engageLocked?: boolean;
     repTier?: "CLEAN" | "SUSPECT" | "FLAGGED";
+    shorted?: boolean;
     perfNow?: number;
   }
 ): void {
@@ -3896,7 +3898,7 @@ function drawInmateCharacter(
         : opts.repTier === "SUSPECT"
           ? " [?]"
           : "";
-    const displayTag = `${opts.nickname}${repSuffix}`;
+    const displayTag = `${opts.nickname}${repSuffix}${opts.shorted ? " · NO PLATE" : ""}`;
     ctx.textAlign = "center";
     ctx.font = `700 ${Math.max(9, Math.round(10 * s))}px var(--font-mono), monospace`;
     const tagY = headY - (18.5 + 13 * (opts.labelLift ?? 0)) * s;
@@ -3904,9 +3906,7 @@ function drawInmateCharacter(
     ctx.fillText(displayTag, 1, tagY + 1);
     ctx.fillStyle = opts.isSelf
       ? "#b8c94a"
-      : opts.repTier === "FLAGGED" || opts.intimidated
-        ? "#c62828"
-        : opts.repTier === "SUSPECT"
+      : opts.shorted || opts.repTier === "SUSPECT" || opts.intimidated
           ? "#d4a72c"
           : "#e4e0d3";
     ctx.fillText(displayTag, 0, tagY);

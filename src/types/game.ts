@@ -200,6 +200,14 @@ export interface ClientPlayerView {
   attackGateReason?: string;
   frameUsed?: boolean;
   warrantUsedToday?: boolean;
+  // Rules V4 (DEC-023). Self only, except ledgerPoints which everyone sees once ENDED
+  accuseChargesLeft?: number;
+  accusedToday?: boolean;
+  /** Crime (RAVAGERS) or deed (ORDER) done today and not cancelled so far. */
+  scoringToday?: boolean;
+  ledgerPoints?: number;
+  /** Public: this inmate's plate was not sent today. */
+  shortedToday?: boolean;
 }
 
 export interface ClientFloorView {
@@ -301,6 +309,8 @@ export interface ClientRoomState {
   dossier?: ClientDossierRow[];
   // Additive V3 optional fields
   totalHostileActs?: number;
+  /** Pit Ledger (DEC-023): team points, refreshed only at blackout. */
+  ledger?: { order: number; ravagers: number };
   activePacts?: ClientPactView[];
   smugglerEnabled?: boolean;
   thermalEndsAt?: number | null;
@@ -346,5 +356,6 @@ export interface GameActions {
   respondPact?: (pactId: string, accept: boolean) => Promise<void>;
   frameDishes?: (dishIdA: string, dishIdB: string) => Promise<void>;
   issueWarrant?: () => Promise<void>;
+  accuse?: (targetPlayerId: string) => Promise<void>;
   setSmugglerEnabled?: (enabled: boolean) => Promise<void>;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import {
   GAME_CONFIG,
   GAME_TITLE,
@@ -8,7 +8,6 @@ import {
   formatDayCode,
   type AlignmentId,
   type SubRoleId,
-  getHostileTargets,
 } from "@/config/game";
 import type { ClientRoomState, GameActions, RoleId } from "@/types/game";
 import {
@@ -18,6 +17,8 @@ import {
   KeeperIcon,
   SkullIcon,
 } from "@/components/icons/PrisonIcons";
+import { DailyGoal, LedgerScore } from "@/components/hud/PitLedger";
+import { useFocusTrap } from "@/components/useFocusTrap";
 import { pitAudio } from "@/lib/audio";
 
 export interface ChapterCardOverlayProps {
@@ -70,17 +71,17 @@ function formatSubRoleLabel(subRole: SubRoleId): string {
 function getSubRoleBrief(subRole: SubRoleId): string {
   switch (subRole) {
     case "WITNESS":
-      return "Your CCTV PEEK also reports [STOLEN PLATES: 0 | 1+] without naming roles.";
+      return "Your camera peek also tells you whether plates were stolen.";
     case "ENFORCER":
-      return "Once per day issue a JUSTICE WARRANT strike (0 TRUST loss) on a FLAGGED suspect.";
+      return "Once a day, strike a FLAGGED suspect with a warrant at no cost to your trust.";
     case "HONEST_HAND":
       return "Eating your own plate or honoring a Pact restores bonus TRUST and ENERGY.";
     case "GLUTTON":
-      return "Stealing a rival's plate gives +15 extra ENERGY and halved TRUST drain.";
+      return "Stolen plates give you more energy and cost you less trust.";
     case "SABOTEUR":
-      return "Once per match trigger Plate Frame to swap owner labels on 2 uneaten dishes.";
+      return "Once a match, swap the name labels on two uneaten plates.";
     case "SCAVENGER":
-      return "Full win credit requires 2+ hostile acts (steals, frames, Pact breaks, ambushes, or hoards).";
+      return "You live off what others leave behind. Take it without being seen.";
     case "SMUGGLER":
       return "Keep the optional Contraband Cloche sealed to claim your secret delivery payout.";
   }
@@ -96,6 +97,9 @@ export function ChapterCardOverlay({
   now,
   busy,
 }: ChapterCardOverlayProps) {
+  const dossierRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(dossierRef, room.phase === "ENDED");
+
   if (
     room.phase !== "CHAPTER_CARD" &&
     room.phase !== "PURGE" &&
@@ -116,7 +120,6 @@ export function ChapterCardOverlay({
     const subRole = room.self.subRole;
     const role = room.self.role;
     const isSmuggler = role === "SMUGGLER" || subRole === "SMUGGLER";
-    const isGlutton = role === "GLUTTON";
     const isKeeper = role === "KEEPER";
     const shortcutEligible =
       room.totalCount >= GAME_CONFIG.SMUGGLER_SHORTCUT_MIN_PLAYERS;
@@ -168,11 +171,6 @@ export function ChapterCardOverlay({
               <p className="text-xs text-pit-bone leading-relaxed">
                 {getSubRoleBrief(subRole)}
               </p>
-              {alignment === "RAVAGERS" && (
-                <div className="text-[10px] uppercase tracking-wider text-pit-amber tabular-nums pt-0.5">
-                  QUOTA: {room.totalHostileActs ?? 0}/{getHostileTargets(room.totalCount, room.maxDays).dominance} TEAM · {room.self.hostileActs ?? 0}/2 SELF
-                </div>
-              )}
             </div>
           )}
 
@@ -190,20 +188,20 @@ export function ChapterCardOverlay({
             </div>
           )}
 
-          {room.self.alive && !alignment && isGlutton && (
-            <div className="inline-flex items-center gap-2 border border-pit-blood bg-pit-void px-4 py-1.5 font-mono text-xs uppercase text-pit-blood tabular-nums">
-              <GluttonIcon className="w-4 h-4 shrink-0" />
-              <span>
-                GLUTTON · QUOTA {GAME_CONFIG.GLUTTON_QUOTA}+ ({room.self.gluttonQuota ?? 0}/
-                {GAME_CONFIG.GLUTTON_QUOTA})
-              </span>
-            </div>
-          )}
-
           {room.self.alive && !alignment && isKeeper && (
             <div className="inline-flex items-center gap-2 border border-pit-signal bg-pit-void px-4 py-1.5 font-mono text-xs uppercase text-pit-signal tabular-nums">
               <KeeperIcon className="w-4 h-4 shrink-0" />
               <span>KEEPER · CCTV CODE CHECK</span>
+            </div>
+          )}
+
+          {room.ledger && (
+            <div className="flex flex-col items-center gap-1">
+              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-pit-stencil tabular-nums">
+                {room.day > 1 ? `Score after ${formatDayCode(room.day - 1)}` : "Score"}
+              </span>
+              <LedgerScore ledger={room.ledger} />
+              <DailyGoal self={room.self} />
             </div>
           )}
 
@@ -221,7 +219,7 @@ export function ChapterCardOverlay({
   // Gas Blackout: Keep the 2D concrete cell visible underneath as sedation gas floods it!
   if (room.phase === "PURGE") {
     return (
-      <div className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center pt-20 sm:pt-24 px-4">
+      <div className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center pt-48 lg:pt-32 px-4">
         <div className="text-center space-y-1 bg-pit-void/90 border-y border-pit-blood/80 px-6 sm:px-10 py-2.5">
           <div
             className="font-display text-4xl sm:text-6xl uppercase tracking-wider text-pit-blood animate-pulse leading-none"
@@ -286,10 +284,26 @@ export function ChapterCardOverlay({
   const formattedTags = (room.winnerTags ?? [])
     .filter((tag) => !/_WIN$|^HOSTILE_ACTS|^ALL_DEAD$/.test(tag))
     .map((tag) => tag.replaceAll("_", " "));
-  const totalHostileActs = room.totalHostileActs ?? 0;
+  const order = room.ledger?.order ?? 0;
+  const ravagers = room.ledger?.ravagers ?? 0;
+  const verdictLine =
+    room.winnerType === "RAVAGERS_WIN"
+      ? "Head for head, the Ravagers got away with more than the Order did right."
+      : room.winnerType === "ORDER_WIN"
+        ? ravagersTotal > 0 && ravagersAlive === 0
+          ? "No Ravager lived to see the end."
+          : "Head for head, the Order did at least as much right as the Ravagers got away with."
+        : room.winnerType === "ALL_DEAD"
+          ? "Nobody walked out, so neither side takes the pit."
+          : room.winnerType === "LAST_ALIVE"
+            ? "Only one inmate was left breathing."
+            : room.winnerType === "SMUGGLER"
+              ? "The sealed tray made it through."
+              : null;
 
   return (
     <div
+      ref={dossierRef}
       role="dialog"
       aria-modal="true"
       aria-label="Match results"
@@ -305,18 +319,26 @@ export function ChapterCardOverlay({
             {headline}
           </h1>
 
-          {/* V3 Match Totals & Faction Split */}
+          {room.ledger && (
+            <div className="flex justify-center pt-1">
+              <span className="border border-pit-border px-3 py-1">
+                <LedgerScore ledger={room.ledger} />
+              </span>
+            </div>
+          )}
+          {verdictLine && (
+            <p className="mx-auto max-w-md font-mono text-[12px] leading-snug text-pit-bone">
+              {verdictLine}
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-center gap-3 pt-0.5 font-mono text-[11px] uppercase tabular-nums">
-            <span className="border border-pit-amber/80 px-2 py-0.5 text-pit-amber">
-              TOTAL HOSTILE ACTS: {totalHostileActs}
-            </span>
             {hasAlignments && (
               <>
                 <span className="border border-pit-signal/70 px-2 py-0.5 text-pit-signal">
-                  ORDER {orderAlive}/{orderTotal}
+                  ORDER {orderAlive}/{orderTotal} ALIVE
                 </span>
                 <span className="border border-pit-blood bg-pit-blood px-2 py-0.5 text-pit-bone">
-                  RAVAGERS {ravagersAlive}/{ravagersTotal}
+                  RAVAGERS {ravagersAlive}/{ravagersTotal} ALIVE
                 </span>
               </>
             )}
@@ -417,6 +439,11 @@ export function ChapterCardOverlay({
                 </div>
 
                 <div className="flex items-center gap-3 tabular-nums shrink-0 text-[11px]">
+                  {p.ledgerPoints !== undefined && (
+                    <span className="text-pit-amber font-bold whitespace-nowrap">
+                      {p.ledgerPoints} {p.ledgerPoints === 1 ? "DAY" : "DAYS"} SCORED
+                    </span>
+                  )}
                   {score !== undefined && (
                     <span className="text-pit-stencil hidden sm:inline">
                       {score} PTS

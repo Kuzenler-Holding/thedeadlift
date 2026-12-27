@@ -66,6 +66,16 @@ export const GAME_CONFIG = {
   BUNK_REST_ENERGY: 15,
   BUNK_REST_CAP: 75,
   SCRAPE_HUNGER_GAIN: 10,
+  // Pit Ledger, accusations and short rations (specs/RULES_V4_FAIR_PLAY.md)
+  LEDGER_EASE: 1,
+  LEDGER_RAVAGER_PAYOUT_DAYS: 2,
+  LEDGER_ORDER_PAYOUT_DAYS: 1,
+  ACCUSE_CHARGES: 2,
+  ACCUSE_RIGHT_TRUST: 10,
+  ACCUSE_WRONG_TRUST: 15,
+  /** Share of living inmates whose plate is not sent, by day (last value repeats). */
+  SHORT_RATION_PCT: [0, 0.12, 0.2, 0.25, 0.25] as readonly number[],
+  SHORT_SCRAPE_BONUS: 10,
   SCRAPE_CROWBAR_BONUS: 5,
   SCRAPE_PANIC_GAIN: 8,
   PASS_RATION_PANIC_RELIEF: 15,
@@ -653,44 +663,6 @@ export function getTablePerimeterSpot(
 
 // ---------------------------------------------------------------------------
 // Hostile-act targets (RAVAGERS win condition, DEC-020)
-// ---------------------------------------------------------------------------
-
-// Calibrated against 5-day bot matches (`npm run sim`).
-/** Team hostile acts per starting RAVAGER needed to win while they hold parity. */
-export const HOSTILE_PARITY_PER_RAVAGER = 6;
-/** Team hostile acts per starting RAVAGER that wins even without parity. */
-export const HOSTILE_DOMINANCE_PER_RAVAGER = 8;
-/** Subtracted from the RAVAGER head count: small cells steal less per head. */
-export const HOSTILE_RAVAGER_OFFSET = 0.5;
-/** Match length the rates are written for. */
-export const HOSTILE_BASE_DAYS = 5;
-/**
- * Share of `maxDays / HOSTILE_BASE_DAYS - 1` added to the targets. Below 1
- * because deaths leave fewer thieves on the later days of long matches.
- */
-export const HOSTILE_DAY_SCALING = 0.1;
-
-export function getHostileTargets(
-  totalPlayers: number,
-  maxDays: number
-): { parity: number; dominance: number } {
-  const ravagers = Math.floor(totalPlayers / 2) - HOSTILE_RAVAGER_OFFSET;
-  const days = 1 + (maxDays / HOSTILE_BASE_DAYS - 1) * HOSTILE_DAY_SCALING;
-  const target = (perRavager: number) =>
-    Math.max(1, Math.ceil(ravagers * perRavager * days - 1e-9));
-  return {
-    parity: target(HOSTILE_PARITY_PER_RAVAGER),
-    dominance: target(HOSTILE_DOMINANCE_PER_RAVAGER),
-  };
-}
-
-/** Only RAVAGERS' acts feed the team total: ORDER theft never helps them win. */
-export function teamHostileGain(alignment: AlignmentId | undefined): 0 | 1 {
-  return alignment === "RAVAGERS" ? 1 : 0;
-}
-
-// ---------------------------------------------------------------------------
-// Secret isolation
 // ---------------------------------------------------------------------------
 
 // What OTHER inmates may read in `lastAction`: covert acts, theft, poison state

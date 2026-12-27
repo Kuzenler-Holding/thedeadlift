@@ -14,9 +14,7 @@ import {
   GAME_CONFIG,
   generateCircularBanquet,
   generateRoomCode,
-  getHostileTargets,
   projectPublicLastAction,
-  teamHostileGain,
   getTablePerimeterSpot,
   LOADOUT_ITEMS,
   QUICK_PINGS,
@@ -40,6 +38,15 @@ import {
   type TableDishOwner,
   type ThermalMode,
 } from "@/config/game";
+import {
+  accusationOutcome,
+  accusationText,
+  isScoringToday,
+  ledgerWinner,
+  selectShorted,
+  settleLedger,
+  witnessedThieves,
+} from "./rules";
 import type {
   ClientCctvView,
   ClientDossierRow,
@@ -168,6 +175,16 @@ interface LocalPlayer {
   stolenFromCount: number;
   frameUsed: boolean;
   warrantUsedToday: boolean;
+  // Rules V4 (DEC-023)
+  crimeToday: boolean;
+  deedToday: boolean;
+  caughtToday: boolean;
+  stoleToday: boolean;
+  accusedToday: boolean;
+  ledgerPoints: number;
+  accuseChargesLeft: number;
+  shortedToday: boolean;
+  timesShorted: number;
 }
 
 interface LocalEvent {
@@ -250,9 +267,9 @@ interface LocalRoomData {
   cctvPeeks: LocalCctvPeek[];
   hallucinations: LocalHallucination[];
   // Additive V3 fields
-  totalHostileActs: number;
-  /** Snapshot shown to players; moves only at the gas blackout. */
-  publicHostileActs: number;
+  /** Pit Ledger team points, banked at blackout. */
+  ledgerOrder: number;
+  ledgerRavagers: number;
   smugglerEnabled: boolean;
   activePacts: LocalPact[];
 }
@@ -666,6 +683,32 @@ function gradeFromScore(score: number): RankGrade {
   return "F";
 }
 
+/** Daily Pit Ledger flags, cleared at day start. */
+function freshDayLedgerFields() {
+  return {
+    crimeToday: false,
+    deedToday: false,
+    caughtToday: false,
+    stoleToday: false,
+    accusedToday: false,
+  };
+}
+
+/**
+ * Banks one point per living inmate who scored, then clears the crime/deed
+ * flags, so settling the same day twice changes nothing.
+ */
+function settleLedgerForRoom(room: LocalRoomData): void {
+  const settled = settleLedger(room.players);
+  for (const p of settled.scorers) p.ledgerPoints += 1;
+  for (const p of room.players) {
+    p.crimeToday = false;
+    p.deedToday = false;
+  }
+  room.ledgerOrder += settled.order;
+  room.ledgerRavagers += settled.ravagers;
+}
+
 function createFreshPlayer(
   base: Pick<
     LocalPlayer,
@@ -723,6 +766,11 @@ function createFreshPlayer(
     stolenFromCount: 0,
     frameUsed: false,
     warrantUsedToday: false,
+    ...freshDayLedgerFields(),
+    ledgerPoints: 0,
+    accuseChargesLeft: GAME_CONFIG.ACCUSE_CHARGES,
+    shortedToday: false,
+    timesShorted: 0,
   };
 }
 
@@ -803,7 +851,7 @@ function buildDailyDishesAndManifest(
   manifest: LocalManifestEntry[];
   rationsTotal: number;
 } {
-  const ordered = buildOrderedDishOwners(alive);
+  const ordered = buildOrderedDishOwners(alive.filter((p) => !p.shortedToday));
   const owners: TableDishOwner<string>[] = ordered.map((p, i) => ({
     id: p.id,
     label: p.nickname,
@@ -962,6 +1010,14 @@ function applyDishTheftSideEffects(
   const caughtOnCctv = watchers.length > 0;
   const thiefFlagged = isSoloTheft || caughtOnCctv;
 
+  thief.stoleToday = true;
+  thief.crimeToday = true;
+  if (thiefFlagged) thief.caughtToday = true;
+  for (const pk of watchers) {
+    const viewer = room.players.find((p) => p.id === pk.viewerId);
+    if (viewer) viewer.deedToday = true;
+  }
+
   pushEvent(room, {
     day: room.day,
     type: "ALARM",
@@ -1033,6 +1089,10 @@ function flagThievesCaughtOnCctv(
     );
     if (!thief) continue;
     stolenCount += 1;
+    // Camera proof: the thief's day is void, the watcher has done a deed
+    thief.caughtToday = true;
+    const viewer = room.players.find((p) => p.id === viewerId);
+    if (viewer) viewer.deedToday = true;
     if (thief.repTier !== "FLAGGED") {
       thief.repTier = "FLAGGED";
       pushEvent(room, {
@@ -1253,33 +1313,34 @@ function evaluateEndOutcomes(
   const alivePlayers = players.filter((p) => p.alive);
   const aliveOrder = alivePlayers.filter((p) => p.alignment === "ORDER").length;
   const aliveRavagers = alivePlayers.filter((p) => p.alignment === "RAVAGERS").length;
-  const totalHostileActs = room.totalHostileActs;
-  const targets = getHostileTargets(totalPlayers, room.maxDays);
+  const { ledgerOrder, ledgerRavagers } = room;
   const winnerTags: string[] = [];
   let finalWinnerType: WinnerType = winnerType;
 
   if (winnerType === "SURVIVORS") {
     if (alivePlayers.length === 0) {
       finalWinnerType = "ALL_DEAD";
-    } else if (
-      aliveRavagers > 0 &&
-      totalHostileActs >= targets.parity &&
-      (aliveRavagers >= aliveOrder || totalHostileActs >= targets.dominance)
-    ) {
-      finalWinnerType = "RAVAGERS_WIN";
     } else {
-      finalWinnerType = "ORDER_WIN";
+      const ravagerMembers = room.players.filter((p) => p.alignment === "RAVAGERS").length;
+      finalWinnerType = ledgerWinner({
+        orderPoints: ledgerOrder,
+        ravagerPoints: ledgerRavagers,
+        orderMembers: totalPlayers - ravagerMembers,
+        ravagerMembers,
+        aliveRavagers,
+      });
     }
   }
 
   if (finalWinnerType === "ORDER_WIN" || finalWinnerType === "RAVAGERS_WIN") {
     winnerTags.push(finalWinnerType);
-    winnerTags.push(`HOSTILE_ACTS:${totalHostileActs}`);
   }
 
   const outcomes = new Map<string, ComputedDossier>();
   for (const p of players) {
     const st = p.stats;
+    const ledgerPoints = p.ledgerPoints;
+
     let bonus = 0;
     let isWinner = false;
     let statusLabel = p.alive ? "SURVIVED" : "ELIMINATED";
@@ -1309,34 +1370,30 @@ function evaluateEndOutcomes(
       }
     } else if (finalWinnerType === "ORDER_WIN") {
       if (p.alignment === "ORDER") {
-        if (p.unprovokedStrikes === 0) {
+        if (p.unprovokedStrikes > 0) {
+          statusLabel = p.alive ? "ORDER // UNPROVOKED" : "ELIMINATED";
+        } else if (ledgerPoints < GAME_CONFIG.LEDGER_ORDER_PAYOUT_DAYS) {
+          statusLabel = p.alive ? "NO DEED DONE" : "ELIMINATED";
+        } else {
           bonus = p.alive ? 350 : 200;
           isWinner = true;
           statusLabel = p.alive ? "ORDER KEPT" : "FALLEN ORDER";
-        } else {
-          bonus = 0;
-          isWinner = false;
-          statusLabel = p.alive ? "ORDER // UNPROVOKED" : "ELIMINATED";
         }
       } else {
-        bonus = 40 * p.hostileActs;
-        isWinner = false;
+        bonus = 40 * ledgerPoints;
         statusLabel = p.alive ? "CONTAINED" : "ELIMINATED";
       }
     } else if (finalWinnerType === "RAVAGERS_WIN") {
       if (p.alignment === "RAVAGERS") {
-        if (p.hostileActs >= 2) {
+        if (ledgerPoints >= GAME_CONFIG.LEDGER_RAVAGER_PAYOUT_DAYS) {
           bonus = p.alive ? 450 : 250;
           isWinner = true;
-          statusLabel = p.alive ? "RAVAGER VICTORY" : "HOSTILE QUOTA MET";
+          statusLabel = p.alive ? "RAVAGER VICTORY" : "FALLEN RAVAGER";
         } else {
-          bonus = 50 * p.hostileActs;
-          isWinner = false;
-          statusLabel = p.alive ? "QUOTA MISSED" : "ELIMINATED";
+          bonus = 50 * ledgerPoints;
+          statusLabel = p.alive ? "TOO FEW CLEAN CRIMES" : "ELIMINATED";
         }
       } else {
-        bonus = 0;
-        isWinner = false;
         statusLabel = p.alive ? "OVERRUN" : "ELIMINATED";
       }
     } else if (finalWinnerType === "GLUTTON_DOMINANT") {
@@ -1394,9 +1451,11 @@ function evaluateEndOutcomes(
     const lone = alivePlayers[0];
     summary = `${lone?.nickname ?? "UNKNOWN"} IS THE LAST INMATE BREATHING IN THE CONCRETE PIT.`;
   } else if (finalWinnerType === "RAVAGERS_WIN") {
-    summary = `RAVAGERS TAKE THE PIT // ${aliveRavagers}V${aliveOrder} ALIVE, ${totalHostileActs}/${targets.parity} HOSTILE ACTS (${formatDayCode(room.day)}).`;
+    summary = `THE RAVAGERS OUTPLAYED THE ORDER. LEDGER: RAVAGERS ${ledgerRavagers}, ORDER ${ledgerOrder} (${formatDayCode(room.day)}).`;
+  } else if (aliveRavagers === 0) {
+    summary = `THE ORDER HOLDS THE PIT. NO RAVAGER SURVIVED (${formatDayCode(room.day)}).`;
   } else {
-    summary = `THE ORDER HOLDS THE PIT // ${aliveOrder}V${aliveRavagers} ALIVE, ${totalHostileActs}/${targets.parity} HOSTILE ACTS (${formatDayCode(room.day)}).`;
+    summary = `THE ORDER HOLDS THE PIT. LEDGER: ORDER ${ledgerOrder}, RAVAGERS ${ledgerRavagers} (${formatDayCode(room.day)}).`;
   }
 
   return {
@@ -1413,6 +1472,8 @@ function finalizeMatch(
   now: number,
   overrideToken?: number
 ): void {
+  // Bank the last day before the winner is judged
+  settleLedgerForRoom(room);
   const result = evaluateEndOutcomes(room, winnerType);
   for (const p of room.players) {
     const o = result.outcomes.get(p.id);
@@ -1569,6 +1630,7 @@ function executePassRationDownCore(
   }
   const recipient = below[0];
   player.pocketRations -= 1;
+  player.deedToday = true;
   player.panic = clamp(
     player.panic - GAME_CONFIG.PASS_RATION_PANIC_RELIEF,
     0,
@@ -1883,11 +1945,11 @@ function executeFrameDishesCore(
   player.energy = clamp(player.energy - GAME_CONFIG.ENERGY_COST_LACE, 0, GAME_CONFIG.MAX_ENERGY);
   player.frameUsed = true;
   player.hostileActs += 1;
+  player.crimeToday = true;
   player.codeBroken = true;
   player.pose = "EAT";
   player.poseUntil = now + 700;
   player.lastAction = "TENDED PLATES";
-  room.totalHostileActs += teamHostileGain(player.alignment);
 
   pushEvent(room, {
     day: room.day,
@@ -1933,6 +1995,7 @@ function executeIssueWarrantCore(
   const melee = pickLocalMeleeSpot(cellmate);
   addBloodyFloor(room, player.floor);
   player.warrantUsedToday = true;
+  player.deedToday = true;
   player.stats.damageDealt += GAME_CONFIG.CROWBAR_DAMAGE;
   player.lastAction = "JUSTICE WARRANT";
   player.posX = melee.x;
@@ -1967,6 +2030,44 @@ function executeIssueWarrantCore(
   );
   cellmate.lastAction = `WARRANTED (-${GAME_CONFIG.CROWBAR_DAMAGE} HP)`;
   return false;
+}
+
+/** Accuse an inmate of taking a plate today. */
+function executeAccuseCore(
+  room: LocalRoomData,
+  accuser: LocalPlayer,
+  target: LocalPlayer | undefined,
+  now: number
+): boolean {
+  if (room.phase !== "LOCKDOWN") {
+    throw new Error("YOU CAN ONLY ACCUSE DURING LOCKDOWN");
+  }
+  if (!accuser.alive) throw new Error("THE DEAD CANNOT ACCUSE");
+  if (!target) throw new Error("NO SUCH INMATE");
+  if (target.id === accuser.id) throw new Error("YOU CANNOT ACCUSE YOURSELF");
+  if (!target.alive) throw new Error("THAT INMATE IS DEAD");
+  if (now < accuser.restrainedUntil) throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
+  if (accuser.accusedToday) throw new Error("ONE ACCUSATION PER DAY");
+  if (accuser.accuseChargesLeft <= 0) throw new Error("NO ACCUSATIONS LEFT");
+
+  const { right, accuserTrustDelta } = accusationOutcome(target.stoleToday);
+  accuser.accusedToday = true;
+  accuser.accuseChargesLeft -= 1;
+  accuser.trust = clamp(accuser.trust + accuserTrustDelta, 0, GAME_CONFIG.MAX_TRUST);
+  if (right) {
+    accuser.deedToday = true;
+    target.repTier = "FLAGGED";
+    target.caughtToday = true;
+  } else if (accuser.repTier === "CLEAN") {
+    accuser.repTier = "SUSPECT";
+  }
+  pushEvent(room, {
+    day: room.day,
+    type: "ALARM",
+    text: accusationText(accuser.nickname, target.nickname, right),
+    createdAt: now,
+  });
+  return right;
 }
 
 function evaluateActivePactsAtPurge(room: LocalRoomData, now: number): void {
@@ -2032,6 +2133,8 @@ function evaluateActivePactsAtPurge(room: LocalRoomData, now: number): void {
           0,
           GAME_CONFIG.MAX_TRUST
         );
+        // Only the one who kept their word did a deed; asking costs nothing
+        if (participant.id === toP.id) participant.deedToday = true;
         participant.energy = clamp(
           participant.energy + 10,
           0,
@@ -2049,7 +2152,7 @@ function evaluateActivePactsAtPurge(room: LocalRoomData, now: number): void {
       }
     } else {
       nextPacts.push({ ...pact, status: "BROKEN" });
-      room.totalHostileActs += teamHostileGain(toP.alignment);
+      toP.caughtToday = true;
       toP.trust = clamp(
         toP.trust - GAME_CONFIG.TRUST_BREAK_PACT,
         0,
@@ -2082,7 +2185,8 @@ function processBotPacts(
   for (const pact of pendingForBots) {
     const targetBot = bots.find((b) => b.id === pact.toId && b.alive);
     if (!targetBot) continue;
-    const acceptChance = targetBot.alignment === "ORDER" ? 0.78 : 0.62;
+    // A broken promise voids a RAVAGER's day, so they rarely give one
+    const acceptChance = targetBot.alignment === "ORDER" ? 0.78 : 0.3;
     try {
       executeRespondPactCore(room, targetBot, pact.id, Math.random() < acceptChance, now);
     } catch {
@@ -2096,7 +2200,7 @@ function processBotPacts(
     if (!bot.alive || bot.floor <= 0 || now < bot.restrainedUntil) continue;
     if (bot.energy < 25) continue;
     if (room.activePacts.some((p) => p.day === room.day && p.fromId === bot.id)) continue;
-    if (Math.random() > 0.28) continue;
+    if (Math.random() > 0.3) continue;
 
     const adj = room.players.filter(
       (p) => p.alive && p.id !== bot.id && Math.abs(p.floor - bot.floor) === 1
@@ -2149,6 +2253,8 @@ function resolveThermalForPlayer(
     if (recipient) {
       recipient.pocketRations += 1;
       player.stats.rationsShared += 1;
+      // Lowering food by choice is a deed; a timed-out dump is not
+      if (!isAutoTimeout) player.deedToday = true;
       pushEvent(room, {
         day: room.day,
         type: "SYSTEM",
@@ -2216,7 +2322,7 @@ function resolveThermalForPlayer(
     player.weightPenalty = true;
     player.repTier = "FLAGGED";
     player.hostileActs += 1;
-    room.totalHostileActs += teamHostileGain(player.alignment);
+    player.crimeToday = true;
     if (player.subRole === "GLUTTON" || player.role === "GLUTTON") {
       player.gluttonQuota += 1;
     }
@@ -2404,6 +2510,12 @@ function projectClientRoomState(
       attackGateReason: isSelf
         ? (selfAttackGate?.reason ?? "NO TARGET")
         : undefined,
+      // Rules V4: own progress only until ENDED; a short plate is public
+      accuseChargesLeft: isSelf || revealAllRoles ? p.accuseChargesLeft : undefined,
+      accusedToday: isSelf || revealAllRoles ? p.accusedToday : undefined,
+      scoringToday: isSelf || revealAllRoles ? isScoringToday(p) : undefined,
+      ledgerPoints: isSelf || revealAllRoles ? p.ledgerPoints : undefined,
+      shortedToday: p.shortedToday,
       frameUsed: isSelf || revealAllRoles ? p.frameUsed : undefined,
       warrantUsedToday: isSelf || revealAllRoles ? p.warrantUsedToday : undefined,
     };
@@ -2765,7 +2877,8 @@ function projectClientRoomState(
         itemCategory: isDrinkDish(d) ? "DRINK" : "FOOD",
         energyGain: d.energyGain,
         trustDelta: d.trustDelta,
-        effectivePotencyPct: isDrinkDish(d) ? drinkPotencyPct : 100,
+        effectivePotencyPct:
+          isDrinkDish(d) && !selfDoc.shortedToday ? drinkPotencyPct : 100,
       })),
     },
     events: events.slice(-40),
@@ -2778,14 +2891,30 @@ function projectClientRoomState(
     thermalMode: getThermalMode(room.day || 1),
     winnerTags: revealAllRoles ? room.winnerTags : undefined,
     dossier,
-    totalHostileActs: revealAllRoles
-      ? room.totalHostileActs
-      : room.publicHostileActs,
+    ledger: { order: room.ledgerOrder, ravagers: room.ledgerRavagers },
     activePacts: visiblePacts,
     smugglerEnabled: room.smugglerEnabled,
     thermalEndsAt: room.thermalEndsAt ?? null,
   };
 }
+
+/** Rule internals, exposed so tests can stage situations the UI cannot. */
+export const localRulesForTests = {
+  createFreshPlayer,
+  applyDishTheftSideEffects,
+  flagThievesCaughtOnCctv,
+  executeAccuseCore,
+  executePassRationDownCore,
+  executeFrameDishesCore,
+  executeIssueWarrantCore,
+  resolveThermalForPlayer,
+  evaluateActivePactsAtPurge,
+  settleLedgerForRoom,
+  evaluateEndOutcomes,
+  finalizeMatch,
+  buildDailyDishesAndManifest,
+};
+export type LocalRulesRoom = LocalRoomData;
 
 export function useLocalGameSession(): UseGameSessionResult {
   const roomRef = useRef<LocalRoomData | null>(null);
@@ -2945,7 +3074,7 @@ export function useLocalGameSession(): UseGameSessionResult {
         const aliveBots = room.players.filter(
           (p) => p.isBot && p.alive && p.floor > 0
         );
-        processBotPacts(room, aliveBots, now, 2);
+        processBotPacts(room, aliveBots, now, aliveBots.length);
         const anyMarked = room.players.some(
           (p) => p.alive && (p.repTier === "FLAGGED" || p.scar || p.bloodStained)
         );
@@ -3021,7 +3150,7 @@ export function useLocalGameSession(): UseGameSessionResult {
         const waitingBots = room.players.filter(
           (p) => p.isBot && p.alive && p.floor > 0 && p.floor !== room.slabFloor
         );
-        processBotPacts(room, waitingBots, now, 1);
+        processBotPacts(room, waitingBots, now, 0);
 
         for (const wb of waitingBots) {
           if (
@@ -3283,7 +3412,7 @@ export function useLocalGameSession(): UseGameSessionResult {
               }
               if (gate.isAmbush) {
                 bot.hostileActs += 1;
-                room.totalHostileActs += teamHostileGain(bot.alignment);
+                bot.crimeToday = true;
                 bot.bloodStained = true;
                 bot.repTier = "FLAGGED";
                 addBloodyFloor(room, bot.floor);
@@ -3385,8 +3514,9 @@ if (vicHp <= 0) {
           ) {
             const drank = consumeLocalBotTableDish(room, bot, "DRINK");
             if (drank.dish) {
-              const potency =
-                calcDrinkPotencyPct(room.slabFloor, room.totalFloors) / 100;
+              const potency = bot.shortedToday
+              ? 1
+              : calcDrinkPotencyPct(room.slabFloor, room.totalFloors) / 100;
               const enrGain = Math.round((drank.dish.energyGain ?? 0) * potency);
               const hpGain = Math.round((drank.dish.hpGain ?? 0) * potency);
               const trGain = Math.round((drank.dish.trustDelta ?? 0) * potency);
@@ -3410,7 +3540,13 @@ if (vicHp <= 0) {
           // 2b. V3 Circular Banquet plate choice
           const isGlutton = bot.subRole === "GLUTTON" || bot.role === "GLUTTON";
           const isRavager = bot.alignment === "RAVAGERS";
-          const needsHostileQuota = isRavager && bot.hostileActs < 2;
+          // Ravagers mind their cellmates: a seen theft can be accused, a solo one is proof
+          const hasCellmate = room.players.some(
+            (p) => p.alive && p.id !== bot.id && p.floor === bot.floor
+          );
+          const someoneBelow = room.players.some(
+            (p) => p.alive && p.floor === bot.floor + 1
+          );
           const ownPlateOnSlab = room.tableDishes.some(
             (d) => !d.eaten && !isDrinkDish(d) && d.ownerId === bot.id
           );
@@ -3422,13 +3558,22 @@ if (vicHp <= 0) {
             (d) => !d.eaten && !isDrinkDish(d) && !d.ownerId
           );
 
+          // Set a plate aside: to lower it (deed, or a RAVAGER's bluff) or to seal it
+          const stashOwn =
+            ownPlateOnSlab &&
+            !bot.pendingThermal &&
+            room.rationsRemaining > 0 &&
+            (isRavager
+              ? !bot.crimeToday && bot.hp > 40 && Math.random() < 0.9
+              : someoneBelow && bot.hunger >= 60 && Math.random() < 0.4);
+          const wantsSteal =
+            isRavager &&
+            !bot.crimeToday &&
+            Math.random() < (!hasCellmate ? 0.1 : isGlutton ? 0.5 : 0.35);
+
           let eatMode: "OWN" | "RIVAL" | "FOOD_ANY" | null = null;
-          if (bot.hunger < GAME_CONFIG.MAX_HUNGER) {
-            if (
-              isRavager &&
-              rivalPlateOnSlab &&
-              (isGlutton || needsHostileQuota || Math.random() < 0.55)
-            ) {
+          if (!stashOwn && bot.hunger < GAME_CONFIG.MAX_HUNGER) {
+            if (isRavager && rivalPlateOnSlab && wantsSteal) {
               eatMode = "RIVAL";
             } else if (ownPlateOnSlab) {
               eatMode = "OWN";
@@ -3487,7 +3632,6 @@ if (vicHp <= 0) {
                   : -GAME_CONFIG.TRUST_STEAL_PENALTY;
                 bot.codeBroken = true;
                 bot.hostileActs += 1;
-                room.totalHostileActs += teamHostileGain(bot.alignment);
                 if (isGlutton) bot.gluttonQuota += 1;
                 bot.lastAction = "ATE RIVAL DISH";
               } else {
@@ -3537,17 +3681,18 @@ if (vicHp <= 0) {
               }
             }
           } else if (
-            room.rationsRemaining > 1 &&
-            !bot.pendingThermal &&
-            isRavager &&
-            bot.hp > 45 &&
-            bot.pocketRations === 0 &&
-            Math.random() < (isGlutton ? 0.35 : 0.14)
+            stashOwn ||
+            (room.rationsRemaining > 1 &&
+              !bot.pendingThermal &&
+              isRavager &&
+              bot.hp > 45 &&
+              bot.pocketRations === 0 &&
+              Math.random() < (isGlutton ? 0.35 : 0.1))
           ) {
             const { dish, index, dishPoisoned } = consumeLocalBotTableDish(
               room,
               bot,
-              "RIVAL"
+              stashOwn ? "OWN" : "RIVAL"
             );
             if (dish && index !== -1) {
               const globalPoisoned = room.poisonedNextRation;
@@ -3603,7 +3748,10 @@ if (vicHp <= 0) {
               bot.item === "CROWBAR" && bot.itemChargesLeft > 0
                 ? GAME_CONFIG.SCRAPE_CROWBAR_BONUS
                 : 0;
-            const hungerGain = GAME_CONFIG.SCRAPE_HUNGER_GAIN + crowbarBonus;
+            const hungerGain =
+              GAME_CONFIG.SCRAPE_HUNGER_GAIN +
+              crowbarBonus +
+              (bot.shortedToday ? GAME_CONFIG.SHORT_SCRAPE_BONUS : 0);
             const scrapeSpot = getTablePerimeterSpot(0, 0.45);
             room.scrapedFloor = bot.floor;
             bot.hunger = clamp(
@@ -3698,7 +3846,19 @@ if (vicHp <= 0) {
 
         if (bot.pendingThermal) {
           let choice: ThermalChoice = "DUMP";
-          if (
+          const canLower = room.players.some(
+            (p) => p.alive && p.floor === bot.floor + 1
+          );
+          if (bot.alignment === "RAVAGERS" && !bot.crimeToday && bot.hp > 35) {
+            choice = "SEAL";
+          } else if (
+            bot.alignment === "ORDER" &&
+            canLower &&
+            !bot.deedToday &&
+            bot.hunger >= 45
+          ) {
+            choice = "DUMP";
+          } else if (
             (bot.subRole === "GLUTTON" || bot.role === "GLUTTON") &&
             bot.gluttonQuota < GAME_CONFIG.GLUTTON_QUOTA &&
             bot.hp > 20
@@ -3724,6 +3884,25 @@ if (vicHp <= 0) {
             return;
           }
           if (!bot.alive) continue;
+        }
+
+        // Accuse a cellmate seen taking a plate (never reads anyone's side)
+        if (
+          !bot.accusedToday &&
+          bot.accuseChargesLeft > 0 &&
+          now >= bot.restrainedUntil
+        ) {
+          const cameraProof = room.events
+            .filter((e) => e.day === room.day && e.visibleOnlyTo === bot.id)
+            .map((e) => e.text);
+          const seen = witnessedThieves(room.tableDishes, bot, cameraProof);
+          const suspects = room.players.filter(
+            (p) => p.alive && p.id !== bot.id && seen.has(p.nickname)
+          );
+          const chance = bot.alignment === "ORDER" ? 0.85 : 0.2;
+          if (suspects.length > 0 && Math.random() < chance) {
+            executeAccuseCore(room, bot, pick(suspects), now);
+          }
         }
 
         if (bot.pocketRations > 0 && bot.hunger <= 55 && now >= bot.restrainedUntil) {
@@ -3969,7 +4148,7 @@ if (vicHp <= 0) {
               }
               if (crowbarGate.isAmbush) {
                 bot.hostileActs += 1;
-                room.totalHostileActs += teamHostileGain(bot.alignment);
+                bot.crimeToday = true;
               }
               if (markBlood) {
                 bot.bloodStained = true;
@@ -4074,7 +4253,7 @@ if (vicHp <= 0) {
               }
               if (brawlGate.isAmbush) {
                 bot.hostileActs += 1;
-                room.totalHostileActs += teamHostileGain(bot.alignment);
+                bot.crimeToday = true;
               }
               if (markBlood) {
                 bot.bloodStained = true;
@@ -4580,7 +4759,8 @@ if (vicHp <= 0) {
 
         room.phase = "PURGE";
         room.phaseToken = nextToken;
-        room.publicHostileActs = room.totalHostileActs;
+        // Blackout: the day's points are banked (whoever just died scores none)
+        settleLedgerForRoom(room);
         room.thermalEndsAt = null;
         room.lockdownOriginalEndsAt = null;
         room.readyPlayerIds = [];
@@ -4678,6 +4858,13 @@ if (vicHp <= 0) {
         room.activePacts = room.activePacts.filter(
           (p) => p.status === "HONORED" || p.status === "BROKEN"
         );
+
+        const shorted = new Set(selectShorted(alive, room.day));
+        for (const p of alive) {
+          Object.assign(p, freshDayLedgerFields());
+          p.shortedToday = shorted.has(p);
+          if (p.shortedToday) p.timesShorted += 1;
+        }
 
         const {
           tableDishes: nextDishes,
@@ -4800,8 +4987,8 @@ if (vicHp <= 0) {
           messages: [],
           cctvPeeks: [],
           hallucinations: [],
-          totalHostileActs: 0,
-          publicHostileActs: 0,
+          ledgerOrder: 0,
+          ledgerRavagers: 0,
           smugglerEnabled: false,
           activePacts: [],
         };
@@ -5012,8 +5199,8 @@ if (vicHp <= 0) {
           room.messages = [];
           room.cctvPeeks = [];
           room.hallucinations = [];
-          room.totalHostileActs = 0;
-          room.publicHostileActs = 0;
+          room.ledgerOrder = 0;
+          room.ledgerRavagers = 0;
           room.activePacts = [];
 
           const totalFloors = assignFloorsInPlace(room, {
@@ -5076,7 +5263,7 @@ if (vicHp <= 0) {
                 ? "SECRET ROLE [RAVAGERS // GLUTTON]: BLIND ALLIES. STEALING A RIVAL PLATE GIVES +15 EXTRA ENR & HALVED TRUST DRAIN (-11)."
                 : p.subRole === "SABOTEUR"
                 ? "SECRET ROLE [RAVAGERS // SABOTEUR]: BLIND ALLIES. 1×/MATCH PLATE FRAME SWAPS LABELS ON 2 UNEATEN DISHES (-25 ENR)."
-                : "SECRET ROLE [RAVAGERS // SCAVENGER]: BLIND ALLIES. FULL WIN PAYOUT REQUIRES 2+ HOSTILE ACTS.";
+                : "SECRET ROLE [RAVAGERS // SCAVENGER]: BLIND ALLIES. YOUR PAYOUT NEEDS CLEAN CRIMES (NOT CAUGHT) ON 2+ DAYS.";
             pushEvent(room, {
               day: 1,
               type: "SYSTEM",
@@ -5141,8 +5328,9 @@ if (vicHp <= 0) {
           let trustDelta = 0;
 
           if (picked && dish && isDrink) {
-            const potency =
-              calcDrinkPotencyPct(room.slabFloor, room.totalFloors) / 100;
+            const potency = self.shortedToday
+              ? 1
+              : calcDrinkPotencyPct(room.slabFloor, room.totalFloors) / 100;
             dishLabel = dish.label;
             energyGain = Math.round((dish.energyGain ?? 0) * potency);
             hpGain = Math.round((dish.hpGain ?? 0) * potency);
@@ -5199,7 +5387,6 @@ if (vicHp <= 0) {
                 : -GAME_CONFIG.TRUST_STEAL_PENALTY;
               self.codeBroken = true;
               self.hostileActs += 1;
-              room.totalHostileActs += teamHostileGain(self.alignment);
               if (isGlutton) self.gluttonQuota += 1;
               self.lastAction = "ATE RIVAL DISH";
             } else {
@@ -5406,7 +5593,10 @@ if (vicHp <= 0) {
             self.item === "CROWBAR" && self.itemChargesLeft > 0
               ? GAME_CONFIG.SCRAPE_CROWBAR_BONUS
               : 0;
-          const hungerGain = GAME_CONFIG.SCRAPE_HUNGER_GAIN + crowbarBonus;
+          const hungerGain =
+              GAME_CONFIG.SCRAPE_HUNGER_GAIN +
+              crowbarBonus +
+              (self.shortedToday ? GAME_CONFIG.SHORT_SCRAPE_BONUS : 0);
           room.scrapedFloor = self.floor;
           self.hunger = clamp(
             self.hunger + hungerGain,
@@ -5490,6 +5680,17 @@ if (vicHp <= 0) {
         });
       },
 
+      accuse: async (targetPlayerId: string) => {
+        await runAction(() => {
+          const room = roomRef.current;
+          if (!room) throw new Error("ROOM NOT FOUND");
+          const self = room.players.find((p) => p.id === room.selfId);
+          if (!self) throw new Error("INMATE NOT FOUND");
+          const target = room.players.find((p) => p.id === targetPlayerId);
+          executeAccuseCore(room, self, target, Date.now());
+        });
+      },
+
       issueWarrant: async () => {
         await runAction(() => {
           const now = Date.now();
@@ -5564,7 +5765,7 @@ if (vicHp <= 0) {
           }
           if (gate.isAmbush) {
             self.hostileActs += 1;
-            room.totalHostileActs += teamHostileGain(self.alignment);
+            self.crimeToday = true;
             self.bloodStained = true;
             self.repTier = "FLAGGED";
             addBloodyFloor(room, self.floor);
@@ -5721,7 +5922,7 @@ if (vicHp <= 0) {
           }
           if (gate.isAmbush) {
             self.hostileActs += 1;
-            room.totalHostileActs += teamHostileGain(self.alignment);
+            self.crimeToday = true;
           }
           if (markBlood) {
             self.bloodStained = true;
@@ -6181,14 +6382,17 @@ if (vicHp <= 0) {
               0,
               GAME_CONFIG.MAX_PANIC
             );
-            if (usedWarrant) self.warrantUsedToday = true;
+            if (usedWarrant) {
+              self.warrantUsedToday = true;
+              self.deedToday = true;
+            }
             if (gate.isUnprovoked) {
               self.unprovokedStrikes += 1;
               self.codeBroken = true;
             }
             if (gate.isAmbush) {
               self.hostileActs += 1;
-              room.totalHostileActs += teamHostileGain(self.alignment);
+              self.crimeToday = true;
             }
             if (markBlood) {
               self.bloodStained = true;
@@ -6566,8 +6770,8 @@ if (vicHp <= 0) {
           room.messages = [];
           room.cctvPeeks = [];
           room.hallucinations = [];
-          room.totalHostileActs = 0;
-          room.publicHostileActs = 0;
+          room.ledgerOrder = 0;
+          room.ledgerRavagers = 0;
           room.activePacts = [];
         });
       },

@@ -9,7 +9,6 @@ import {
   type PactKind,
   type QuickPingText,
   type RepTier,
-  getHostileTargets,
 } from "@/config/game";
 import type {
   ClientPactView,
@@ -42,6 +41,8 @@ import {
 } from "@/components/icons/PrisonIcons";
 import { ConcreteCellCanvas } from "@/components/game/ConcreteCellCanvas";
 import { ChapterCardOverlay } from "@/components/hud/ChapterCardOverlay";
+import { AccusePicker } from "@/components/hud/AccusePicker";
+import { DailyGoal, LedgerScore } from "@/components/hud/PitLedger";
 import { pitAudio } from "@/lib/audio";
 
 export interface TacticalCockpitProps {
@@ -81,6 +82,11 @@ function formatTimer(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+function shortedNames(floor: ClientRoomState["floors"][number]): string {
+  const names = floor.inmates.filter((i) => i.alive && i.shortedToday).map((i) => i.nickname);
+  return names.length ? ` — no plate: ${names.join(", ")}` : "";
+}
+
 export function TacticalCockpit({
   room,
   actions,
@@ -99,6 +105,8 @@ export function TacticalCockpit({
   const shoutInputRef = useRef<HTMLInputElement | null>(null);
   const pactsToggleRef = useRef<HTMLButtonElement | null>(null);
   const shoutToggleRef = useRef<HTMLButtonElement | null>(null);
+  const [accuseOpen, setAccuseOpen] = useState(false);
+  const accuseBtnRef = useRef<HTMLButtonElement | null>(null);
 
   // Server-anchored smooth countdown clock
   const clockOffsetRef = useRef<number>(room.serverNow - Date.now());
@@ -525,6 +533,11 @@ export function TacticalCockpit({
         return;
       }
 
+      if (accusePickerOpen) {
+        if (e.key === "Escape") setAccuseOpen(false);
+        return;
+      }
+
       if (pendingThermalActive) {
         if (e.key === "1") {
           e.preventDefault();
@@ -563,6 +576,9 @@ export function TacticalCockpit({
       } else if (k === "w" && e.shiftKey && canWarrant) {
         e.preventDefault();
         triggerWarrant();
+      } else if (k === "t" && showAccuse) {
+        e.preventDefault();
+        openAccuse();
       } else if (k === "p") {
         pitAudio.playClick();
         setShoutOpen(false);
@@ -639,6 +655,41 @@ export function TacticalCockpit({
       : room.phase === "DROP" && !isSlabHere
         ? `SLAB ${formatFloorCode(room.slab.currentFloor)} · ${formatTimer(remainingMs)}`
         : `${room.phase === "CHAPTER_CARD" ? "STARTING" : room.phase} · ${formatTimer(remainingMs)}`;
+
+  // Accusation (LOCKDOWN only)
+  const accuseCharges = room.self.accuseChargesLeft ?? 0;
+  const accuseTargets = room.players
+    .filter((p) => p.alive && !p.isSelf)
+    .sort((a, b) => a.floor - b.floor);
+  const showAccuse = room.phase === "LOCKDOWN" && room.self.alive && Boolean(actions.accuse);
+  const accuseBlock = pendingThermalActive
+    ? "PLATE FIRST"
+    : room.self.restrainedUntil > now
+      ? "TIED UP"
+      : room.self.accusedToday
+        ? "DONE TODAY"
+        : accuseCharges <= 0
+          ? "NONE LEFT"
+          : accuseTargets.length === 0
+            ? "NOBODY"
+            : null;
+  const accusePickerOpen = accuseOpen && showAccuse && !accuseBlock;
+  useEffect(() => {
+    if (accuseOpen && (!showAccuse || accuseBlock)) setAccuseOpen(false);
+  }, [accuseOpen, showAccuse, accuseBlock]);
+  const openAccuse = () => {
+    if (!showAccuse || accuseBlock || busy) return;
+    pitAudio.playClick();
+    setPactsOpen(false);
+    setShoutOpen(false);
+    accuseBtnRef.current?.focus(); // the picker hands focus back here
+    setAccuseOpen(true);
+  };
+
+  // Newest public accusation verdict, shown to the whole pit for a few seconds
+  const verdict = [...room.events]
+    .filter((ev) => ev.text.startsWith("ACCUSATION ") && now - ev.createdAt < 7000)
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
 
   const hasCondition = Boolean(
     selfRepTier !== "CLEAN" ||
@@ -723,6 +774,34 @@ export function TacticalCockpit({
           />
         </div>
 
+        {room.phase !== "ENDED" && room.ledger && (
+          <div className="flex flex-col items-center gap-0.5 bg-pit-void/90 border border-pit-border px-2.5 py-1 max-w-[calc(100vw-5rem)] text-center">
+            <LedgerScore ledger={room.ledger} />
+            <DailyGoal self={room.self} />
+          </div>
+        )}
+
+        {room.self.alive &&
+          room.self.shortedToday &&
+          (room.phase === "PRE_DROP" || room.phase === "DROP") && (
+            <div
+              role="status"
+              className="max-w-[calc(100vw-7.5rem)] border border-pit-amber bg-pit-void/95 px-2.5 py-1 text-center font-mono text-[11px] leading-tight text-pit-bone"
+            >
+              <strong className="block uppercase text-pit-amber">Your plate did not come</strong>
+              Scrape the tray, or ask for a share.
+            </div>
+          )}
+
+        {verdict && (
+          <div
+            role="status"
+            className="w-max max-w-[min(28rem,calc(100vw-7.5rem))] border-l-2 border-pit-amber bg-pit-void/95 px-2.5 py-1 text-center font-mono text-[11px] uppercase leading-snug text-pit-bone"
+          >
+            {verdict.text.replace(" // ", ": ")}
+          </div>
+        )}
+
         {error && (
           <div
             role="alert"
@@ -750,14 +829,6 @@ export function TacticalCockpit({
             <span>{selfAlignment}</span>
             <span className="text-pit-border hidden sm:inline">·</span>
             <span className="hidden sm:inline">{selfSubRole.replaceAll("_", " ")}</span>
-            {selfAlignment === "RAVAGERS" && (
-              <>
-                <span className="text-pit-border hidden xl:inline">·</span>
-                <span className="hidden xl:inline text-pit-bone">
-                  HOSTILE {room.totalHostileActs ?? 0}/{getHostileTargets(room.totalCount, room.maxDays).dominance}
-                </span>
-              </>
-            )}
           </div>
         )}
         {(room.smugglerEnabled || (!selfAlignment && room.self.role === "SMUGGLER")) &&
@@ -772,17 +843,6 @@ export function TacticalCockpit({
               </span>
             </div>
           )}
-        {!selfAlignment && room.self.role === "GLUTTON" && (
-          <div
-            title={`Glutton — Reach Quota ${GAME_CONFIG.GLUTTON_QUOTA}+`}
-            className="h-8 px-2 border border-pit-blood bg-pit-void/85 flex items-center gap-1.5 text-[10px] font-mono font-bold text-pit-bone tabular-nums"
-          >
-            <GluttonIcon className="w-3.5 h-3.5" />
-            <span>
-              {room.self.gluttonQuota ?? 0}/{GAME_CONFIG.GLUTTON_QUOTA}
-            </span>
-          </div>
-        )}
         {!selfAlignment && room.self.role === "KEEPER" && (
           <div
             title="Keeper — CCTV Code Check"
@@ -861,7 +921,11 @@ export function TacticalCockpit({
                       <span
                         key={m.id}
                         className={`w-1.5 h-1.5 ${
-                          m.isSelf ? "bg-pit-signal" : "bg-pit-bone/70"
+                          m.shortedToday
+                            ? "border border-pit-amber"
+                            : m.isSelf
+                              ? "bg-pit-signal"
+                              : "bg-pit-bone/70"
                         }`}
                       />
                     ) : (
@@ -880,7 +944,7 @@ export function TacticalCockpit({
                 <button
                   key={fl.floor}
                   type="button"
-                  title={`Spectate ${formatFloorCode(fl.floor)} — ${aliveHere} alive`}
+                  title={`Spectate ${formatFloorCode(fl.floor)} — ${aliveHere} alive${shortedNames(fl)}`}
                   onClick={() => {
                     pitAudio.playClick();
                     void actions.spectateFloor?.(fl.floor);
@@ -895,7 +959,7 @@ export function TacticalCockpit({
             return (
               <div
                 key={fl.floor}
-                title={`${formatFloorCode(fl.floor)} — ${aliveHere} alive`}
+                title={`${formatFloorCode(fl.floor)} — ${aliveHere} alive${shortedNames(fl)}`}
                 className={cellClass}
               >
                 {inner}
@@ -1186,9 +1250,9 @@ export function TacticalCockpit({
                   {selfSubRole.replaceAll("_", " ")}
                 </span>
               )}
-              {selfAlignment === "RAVAGERS" && (
-                <span className="border border-pit-blood/70 px-1 py-0.5 text-pit-bone sm:hidden">
-                  {room.totalHostileActs ?? 0}/{getHostileTargets(room.totalCount, room.maxDays).dominance}
+              {room.self.shortedToday && room.self.alive && (
+                <span className="border border-pit-amber px-1 py-0.5 text-pit-amber">
+                  NO PLATE
                 </span>
               )}
               {room.self.hasGrudgeOnCellmate && (
@@ -1257,6 +1321,9 @@ export function TacticalCockpit({
                   }}
                 />
               </div>
+              {room.cellmate.shortedToday && room.cellmate.alive && (
+                <div className="text-[9px] font-bold uppercase text-pit-amber">No plate today</div>
+              )}
               {room.cellmate.repTier && (
                 <div className="pt-0.5">
                   <span
@@ -1403,6 +1470,24 @@ export function TacticalCockpit({
                   {attackAllowed
                     ? `[X] ${room.phase === "DROP" ? "SHOVE" : "BRAWL"}`
                     : "LOCKED"}
+                </span>
+              </button>
+            )}
+
+            {/* [T] ACCUSE (LOCKDOWN) */}
+            {showAccuse && (
+              <button
+                ref={accuseBtnRef}
+                type="button"
+                disabled={Boolean(accuseBlock) || busy}
+                onClick={openAccuse}
+                aria-haspopup="dialog"
+                title="Name today's thief. Wrong guesses cost trust. [T]"
+                className="w-14 h-12 sm:w-[64px] sm:h-14 border border-pit-amber bg-pit-void/90 hover:border-pit-signal disabled:opacity-40 flex flex-col items-center justify-center gap-0.5 text-pit-amber font-mono transition-colors"
+              >
+                <span className="font-display text-[11px] uppercase leading-none">ACCUSE</span>
+                <span className="text-[8px] uppercase leading-none tabular-nums">
+                  {accuseBlock ?? `[T] ${accuseCharges} LEFT`}
                 </span>
               </button>
             )}
@@ -1818,6 +1903,20 @@ export function TacticalCockpit({
           </button>
         </div>
       </div>
+
+      {accusePickerOpen && (
+        <AccusePicker
+          targets={accuseTargets}
+          chargesLeft={accuseCharges}
+          busy={busy}
+          onClose={() => setAccuseOpen(false)}
+          onPick={(id) => {
+            pitAudio.playClick();
+            setAccuseOpen(false);
+            void actions.accuse?.(id);
+          }}
+        />
+      )}
 
       {/* L4D2 Grindhouse Progressive Vital, Thermal & Low Trust/Energy CRT Overlays */}
       {pendingThermalActive && (

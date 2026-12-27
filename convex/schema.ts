@@ -183,8 +183,13 @@ export default defineSchema({
     readyPlayerIds: v.optional(v.array(v.id("players"))),
     winnerTags: v.optional(v.array(v.string())),
     // Additive V3 optional fields
+    /** @deprecated unused since DEC-023; live rows may hold it. */
     totalHostileActs: v.optional(v.number()),
+    /** @deprecated unused since DEC-023; live rows may hold it. */
     publicHostileActs: v.optional(v.number()),
+    // Pit Ledger (DEC-023): settled at blackout
+    ledgerOrder: v.optional(v.number()),
+    ledgerRavagers: v.optional(v.number()),
     smugglerEnabled: v.optional(v.boolean()),
     activePacts: v.optional(v.array(pactValidator)),
   }).index("by_code", ["code"]),
@@ -251,6 +256,16 @@ export default defineSchema({
     stolenFromCount: v.optional(v.number()),
     frameUsed: v.optional(v.boolean()),
     warrantUsedToday: v.optional(v.boolean()),
+    // Rules V4 (DEC-023)
+    crimeToday: v.optional(v.boolean()),
+    deedToday: v.optional(v.boolean()),
+    caughtToday: v.optional(v.boolean()),
+    stoleToday: v.optional(v.boolean()),
+    ledgerPoints: v.optional(v.number()),
+    accuseChargesLeft: v.optional(v.number()),
+    accusedToday: v.optional(v.boolean()),
+    shortedToday: v.optional(v.boolean()),
+    timesShorted: v.optional(v.number()),
   })
     .index("by_room", ["roomId"])
     .index("by_room_session", ["roomId", "sessionId"])

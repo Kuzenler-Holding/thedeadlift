@@ -47,10 +47,16 @@ import {
   type TableItemKind,
   type ThermalMode,
   MAX_DAYS_OPTIONS,
-  getHostileTargets,
   projectPublicLastAction,
-  teamHostileGain,
 } from "../src/config/game";
+import {
+  accusationOutcome,
+  accusationText,
+  isScoringToday,
+  ledgerWinner,
+  selectShorted,
+  settleLedger,
+} from "../src/lib/rules";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
 type QueryCtx = GenericQueryCtx<DataModel>;
@@ -618,6 +624,44 @@ function gradeFromScore(score: number): RankGrade {
   return "F";
 }
 
+/** Daily Pit Ledger flags, cleared at day start. */
+function freshDayLedgerFields() {
+  return {
+    crimeToday: false,
+    deedToday: false,
+    caughtToday: false,
+    stoleToday: false,
+    accusedToday: false,
+  };
+}
+
+/**
+ * Banks one point per living inmate who scored, then clears the crime/deed
+ * flags, so settling the same day twice changes nothing.
+ */
+async function settleLedgerForRoom(
+  ctx: MutationCtx,
+  roomId: RoomId
+): Promise<{ ledgerOrder: number; ledgerRavagers: number }> {
+  const room = (await ctx.db.get(roomId)) as RoomDoc;
+  const players = await getRoomPlayers(ctx, roomId);
+  const settled = settleLedger(players);
+  for (const p of settled.scorers) {
+    await ctx.db.patch(p._id, { ledgerPoints: (p.ledgerPoints ?? 0) + 1 });
+  }
+  for (const p of players) {
+    if (p.crimeToday || p.deedToday) {
+      await ctx.db.patch(p._id, { crimeToday: false, deedToday: false });
+    }
+  }
+  const totals = {
+    ledgerOrder: (room.ledgerOrder ?? 0) + settled.order,
+    ledgerRavagers: (room.ledgerRavagers ?? 0) + settled.ravagers,
+  };
+  await ctx.db.patch(roomId, totals);
+  return totals;
+}
+
 function createFreshPlayerFields(
   item: ItemId,
   chosenPlate: PlateId,
@@ -673,6 +717,11 @@ function createFreshPlayerFields(
     stolenFromCount: 0,
     frameUsed: false,
     warrantUsedToday: false,
+    ...freshDayLedgerFields(),
+    ledgerPoints: 0,
+    accuseChargesLeft: GAME_CONFIG.ACCUSE_CHARGES,
+    shortedToday: false,
+    timesShorted: 0,
   };
 }
 
@@ -795,7 +844,7 @@ export function buildDailyDishesAndManifest(
   alive: PlayerDoc[],
   _rationsTotal?: number
 ): { tableDishes: TableDishDoc[]; manifest: ManifestEntry[]; rationsTotal: number } {
-  const ordered = buildOrderedDishOwners(alive);
+  const ordered = buildOrderedDishOwners(alive.filter((p) => !p.shortedToday));
   const owners: TableDishOwner<PlayerId>[] = ordered.map((p, i) => ({
     id: p._id,
     label: p.nickname,
@@ -1021,6 +1070,22 @@ export async function applyDishTheftSideEffects(
   const caughtOnCctv = watchers.length > 0;
   const thiefFlagged = isSoloTheft || caughtOnCctv;
 
+  thief.stoleToday = true;
+  thief.crimeToday = true;
+  if (thiefFlagged) thief.caughtToday = true;
+  await ctx.db.patch(thief._id, {
+    stoleToday: true,
+    crimeToday: true,
+    ...(thiefFlagged ? { caughtToday: true } : {}),
+  });
+  if (caughtOnCctv) {
+    for (const pk of watchers) {
+      await ctx.db.patch(pk.viewerId, { deedToday: true });
+      const viewer = players.find((p) => p._id === pk.viewerId);
+      if (viewer) viewer.deedToday = true;
+    }
+  }
+
   // Floor-only theft receipt to owner (never auto-names thief on 2-person floor)
   await logEvent(ctx, {
     roomId: room._id,
@@ -1120,6 +1185,12 @@ export async function flagThievesCaughtOnCctv(
     );
     if (!thief) continue;
     stolenCount += 1;
+    // Camera proof: the thief's day is void, the watcher has done a deed
+    thief.caughtToday = true;
+    await ctx.db.patch(thief._id, { caughtToday: true });
+    await ctx.db.patch(viewerId, { deedToday: true });
+    const viewer = players.find((p) => p._id === viewerId);
+    if (viewer) viewer.deedToday = true;
     if (thief.repTier !== "FLAGGED") {
       thief.repTier = "FLAGGED";
       await ctx.db.patch(thief._id, { repTier: "FLAGGED" });
@@ -1291,35 +1362,35 @@ function evaluateEndOutcomes(
   const alivePlayers = players.filter((p) => p.alive);
   const aliveOrder = alivePlayers.filter((p) => (p.alignment ?? "ORDER") === "ORDER").length;
   const aliveRavagers = alivePlayers.filter((p) => p.alignment === "RAVAGERS").length;
-  const totalHostileActs = room.totalHostileActs ?? 0;
-  const targets = getHostileTargets(totalPlayers, getEffectiveMaxDays(room));
+  const ledgerOrder = room.ledgerOrder ?? 0;
+  const ledgerRavagers = room.ledgerRavagers ?? 0;
   const winnerTags: string[] = [];
   let finalWinnerType: WinnerType = winnerType;
 
   if (winnerType === "SURVIVORS") {
     if (alivePlayers.length === 0) {
       finalWinnerType = "ALL_DEAD";
-    } else if (
-      aliveRavagers > 0 &&
-      totalHostileActs >= targets.parity &&
-      (aliveRavagers >= aliveOrder || totalHostileActs >= targets.dominance)
-    ) {
-      finalWinnerType = "RAVAGERS_WIN";
     } else {
-      finalWinnerType = "ORDER_WIN";
+      const ravagerMembers = players.filter((p) => p.alignment === "RAVAGERS").length;
+      finalWinnerType = ledgerWinner({
+        orderPoints: ledgerOrder,
+        ravagerPoints: ledgerRavagers,
+        orderMembers: totalPlayers - ravagerMembers,
+        ravagerMembers,
+        aliveRavagers,
+      });
     }
   }
 
   if (finalWinnerType === "ORDER_WIN" || finalWinnerType === "RAVAGERS_WIN") {
     winnerTags.push(finalWinnerType);
-    winnerTags.push(`HOSTILE_ACTS:${totalHostileActs}`);
   }
 
   const outcomes = new Map<PlayerId, ComputedDossier>();
   for (const p of players) {
     const st = getStats(p);
     const alignment: AlignmentId = p.alignment ?? "ORDER";
-    const hostileActs = p.hostileActs ?? 0;
+    const ledgerPoints = p.ledgerPoints ?? 0;
     const unprovokedStrikes = p.unprovokedStrikes ?? 0;
     const quota = p.gluttonQuota ?? 0;
     const codeBroken = Boolean(p.codeBroken);
@@ -1353,34 +1424,30 @@ function evaluateEndOutcomes(
       }
     } else if (finalWinnerType === "ORDER_WIN") {
       if (alignment === "ORDER") {
-        if (unprovokedStrikes === 0) {
+        if (unprovokedStrikes > 0) {
+          statusLabel = p.alive ? "ORDER // UNPROVOKED" : "ELIMINATED";
+        } else if (ledgerPoints < GAME_CONFIG.LEDGER_ORDER_PAYOUT_DAYS) {
+          statusLabel = p.alive ? "NO DEED DONE" : "ELIMINATED";
+        } else {
           bonus = p.alive ? 350 : 200;
           isWinner = true;
           statusLabel = p.alive ? "ORDER KEPT" : "FALLEN ORDER";
-        } else {
-          bonus = 0;
-          isWinner = false;
-          statusLabel = p.alive ? "ORDER // UNPROVOKED" : "ELIMINATED";
         }
       } else {
-        bonus = 40 * hostileActs;
-        isWinner = false;
+        bonus = 40 * ledgerPoints;
         statusLabel = p.alive ? "CONTAINED" : "ELIMINATED";
       }
     } else if (finalWinnerType === "RAVAGERS_WIN") {
       if (alignment === "RAVAGERS") {
-        if (hostileActs >= 2) {
+        if (ledgerPoints >= GAME_CONFIG.LEDGER_RAVAGER_PAYOUT_DAYS) {
           bonus = p.alive ? 450 : 250;
           isWinner = true;
-          statusLabel = p.alive ? "RAVAGER VICTORY" : "HOSTILE QUOTA MET";
+          statusLabel = p.alive ? "RAVAGER VICTORY" : "FALLEN RAVAGER";
         } else {
-          bonus = 50 * hostileActs;
-          isWinner = false;
-          statusLabel = p.alive ? "QUOTA MISSED" : "ELIMINATED";
+          bonus = 50 * ledgerPoints;
+          statusLabel = p.alive ? "TOO FEW CLEAN CRIMES" : "ELIMINATED";
         }
       } else {
-        bonus = 0;
-        isWinner = false;
         statusLabel = p.alive ? "OVERRUN" : "ELIMINATED";
       }
     } else if (finalWinnerType === "GLUTTON_DOMINANT") {
@@ -1435,9 +1502,11 @@ function evaluateEndOutcomes(
     const lone = alivePlayers[0];
     summary = `${lone?.nickname ?? "UNKNOWN"} IS THE LAST INMATE BREATHING IN THE CONCRETE PIT.`;
   } else if (finalWinnerType === "RAVAGERS_WIN") {
-    summary = `RAVAGERS TAKE THE PIT // ${aliveRavagers}V${aliveOrder} ALIVE, ${totalHostileActs}/${targets.parity} HOSTILE ACTS (${formatDayCode(room.day)}).`;
+    summary = `THE RAVAGERS OUTPLAYED THE ORDER. LEDGER: RAVAGERS ${ledgerRavagers}, ORDER ${ledgerOrder} (${formatDayCode(room.day)}).`;
+  } else if (aliveRavagers === 0) {
+    summary = `THE ORDER HOLDS THE PIT. NO RAVAGER SURVIVED (${formatDayCode(room.day)}).`;
   } else {
-    summary = `THE ORDER HOLDS THE PIT // ${aliveOrder}V${aliveRavagers} ALIVE, ${totalHostileActs}/${targets.parity} HOSTILE ACTS (${formatDayCode(room.day)}).`;
+    summary = `THE ORDER HOLDS THE PIT. LEDGER: ORDER ${ledgerOrder}, RAVAGERS ${ledgerRavagers} (${formatDayCode(room.day)}).`;
   }
 
   return {
@@ -1456,7 +1525,10 @@ export async function finalizeMatch(
   now: number,
   overrideToken?: number
 ): Promise<void> {
-  const result = evaluateEndOutcomes(room, players, winnerType);
+  // Bank the last day before the winner is judged
+  const totals = await settleLedgerForRoom(ctx, room._id);
+  players = await getRoomPlayers(ctx, room._id);
+  const result = evaluateEndOutcomes({ ...room, ...totals }, players, winnerType);
   for (const p of players) {
     const o = result.outcomes.get(p._id);
     if (o) {
@@ -1669,6 +1741,7 @@ export async function executePassRationDownCore(
     GAME_CONFIG.MAX_TRUST
   );
   player.trust = nextTrust;
+  player.deedToday = true;
   player.panic = clamp(
     player.panic - GAME_CONFIG.PASS_RATION_PANIC_RELIEF,
     0,
@@ -1677,6 +1750,7 @@ export async function executePassRationDownCore(
   player.stats = { ...st, rationsShared: st.rationsShared + 1 };
   await ctx.db.patch(player._id, {
     pocketRations: player.pocketRations - 1,
+    deedToday: true,
     panic: player.panic,
     trust: nextTrust,
     lastAction: `PASSED RATION TO ${formatFloorCode(recipient.floor)}`,
@@ -2040,14 +2114,12 @@ export async function executeFrameDishesCore(
     GAME_CONFIG.MAX_ENERGY
   );
   const nextHostile = (player.hostileActs ?? 0) + 1;
-  const nextRoomHostile =
-      (room.totalHostileActs ?? 0) + teamHostileGain(player.alignment);
 
   room.tableDishes = nextDishes;
   room.manifest = manifest;
-  room.totalHostileActs = nextRoomHostile;
   player.energy = nextEnr;
   player.frameUsed = true;
+  player.crimeToday = true;
   player.hostileActs = nextHostile;
   player.codeBroken = true;
   player.lastAction = "TENDED PLATES";
@@ -2055,11 +2127,11 @@ export async function executeFrameDishesCore(
   await ctx.db.patch(room._id, {
     tableDishes: nextDishes,
     manifest,
-    totalHostileActs: nextRoomHostile,
   });
   await ctx.db.patch(player._id, {
     energy: nextEnr,
     frameUsed: true,
+    crimeToday: true,
     hostileActs: nextHostile,
     codeBroken: true,
     pose: "EAT",
@@ -2115,6 +2187,7 @@ export async function executeIssueWarrantCore(
   const bloodyFloors = addBloodyFloor(room.bloodyFloors, player.floor);
 
   player.warrantUsedToday = true;
+  player.deedToday = true;
   player.stats = {
     ...st,
     damageDealt: st.damageDealt + GAME_CONFIG.CROWBAR_DAMAGE,
@@ -2128,6 +2201,7 @@ export async function executeIssueWarrantCore(
   await ctx.db.patch(room._id, { bloodyFloors });
   await ctx.db.patch(player._id, {
     warrantUsedToday: true,
+    deedToday: true,
     stats: player.stats,
     lastAction: "JUSTICE WARRANT",
     posX: melee.x,
@@ -2171,14 +2245,70 @@ export async function executeIssueWarrantCore(
   return false;
 }
 
+/** Accuse an inmate of taking a plate today. Mutates the passed docs. */
+export async function executeAccuseCore(
+  ctx: MutationCtx,
+  room: RoomDoc,
+  accuser: PlayerDoc,
+  target: PlayerDoc | undefined,
+  now: number
+): Promise<boolean> {
+  if (room.phase !== "LOCKDOWN") {
+    throw new ConvexError("YOU CAN ONLY ACCUSE DURING LOCKDOWN");
+  }
+  if (!accuser.alive) throw new ConvexError("THE DEAD CANNOT ACCUSE");
+  if (!target || target.roomId !== room._id) throw new ConvexError("NO SUCH INMATE");
+  if (target._id === accuser._id) throw new ConvexError("YOU CANNOT ACCUSE YOURSELF");
+  if (!target.alive) throw new ConvexError("THAT INMATE IS DEAD");
+  if (now < accuser.restrainedUntil) {
+    throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
+  }
+  if (accuser.accusedToday) throw new ConvexError("ONE ACCUSATION PER DAY");
+  if ((accuser.accuseChargesLeft ?? 0) <= 0) {
+    throw new ConvexError("NO ACCUSATIONS LEFT");
+  }
+
+  const { right, accuserTrustDelta } = accusationOutcome(Boolean(target.stoleToday));
+  accuser.accusedToday = true;
+  accuser.accuseChargesLeft = (accuser.accuseChargesLeft ?? 0) - 1;
+  accuser.trust = clamp(
+    (accuser.trust ?? GAME_CONFIG.START_TRUST) + accuserTrustDelta,
+    0,
+    GAME_CONFIG.MAX_TRUST
+  );
+  if (right) {
+    accuser.deedToday = true;
+    target.repTier = "FLAGGED";
+    target.caughtToday = true;
+    await ctx.db.patch(target._id, { repTier: "FLAGGED", caughtToday: true });
+  } else if ((accuser.repTier ?? "CLEAN") === "CLEAN") {
+    accuser.repTier = "SUSPECT";
+  }
+  await ctx.db.patch(accuser._id, {
+    accusedToday: true,
+    accuseChargesLeft: accuser.accuseChargesLeft,
+    trust: accuser.trust,
+    repTier: accuser.repTier ?? "CLEAN",
+    ...(right ? { deedToday: true } : {}),
+  });
+  await logEvent(ctx, {
+    roomId: room._id,
+    day: room.day,
+    type: "ALARM",
+    text: accusationText(accuser.nickname, target.nickname, right),
+    createdAt: now,
+  });
+  return right;
+}
+
 async function evaluateActivePactsAtPurge(
   ctx: MutationCtx,
   room: RoomDoc,
   players: PlayerDoc[],
   now: number
-): Promise<{ nextPacts: PactDoc[]; addedHostileActs: number }> {
+): Promise<PactDoc[]> {
   const pacts = room.activePacts ?? [];
-  if (pacts.length === 0) return { nextPacts: [], addedHostileActs: 0 };
+  if (pacts.length === 0) return [];
 
   const dishes = room.tableDishes ?? [];
   const dayEvents = (await ctx.db
@@ -2189,7 +2319,6 @@ async function evaluateActivePactsAtPurge(
   const byId = new Map<PlayerId, PlayerDoc>();
   for (const p of players) byId.set(p._id, p);
 
-  let addedHostileActs = 0;
   const nextPacts: PactDoc[] = [];
 
   for (const pact of pacts) {
@@ -2256,7 +2385,10 @@ async function evaluateActivePactsAtPurge(
         );
         participant.trust = nextTrust;
         participant.energy = nextEnergy;
+        // Only the one who kept their word did a deed; asking costs nothing
+        if (participant._id === toP._id) participant.deedToday = true;
         await ctx.db.patch(participant._id, {
+          ...(participant._id === toP._id ? { deedToday: true } : {}),
           trust: nextTrust,
           energy: nextEnergy,
         });
@@ -2273,7 +2405,6 @@ async function evaluateActivePactsAtPurge(
       }
     } else {
       nextPacts.push({ ...pact, status: "BROKEN" });
-      addedHostileActs += teamHostileGain(toP.alignment);
       const nextTrust = clamp(
         (toP.trust ?? GAME_CONFIG.START_TRUST) - GAME_CONFIG.TRUST_BREAK_PACT,
         0,
@@ -2283,7 +2414,9 @@ async function evaluateActivePactsAtPurge(
       toP.trust = nextTrust;
       toP.repTier = "FLAGGED";
       toP.hostileActs = nextHostile;
+      toP.caughtToday = true;
       await ctx.db.patch(toP._id, {
+        caughtToday: true,
         trust: nextTrust,
         repTier: "FLAGGED",
         hostileActs: nextHostile,
@@ -2304,7 +2437,7 @@ async function evaluateActivePactsAtPurge(
     }
   }
 
-  return { nextPacts, addedHostileActs };
+  return nextPacts;
 }
 
 export async function resolveThermalForPlayer(
@@ -2340,6 +2473,8 @@ export async function resolveThermalForPlayer(
       panic: newPanic,
       lastAction: isAutoTimeout ? "AUTO-DUMPED PLATE" : "DUMPED PLATE",
       stats: recipient ? { ...st, rationsShared: st.rationsShared + 1 } : st,
+      // Lowering food by choice is a deed; a timed-out dump is not
+      ...(recipient && !isAutoTimeout ? { deedToday: true } : {}),
     });
 
     if (recipient) {
@@ -2428,14 +2563,11 @@ export async function resolveThermalForPlayer(
       (player.gluttonQuota ?? 0) +
       (player.subRole === "GLUTTON" || player.role === "GLUTTON" ? 1 : 0);
     const nextHostile = (player.hostileActs ?? 0) + 1;
-    const nextRoomHostile =
-      (room.totalHostileActs ?? 0) + teamHostileGain(player.alignment);
-    room.totalHostileActs = nextRoomHostile;
+    await ctx.db.patch(player._id, { crimeToday: true });
 
     await ctx.db.patch(room._id, {
       weightAlarmFloor: player.floor,
       weightAlarmAt: now,
-      totalHostileActs: nextRoomHostile,
     });
 
     await logEvent(ctx, {
@@ -2659,8 +2791,8 @@ export const createRoom = mutation({
       bloodyFloors: [],
       manifest: [],
       readyPlayerIds: [],
-      totalHostileActs: 0,
-      publicHostileActs: 0,
+      ledgerOrder: 0,
+      ledgerRavagers: 0,
       smugglerEnabled: false,
       activePacts: [],
     })) as RoomId;
@@ -3046,8 +3178,8 @@ export const startMatch = mutation({
       bloodyFloors: [],
       manifest,
       readyPlayerIds: [],
-      totalHostileActs: 0,
-      publicHostileActs: 0,
+      ledgerOrder: 0,
+      ledgerRavagers: 0,
       activePacts: [],
     });
 
@@ -3073,7 +3205,7 @@ export const startMatch = mutation({
           ? "SECRET ROLE [RAVAGERS // GLUTTON]: BLIND ALLIES. STEALING A RIVAL PLATE GIVES +15 EXTRA ENR & HALVED TRUST DRAIN (-11)."
           : p.subRole === "SABOTEUR"
           ? "SECRET ROLE [RAVAGERS // SABOTEUR]: BLIND ALLIES. 1×/MATCH PLATE FRAME SWAPS LABELS ON 2 UNEATEN DISHES (-25 ENR)."
-          : "SECRET ROLE [RAVAGERS // SCAVENGER]: BLIND ALLIES. FULL WIN PAYOUT REQUIRES 2+ HOSTILE ACTS.";
+          : "SECRET ROLE [RAVAGERS // SCAVENGER]: BLIND ALLIES. YOUR PAYOUT NEEDS CLEAN CRIMES (NOT CAUGHT) ON 2+ DAYS.";
       await logEvent(ctx, {
         roomId: room._id,
         day: 1,
@@ -3518,14 +3650,12 @@ export const advancePhase = internalMutation({
       }
 
       const freshPlayers = await getRoomPlayers(ctx, room._id);
-      const { nextPacts, addedHostileActs } = await evaluateActivePactsAtPurge(
+      const nextPacts = await evaluateActivePactsAtPurge(
         ctx,
         room,
         freshPlayers,
         now
       );
-      const nextRoomHostile = (room.totalHostileActs ?? 0) + addedHostileActs;
-      room.totalHostileActs = nextRoomHostile;
 
       const alivePlayers = freshPlayers.filter((p) => p.alive);
       const aliveCountPerFloor = new Map<number, number>();
@@ -3649,13 +3779,14 @@ export const advancePhase = internalMutation({
         }
       }
 
+      // Blackout: the day's points are banked (whoever just died scores none)
+      await settleLedgerForRoom(ctx, room._id);
+
       await ctx.db.patch(room._id, {
         phase: "PURGE",
         phaseToken: nextToken,
         manifest,
         activePacts: nextPacts,
-        totalHostileActs: nextRoomHostile,
-        publicHostileActs: nextRoomHostile,
         thermalEndsAt: undefined,
         lockdownOriginalEndsAt: undefined,
         readyPlayerIds: [],
@@ -3736,6 +3867,16 @@ export const advancePhase = internalMutation({
       await clearRoomPositions(ctx, room._id);
 
       const seated = (await getRoomPlayers(ctx, room._id)).filter((p) => p.alive);
+      const shorted = new Set(selectShorted(seated, nextDay).map((p) => p._id));
+      for (const p of seated) {
+        p.shortedToday = shorted.has(p._id);
+        if (p.shortedToday) p.timesShorted = (p.timesShorted ?? 0) + 1;
+        await ctx.db.patch(p._id, {
+          ...freshDayLedgerFields(),
+          shortedToday: p.shortedToday,
+          timesShorted: p.timesShorted ?? 0,
+        });
+      }
       const { tableDishes: nextDishes, manifest: nextManifest, rationsTotal: nextRations } =
         buildDailyDishesAndManifest(nextDay, seated);
 
@@ -3871,13 +4012,15 @@ export const takeRation = mutation({
     let energyGain = 0;
     let trustDelta = 0;
     let nextHostile = player.hostileActs ?? 0;
-    let nextRoomHostile = room.totalHostileActs ?? 0;
     let nextCodeBroken = Boolean(player.codeBroken);
     let nextQuota = player.gluttonQuota ?? 0;
     let actionText = "ATE PLATE";
 
     if (picked && dish && isDrink) {
-      const potency = calcDrinkPotencyPct(room.slabFloor, room.totalFloors) / 100;
+      // A shorted inmate drinks at full strength
+      const potency = player.shortedToday
+        ? 1
+        : calcDrinkPotencyPct(room.slabFloor, room.totalFloors) / 100;
       dishLabel = dish.label;
       energyGain = Math.round((dish.energyGain ?? 0) * potency);
       hpGain = Math.round((dish.hpGain ?? 0) * potency);
@@ -3936,7 +4079,6 @@ export const takeRation = mutation({
           : -GAME_CONFIG.TRUST_STEAL_PENALTY;
         nextCodeBroken = true;
         nextHostile += 1;
-        nextRoomHostile += teamHostileGain(player.alignment);
         if (isGlutton) nextQuota += 1;
         actionText = "ATE RIVAL DISH";
       } else {
@@ -3991,7 +4133,6 @@ export const takeRation = mutation({
       poisonedNextRation: globalPoisoned ? false : room.poisonedNextRation,
       poisonedByPlayerId: globalPoisoned ? undefined : room.poisonedByPlayerId,
       tableDishes: nextDishes,
-      totalHostileActs: nextRoomHostile,
     });
 
     await ctx.db.patch(player._id, {
@@ -4218,7 +4359,10 @@ export const scrapeTray = mutation({
       player.item === "CROWBAR" && player.itemChargesLeft > 0
         ? GAME_CONFIG.SCRAPE_CROWBAR_BONUS
         : 0;
-    const hungerGain = GAME_CONFIG.SCRAPE_HUNGER_GAIN + crowbarBonus;
+    const hungerGain =
+      GAME_CONFIG.SCRAPE_HUNGER_GAIN +
+      crowbarBonus +
+      (player.shortedToday ? GAME_CONFIG.SHORT_SCRAPE_BONUS : 0);
     const st = getStats(player);
 
     await ctx.db.patch(room._id, { scrapedFloor: player.floor });
@@ -4339,6 +4483,24 @@ export const frameDishes = mutation({
   },
 });
 
+export const accuse = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    sessionId: v.string(),
+    targetPlayerId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const room = await getRoom(ctx, args.roomId);
+    if (!room) throw new ConvexError("ROOM NOT FOUND");
+    const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
+    if (!player) throw new ConvexError("INMATE NOT FOUND");
+    const players = await getRoomPlayers(ctx, room._id);
+    const target = players.find((p) => String(p._id) === args.targetPlayerId);
+    await executeAccuseCore(ctx, room, player, target, Date.now());
+    return null;
+  },
+});
+
 export const issueWarrant = mutation({
   args: {
     roomId: v.id("rooms"),
@@ -4435,15 +4597,11 @@ export const shoveCellmate = mutation({
     const nextUnprovoked =
       (player.unprovokedStrikes ?? 0) + (gate.isUnprovoked ? 1 : 0);
     const nextHostile = (player.hostileActs ?? 0) + (gate.isAmbush ? 1 : 0);
-    const nextRoomHostile =
-      (room.totalHostileActs ?? 0) +
-      (gate.isAmbush ? teamHostileGain(player.alignment) : 0);
     const st = getStats(player);
     const melee = computeMeleeSpot(cellmate);
 
     if (gate.isAmbush) {
       await ctx.db.patch(room._id, {
-        totalHostileActs: nextRoomHostile,
         bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
       });
     }
@@ -4456,6 +4614,7 @@ export const shoveCellmate = mutation({
       panic: attkNewPanic,
       unprovokedStrikes: nextUnprovoked,
       hostileActs: nextHostile,
+      ...(gate.isAmbush ? { crimeToday: true } : {}),
       bloodStained: gate.isAmbush ? true : player.bloodStained,
       repTier: gate.isAmbush ? "FLAGGED" : (player.repTier ?? "CLEAN"),
       codeBroken: player.codeBroken || gate.isUnprovoked,
@@ -4648,16 +4807,12 @@ export const brawlCellmate = mutation({
     const nextUnprovoked =
       (player.unprovokedStrikes ?? 0) + (gate.isUnprovoked ? 1 : 0);
     const nextHostile = (player.hostileActs ?? 0) + (gate.isAmbush ? 1 : 0);
-    const nextRoomHostile =
-      (room.totalHostileActs ?? 0) +
-      (gate.isAmbush ? teamHostileGain(player.alignment) : 0);
     const markBlood = gate.isAmbush || gate.isUnprovoked;
     const st = getStats(player);
     const melee = computeMeleeSpot(cellmate);
 
     await ctx.db.patch(room._id, {
       bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
-      totalHostileActs: nextRoomHostile,
     });
 
     await ctx.db.patch(player._id, {
@@ -4668,6 +4823,7 @@ export const brawlCellmate = mutation({
       panic: attkNewPanic,
       unprovokedStrikes: nextUnprovoked,
       hostileActs: nextHostile,
+      ...(gate.isAmbush ? { crimeToday: true } : {}),
       bloodStained: markBlood ? true : player.bloodStained,
       repTier: markBlood ? "FLAGGED" : (player.repTier ?? "CLEAN"),
       codeBroken: player.codeBroken || gate.isUnprovoked,
@@ -5222,9 +5378,6 @@ export const useItem = mutation({
       const nextUnprovoked =
         (player.unprovokedStrikes ?? 0) + (gate.isUnprovoked ? 1 : 0);
       const nextHostile = (player.hostileActs ?? 0) + (gate.isAmbush ? 1 : 0);
-      const nextRoomHostile =
-      (room.totalHostileActs ?? 0) +
-      (gate.isAmbush ? teamHostileGain(player.alignment) : 0);
       const markBlood = gate.isAmbush || gate.isUnprovoked;
       const usedWarrant = gate.reason === "JUSTICE WARRANT";
       const st = getStats(player);
@@ -5232,7 +5385,6 @@ export const useItem = mutation({
 
       await ctx.db.patch(room._id, {
         bloodyFloors: addBloodyFloor(room.bloodyFloors, player.floor),
-        totalHostileActs: nextRoomHostile,
       });
       await ctx.db.patch(player._id, {
         itemChargesLeft: 0,
@@ -5241,7 +5393,9 @@ export const useItem = mutation({
         panic: attkPanic,
         unprovokedStrikes: nextUnprovoked,
         hostileActs: nextHostile,
+        ...(gate.isAmbush ? { crimeToday: true } : {}),
         warrantUsedToday: usedWarrant ? true : player.warrantUsedToday,
+        ...(usedWarrant ? { deedToday: true } : {}),
         bloodStained: markBlood ? true : player.bloodStained,
         repTier: markBlood ? "FLAGGED" : (player.repTier ?? "CLEAN"),
         codeBroken: player.codeBroken || gate.isUnprovoked,
@@ -5716,8 +5870,8 @@ export const resetMatch = mutation({
       bloodyFloors: [],
       manifest: [],
       readyPlayerIds: [],
-      totalHostileActs: 0,
-      publicHostileActs: 0,
+      ledgerOrder: 0,
+      ledgerRavagers: 0,
       activePacts: [],
     });
 
@@ -5856,6 +6010,13 @@ export const getRoomState = query({
         attackGateReason: isSelf
           ? (selfAttackGate?.reason ?? "NO TARGET")
           : undefined,
+        // Rules V4: own progress only until ENDED; a short plate is public
+        accuseChargesLeft:
+          isSelf || revealAllRoles ? (p.accuseChargesLeft ?? 0) : undefined,
+        accusedToday: isSelf || revealAllRoles ? Boolean(p.accusedToday) : undefined,
+        scoringToday: isSelf || revealAllRoles ? isScoringToday(p) : undefined,
+        ledgerPoints: isSelf || revealAllRoles ? (p.ledgerPoints ?? 0) : undefined,
+        shortedToday: Boolean(p.shortedToday),
         frameUsed: isSelf || revealAllRoles ? Boolean(p.frameUsed) : undefined,
         warrantUsedToday:
           isSelf || revealAllRoles ? Boolean(p.warrantUsedToday) : undefined,
@@ -6262,7 +6423,7 @@ export const getRoomState = query({
           energyGain: d.energyGain,
           trustDelta: d.trustDelta,
           effectivePotencyPct:
-            dCategory(d) === "DRINK" ? drinkPotencyPct : 100,
+            dCategory(d) === "DRINK" && !selfDoc.shortedToday ? drinkPotencyPct : 100,
         })),
       },
       events: trimmedEvents,
@@ -6275,9 +6436,10 @@ export const getRoomState = query({
       thermalMode: getThermalMode(room.day || 1),
       winnerTags: revealAllRoles ? (room.winnerTags ?? []) : undefined,
       dossier,
-      totalHostileActs: revealAllRoles
-        ? (room.totalHostileActs ?? 0)
-        : (room.publicHostileActs ?? 0),
+      ledger: {
+        order: room.ledgerOrder ?? 0,
+        ravagers: room.ledgerRavagers ?? 0,
+      },
       activePacts: visiblePacts,
       smugglerEnabled: Boolean(room.smugglerEnabled),
       thermalEndsAt: room.thermalEndsAt ?? null,

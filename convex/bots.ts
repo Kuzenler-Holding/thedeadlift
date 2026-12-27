@@ -13,8 +13,8 @@ import {
   GAME_CONFIG,
   type PactKind,
   type QuickPingText,
-  teamHostileGain,
 } from "../src/config/game";
+import { witnessedThieves } from "../src/lib/rules";
 import {
   addBloodyFloor,
   applyDishTheftSideEffects,
@@ -24,6 +24,7 @@ import {
   computeShoveKnockback,
   consumeManifestPlate,
   evaluateAttackGate,
+  executeAccuseCore,
   executeFrameDishesCore,
   executeIssueWarrantCore,
   executePassRationDownCore,
@@ -120,7 +121,8 @@ async function processBotPacts(
   for (const pact of pendingForBots) {
     const targetBot = bots.find((b) => b._id === pact.toId && b.alive);
     if (!targetBot) continue;
-    const acceptChance = targetBot.alignment === "ORDER" ? 0.78 : 0.62;
+    // A broken promise voids a RAVAGER's day, so they rarely give one
+    const acceptChance = targetBot.alignment === "ORDER" ? 0.78 : 0.3;
     const accept = Math.random() < acceptChance;
     try {
       await executeRespondPactCore(ctx, room, targetBot, pact.id, accept, now);
@@ -138,7 +140,7 @@ async function processBotPacts(
     if ((room.activePacts ?? []).some((p) => p.day === room.day && p.fromId === bot._id)) {
       continue;
     }
-    if (Math.random() > 0.28) continue;
+    if (Math.random() > 0.3) continue;
 
     const adj = players.filter(
       (p) =>
@@ -329,7 +331,7 @@ export const runBotTick = internalMutation({
     // PRE_DROP: occasional contextual Quick Pings & vertical Pact proposals/responses
     if (room.phase === "PRE_DROP") {
       const aliveBots = players.filter((p) => p.isBot && p.alive && p.floor > 0);
-      await processBotPacts(ctx, room, players, aliveBots, now, 2);
+      await processBotPacts(ctx, room, players, aliveBots, now, aliveBots.length);
 
       const tableDishes = room.tableDishes ?? [];
       const manifest = (room.manifest as ManifestEntry[] | undefined) ?? [];
@@ -386,7 +388,7 @@ export const runBotTick = internalMutation({
       const waitingBots = players.filter(
         (p) => p.isBot && p.alive && p.floor > 0 && p.floor !== room.slabFloor
       );
-      await processBotPacts(ctx, room, players, waitingBots, now, 1);
+      await processBotPacts(ctx, room, players, waitingBots, now, 0);
 
       for (const wb of waitingBots) {
         if (
@@ -684,14 +686,12 @@ export const runBotTick = internalMutation({
             }
             if (gate.isAmbush) {
               bot.hostileActs = (bot.hostileActs ?? 0) + 1;
-              room.totalHostileActs =
-                (room.totalHostileActs ?? 0) + teamHostileGain(bot.alignment);
+              bot.crimeToday = true;
               bot.bloodStained = true;
               bot.repTier = "FLAGGED";
               bloodyFloors = addBloodyFloor(bloodyFloors, bot.floor);
               room.bloodyFloors = bloodyFloors;
               await ctx.db.patch(room._id, {
-                totalHostileActs: room.totalHostileActs,
                 bloodyFloors,
               });
             }
@@ -714,6 +714,7 @@ export const runBotTick = internalMutation({
               panic: bot.panic,
               unprovokedStrikes: bot.unprovokedStrikes ?? 0,
               hostileActs: bot.hostileActs ?? 0,
+              crimeToday: Boolean(bot.crimeToday),
               bloodStained: Boolean(bot.bloodStained),
               repTier: bot.repTier ?? "CLEAN",
               codeBroken: bot.codeBroken,
@@ -836,7 +837,9 @@ export const runBotTick = internalMutation({
         ) {
           const drank = consumeBotTableDish(room, bot, "DRINK");
           if (drank.dish) {
-            const potency = calcDrinkPotencyPct(room.slabFloor, room.totalFloors) / 100;
+            const potency = bot.shortedToday
+              ? 1
+              : calcDrinkPotencyPct(room.slabFloor, room.totalFloors) / 100;
             const enrGain = Math.round((drank.dish.energyGain ?? 0) * potency);
             const hpGain = Math.round((drank.dish.hpGain ?? 0) * potency);
             const trGain = Math.round((drank.dish.trustDelta ?? 0) * potency);
@@ -880,7 +883,11 @@ export const runBotTick = internalMutation({
         // 2b. V3 Circular Banquet Plate choice (ORDER = own first, RAVAGERS = steal for quota)
         const isGlutton = bot.subRole === "GLUTTON" || bot.role === "GLUTTON";
         const isRavager = bot.alignment === "RAVAGERS";
-        const needsHostileQuota = isRavager && (bot.hostileActs ?? 0) < 2;
+        // Ravagers mind their cellmates: a seen theft can be accused, a solo one is proof
+        const hasCellmate = players.some(
+          (p) => p.alive && p._id !== bot._id && p.floor === bot.floor
+        );
+        const someoneBelow = players.some((p) => p.alive && p.floor === bot.floor + 1);
         const ownPlateOnSlab = (room.tableDishes ?? []).some(
           (d) => !d.eaten && !isDrinkDish(d) && d.ownerId === bot._id
         );
@@ -891,9 +898,22 @@ export const runBotTick = internalMutation({
           (d) => !d.eaten && !isDrinkDish(d) && !d.ownerId
         );
 
+        // Set a plate aside: to lower it (deed, or a RAVAGER's bluff) or to seal it
+        const stashOwn =
+          ownPlateOnSlab &&
+          !bot.pendingThermal &&
+          rationsRemaining > 0 &&
+          (isRavager
+            ? !bot.crimeToday && bot.hp > 40 && Math.random() < 0.9
+            : someoneBelow && bot.hunger >= 60 && Math.random() < 0.4);
+        const wantsSteal =
+          isRavager &&
+          !bot.crimeToday &&
+          Math.random() < (!hasCellmate ? 0.1 : isGlutton ? 0.5 : 0.35);
+
         let eatMode: "OWN" | "RIVAL" | "FOOD_ANY" | null = null;
-        if (bot.hunger < GAME_CONFIG.MAX_HUNGER) {
-          if (isRavager && rivalPlateOnSlab && (isGlutton || needsHostileQuota || Math.random() < 0.55)) {
+        if (!stashOwn && bot.hunger < GAME_CONFIG.MAX_HUNGER) {
+          if (isRavager && rivalPlateOnSlab && wantsSteal) {
             eatMode = "RIVAL";
           } else if (ownPlateOnSlab) {
             eatMode = "OWN";
@@ -947,8 +967,6 @@ export const runBotTick = internalMutation({
                 : -GAME_CONFIG.TRUST_STEAL_PENALTY;
               bot.codeBroken = true;
               bot.hostileActs = (bot.hostileActs ?? 0) + 1;
-              room.totalHostileActs =
-                (room.totalHostileActs ?? 0) + teamHostileGain(bot.alignment);
               if (isGlutton) bot.gluttonQuota = (bot.gluttonQuota ?? 0) + 1;
               bot.lastAction = "ATE RIVAL DISH";
             } else {
@@ -975,7 +993,6 @@ export const runBotTick = internalMutation({
               tableDishes: nextDishes,
               poisonedNextRation,
               poisonedByPlayerId,
-              totalHostileActs: room.totalHostileActs ?? 0,
             });
             await ctx.db.patch(bot._id, {
               hunger: bot.hunger,
@@ -1009,18 +1026,19 @@ export const runBotTick = internalMutation({
             }
           }
         } else if (
-          rationsRemaining > 1 &&
-          !bot.pendingThermal &&
-          isRavager &&
-          bot.hp > 45 &&
-          bot.pocketRations === 0 &&
-          Math.random() < (isGlutton ? 0.35 : 0.14)
+          stashOwn ||
+          (rationsRemaining > 1 &&
+            !bot.pendingThermal &&
+            isRavager &&
+            bot.hp > 45 &&
+            bot.pocketRations === 0 &&
+            Math.random() < (isGlutton ? 0.35 : 0.1))
         ) {
           // Tactical pocket-hoard of a FOOD plate -> arms Thermal Containment Override
           const { tableDishes: nextDishes, dish, index } = consumeBotTableDish(
             room,
             bot,
-            "RIVAL"
+            stashOwn ? "OWN" : "RIVAL"
           );
           if (dish && index !== -1) {
             const globalPoisoned = Boolean(poisonedNextRation);
@@ -1096,11 +1114,12 @@ export const runBotTick = internalMutation({
           scrapedFloor !== bot.floor &&
           bot.hunger < 75
         ) {
+          const shortBonus = bot.shortedToday ? GAME_CONFIG.SHORT_SCRAPE_BONUS : 0;
           const crowbarBonus =
             bot.item === "CROWBAR" && bot.itemChargesLeft > 0
               ? GAME_CONFIG.SCRAPE_CROWBAR_BONUS
               : 0;
-          const hungerGain = GAME_CONFIG.SCRAPE_HUNGER_GAIN + crowbarBonus;
+          const hungerGain = GAME_CONFIG.SCRAPE_HUNGER_GAIN + crowbarBonus + shortBonus;
           const st = getStats(bot);
           const scrapeSpot = getTablePerimeterSpot(0, 0.45);
           scrapedFloor = bot.floor;
@@ -1213,7 +1232,18 @@ export const runBotTick = internalMutation({
       // 1. Resolve Thermal Containment Override dilemma first
       if (bot.pendingThermal) {
         let choice: "DUMP" | "FORCE_EAT" | "SEAL" = "DUMP";
+        const canLower =
+          bot.floor < room.totalFloors &&
+          players.some((p) => p.alive && p.floor === bot.floor + 1);
         if (
+          bot.alignment === "RAVAGERS" &&
+          !bot.crimeToday &&
+          bot.hp > 35
+        ) {
+          choice = "SEAL";
+        } else if (bot.alignment === "ORDER" && canLower && !bot.deedToday && bot.hunger >= 45) {
+          choice = "DUMP";
+        } else if (
           (bot.subRole === "GLUTTON" || bot.role === "GLUTTON") &&
           (bot.gluttonQuota ?? 0) < GAME_CONFIG.GLUTTON_QUOTA &&
           bot.hp > 20
@@ -1244,6 +1274,30 @@ export const runBotTick = internalMutation({
         const freshBot = players.find((p) => p._id === bot._id);
         if (!freshBot || !freshBot.alive) continue;
         bot = freshBot;
+      }
+
+      // 1b. Accuse a cellmate seen taking a plate (never reads anyone's side)
+      if (
+        !bot.accusedToday &&
+        (bot.accuseChargesLeft ?? 0) > 0 &&
+        now >= bot.restrainedUntil
+      ) {
+        const cameraProof = (
+          await ctx.db
+            .query("events")
+            .withIndex("by_room", (q) => q.eq("roomId", room._id))
+            .collect()
+        )
+          .filter((e) => e.day === room.day && e.visibleOnlyTo === bot._id)
+          .map((e) => e.text);
+        const seen = witnessedThieves(room.tableDishes ?? [], bot, cameraProof);
+        const suspects = players.filter(
+          (p) => p.alive && p._id !== bot._id && seen.has(p.nickname)
+        );
+        const chance = bot.alignment === "ORDER" ? 0.85 : 0.2;
+        if (suspects.length > 0 && Math.random() < chance) {
+          await executeAccuseCore(ctx, room, bot, pick(suspects), now);
+        }
       }
 
       // 2. Eat pocket ration if hungry
@@ -1554,8 +1608,7 @@ export const runBotTick = internalMutation({
             }
             if (crowbarGate.isAmbush) {
               bot.hostileActs = (bot.hostileActs ?? 0) + 1;
-              room.totalHostileActs =
-                (room.totalHostileActs ?? 0) + teamHostileGain(bot.alignment);
+              bot.crimeToday = true;
             }
             if (markBlood) {
               bot.bloodStained = true;
@@ -1571,7 +1624,6 @@ export const runBotTick = internalMutation({
 
             await ctx.db.patch(room._id, {
               bloodyFloors,
-              totalHostileActs: room.totalHostileActs ?? 0,
             });
             const melee = computeMeleeSpot(cellmate);
             bot.posX = melee.x;
@@ -1584,6 +1636,7 @@ export const runBotTick = internalMutation({
               panic: attkPanic,
               unprovokedStrikes: bot.unprovokedStrikes ?? 0,
               hostileActs: bot.hostileActs ?? 0,
+              crimeToday: Boolean(bot.crimeToday),
               bloodStained: Boolean(bot.bloodStained),
               repTier: bot.repTier ?? "CLEAN",
               codeBroken: bot.codeBroken,
@@ -1702,8 +1755,7 @@ export const runBotTick = internalMutation({
             }
             if (brawlGate.isAmbush) {
               bot.hostileActs = (bot.hostileActs ?? 0) + 1;
-              room.totalHostileActs =
-                (room.totalHostileActs ?? 0) + teamHostileGain(bot.alignment);
+              bot.crimeToday = true;
             }
             if (markBlood) {
               bot.bloodStained = true;
@@ -1724,7 +1776,6 @@ export const runBotTick = internalMutation({
 
             await ctx.db.patch(room._id, {
               bloodyFloors,
-              totalHostileActs: room.totalHostileActs ?? 0,
             });
             await ctx.db.patch(bot._id, {
               brawlUsedThisLockdown: true,
@@ -1734,6 +1785,7 @@ export const runBotTick = internalMutation({
               panic: bot.panic,
               unprovokedStrikes: bot.unprovokedStrikes ?? 0,
               hostileActs: bot.hostileActs ?? 0,
+              crimeToday: Boolean(bot.crimeToday),
               bloodStained: Boolean(bot.bloodStained),
               repTier: bot.repTier ?? "CLEAN",
               codeBroken: bot.codeBroken,

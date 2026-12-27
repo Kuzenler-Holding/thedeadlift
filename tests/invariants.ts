@@ -1,5 +1,5 @@
 import { expect } from "vitest";
-import { getHostileTargets } from "../src/config/game";
+import { ledgerWinner } from "../src/lib/rules";
 import type { Match } from "./helpers";
 
 const within = (v: number, lo: number, hi: number, what: string) =>
@@ -76,14 +76,20 @@ export function invariantChecker(m: Match) {
   };
 }
 
-/** winnerType must follow DEC-014 / DEC-020. */
+/** winnerType must follow DEC-014 / DEC-023. Takes a room doc or a client state. */
 export function checkOutcome(room: any, players: any[]) {
   const alive = players.filter((p) => p.alive);
   const order = alive.filter((p) => p.alignment === "ORDER").length;
-  const ravagers = alive.length - order;
-  const acts = room.totalHostileActs;
-  const { parity, dominance } = getHostileTargets(players.length, room.maxDays);
-  const ravagersWin = ravagers > 0 && acts >= parity && (ravagers >= order || acts >= dominance);
+  const ravagerMembers = players.filter((p) => p.alignment === "RAVAGERS").length;
+  const byLedger = ledgerWinner({
+    orderPoints: room.ledger?.order ?? room.ledgerOrder ?? 0,
+    ravagerPoints: room.ledger?.ravagers ?? room.ledgerRavagers ?? 0,
+    orderMembers: players.length - ravagerMembers,
+    ravagerMembers,
+    aliveRavagers: alive.length - order,
+  });
+  // Nobody can bank more than one point per day
+  for (const p of players) within(p.ledgerPoints ?? 0, 0, room.day, "ledgerPoints");
   switch (room.winnerType) {
     case "SMUGGLER":
       expect(players.find((p) => p.role === "SMUGGLER")?.alive).toBe(true);
@@ -98,13 +104,13 @@ export function checkOutcome(room: any, players: any[]) {
       if (order === 0) expect(room.day).toBeGreaterThanOrEqual(3);
       else {
         expect(room.day).toBe(room.maxDays);
-        expect(ravagersWin).toBe(true);
+        expect(byLedger).toBe("RAVAGERS_WIN");
       }
       break;
     case "ORDER_WIN":
       expect(room.day).toBe(room.maxDays);
       expect(alive.length).toBeGreaterThan(1);
-      expect(ravagersWin).toBe(false);
+      expect(byLedger).toBe("ORDER_WIN");
       break;
     default:
       throw new Error(`unexpected winnerType ${room.winnerType}`);

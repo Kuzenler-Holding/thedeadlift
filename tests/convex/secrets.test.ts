@@ -25,6 +25,7 @@ async function auditViewer(m: Match, viewer: any) {
       "hostileActs", "poisonedPending", "poisonedLingering", "pendingThermal", "codeBroken", "gluttonQuota",
       "restedToday", "attackGateReason", "canAttackCellmate", "hasGrudgeOnCellmate", "frameUsed",
       "warrantUsedToday", "score", "rank",
+      "accuseChargesLeft", "accusedToday", "scoringToday", "ledgerPoints",
     ]) {
       expect(p[key], `${where} ${p.nickname}.${key}`).toBeUndefined();
     }
@@ -36,6 +37,9 @@ async function auditViewer(m: Match, viewer: any) {
   }
   expect(state.dossier, where).toBeUndefined();
   expect(JSON.stringify(state), where).not.toContain("poisonedByPlayerId");
+  // Daily ledger flags never leave the server, not even the viewer's own
+  expect(JSON.stringify(state), where).not.toMatch(/crimeToday|deedToday|caughtToday|stoleToday/);
+  expect(state.ledger, where).toEqual({ order: room.ledgerOrder ?? 0, ravagers: room.ledgerRavagers ?? 0 });
 
   for (const d of state.slab.tableDishes) {
     expect(d.poisoned, where).toBeUndefined();

@@ -3,5 +3,5 @@ import base from "./vitest.config.mjs";
 
 export default defineConfig({
   ...base,
-  test: { ...base.test, include: ["tests/balance.sim.ts"], testTimeout: 900_000 },
+  test: { ...base.test, include: ["tests/*.sim.ts"], testTimeout: 900_000 },
 });

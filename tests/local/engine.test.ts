@@ -41,7 +41,8 @@ async function poke(s: Awaited<ReturnType<typeof session>>) {
   const r = s.room();
   if (r.phase === "ENDED" || Math.random() > 0.3) return;
   const a = s.actions();
-  const mate = r.players.find((p) => !p.isSelf && p.alive && Math.abs(p.floor - r.self.floor) === 1);
+  const near = r.players.filter((p) => !p.isSelf && p.alive && Math.abs(p.floor - r.self.floor) <= 1);
+  const mate = near[Math.floor(Math.random() * near.length)];
   const moves: (() => unknown)[] = [
     () => a.takeRation?.(),
     () => a.hoardRation?.(),
@@ -54,6 +55,7 @@ async function poke(s: Awaited<ReturnType<typeof session>>) {
     () => a.restAtBunk?.(),
     () => a.peekCctv?.(),
     () => a.toggleReady?.(),
+    () => mate && a.accuse?.(mate.id),
     () => a.sendQuickPing?.("MERCY"),
     () => mate && a.proposePact?.(mate.id, "SAVE_MY_PLATE"),
   ];
@@ -71,6 +73,7 @@ function auditSecrets(r: ClientRoomState) {
     for (const key of [
       "hostileActs", "poisonedPending", "poisonedLingering", "pendingThermal", "codeBroken",
       "gluttonQuota", "restedToday", "attackGateReason", "frameUsed", "warrantUsedToday",
+      "accuseChargesLeft", "accusedToday", "scoringToday", "ledgerPoints",
     ]) {
       expect(p[key], `${where} ${p.nickname}.${key}`).toBeUndefined();
     }
@@ -98,7 +101,7 @@ function auditSecrets(r: ClientRoomState) {
 function invariants() {
   let phase = "";
   let day = 0;
-  let publicActs = 0;
+  let ledger = JSON.stringify({ order: 0, ravagers: 0 });
   let prevTotalFloors = 0;
   const prevFloors = new Map<string, number>();
 
@@ -120,8 +123,8 @@ function invariants() {
       for (const p of alive) {
         expect(p.floor >= 1 && p.floor <= r.totalFloors && p.slotIndex <= 1, where).toBe(true);
       }
-      // the public team counter only moves at the blackout
-      if (r.phase !== "PURGE" && r.day === day) expect(r.totalHostileActs, where).toBe(publicActs);
+      // the public team totals only move at the blackout
+      if (r.phase !== "PURGE" && r.day === day) expect(JSON.stringify(r.ledger), where).toBe(ledger);
     }
     if (r.phase === "CHAPTER_CARD" && phase !== "CHAPTER_CARD") {
       expect(r.totalFloors, where).toBe(Math.ceil(alive.length / 2));
@@ -140,7 +143,7 @@ function invariants() {
     if (r.phase === "ENDED") checkOutcome(r, r.players);
     phase = r.phase;
     day = r.day;
-    publicActs = r.totalHostileActs ?? 0;
+    ledger = JSON.stringify(r.ledger);
   };
 }
 
@@ -168,7 +171,7 @@ describe("local solo matches", () => {
     await s.runUntil((r) => r.phase === phase);
     await s.run(() => s.actions().resetMatch());
     await s.tick(120_000);
-    expect(s.room()).toMatchObject({ phase: "LOBBY", day: 0, totalHostileActs: 0 });
+    expect(s.room()).toMatchObject({ phase: "LOBBY", day: 0, ledger: { order: 0, ravagers: 0 } });
     expect(s.room().players.length).toBe(1);
     expect(vi.getTimerCount()).toBe(1); // only the snapshot refresh interval
   });

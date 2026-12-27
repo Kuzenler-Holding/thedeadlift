@@ -31,6 +31,7 @@ import {
   getSavedSelfAppearanceIndex,
   setSavedSelfAppearanceIndex,
 } from "@/components/game/inmateAppearance";
+import { useFocusTrap } from "@/components/useFocusTrap";
 import { pitAudio } from "@/lib/audio";
 
 export interface LobbyViewProps {
@@ -76,6 +77,8 @@ export function LobbyView({
     const id = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(id);
   }, []);
+
+  useFocusTrap(dialogRef, showBriefing);
 
   // Return focus to whatever opened the codex once it closes
   useEffect(() => {

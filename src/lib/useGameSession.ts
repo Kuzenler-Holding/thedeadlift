@@ -181,6 +181,12 @@ const issueWarrantRef = makeFunctionReference<
   null
 >("game:issueWarrant");
 
+const accuseRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string; targetPlayerId: string },
+  null
+>("game:accuse");
+
 const shoveCellmateRef = makeFunctionReference<
   "mutation",
   { roomId: string; sessionId: string },
@@ -364,6 +370,7 @@ function useConvexGameSession(): UseGameSessionResult {
   const respondPactMut = useMutation(respondPactRef);
   const frameDishesMut = useMutation(frameDishesRef);
   const issueWarrantMut = useMutation(issueWarrantRef);
+  const accuseMut = useMutation(accuseRef);
   const shoveCellmateMut = useMutation(shoveCellmateRef);
   const brawlCellmateMut = useMutation(brawlCellmateRef);
   const toggleReadyMut = useMutation(toggleReadyRef);
@@ -586,6 +593,12 @@ function useConvexGameSession(): UseGameSessionResult {
           await frameDishesMut({ roomId, sessionId, dishIdA, dishIdB });
         });
       },
+      accuse: async (targetPlayerId: string) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await accuseMut({ roomId, sessionId, targetPlayerId });
+        });
+      },
       issueWarrant: async () => {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
@@ -676,6 +689,7 @@ function useConvexGameSession(): UseGameSessionResult {
       frameDishesMut,
       hoardRationMut,
       issueWarrantMut,
+      accuseMut,
       passRationDownMut,
       peekCctvMut,
       proposePactMut,

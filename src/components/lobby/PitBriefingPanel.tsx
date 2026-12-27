@@ -51,6 +51,7 @@ const CONTROL_BINDINGS: readonly { key: string; label: string }[] = [
   { key: "Q", label: "Use Gear" },
   { key: "F", label: "Eat Pocket" },
   { key: "G", label: "Pass Down" },
+  { key: "T", label: "Accuse" },
   { key: "SPACE", label: "Ready Skip" },
   { key: "ENTER", label: "Shaft Shout" },
 ] as const;
@@ -336,8 +337,8 @@ export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
                   </h3>
                   <p className="font-mono text-[13px] leading-relaxed text-pit-bone/85 max-w-xl">
                     Every day, a circular feast descends floor by floor from Level 01 to
-                    the bottom. Your personal plate rides the outer ring; scarce drinks
-                    sit in the center.
+                    the bottom. Your plate rides the outer ring, scarce drinks sit in the
+                    center. From Day 2, some plates never come.
                   </p>
 
                   <div className="space-y-2.5 pt-1 font-mono text-[12px] leading-snug">
@@ -407,7 +408,7 @@ export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
                     <span className="text-pit-stencil">{GAME_CONFIG.LOCKDOWN_MS / 1000}s</span>
                   </div>
                   <p className="font-mono text-[12px] leading-snug text-pit-bone/80">
-                    Pass food down <KeyCap>G</KeyCap> or press <KeyCap>SPACE</KeyCap> to skip ahead.
+                    Pass food down <KeyCap>G</KeyCap>, accuse <KeyCap>T</KeyCap>, or ready up <KeyCap>SPACE</KeyCap>.
                   </p>
                 </div>
               </div>
@@ -522,7 +523,7 @@ export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
                     })}
                   </div>
                   <p className="font-mono text-[12px] leading-snug text-pit-bone/80">
-                    Zero trust loss; potency drops past mid-pit.
+                    No trust lost. Weaker past mid-pit, unless your plate never came.
                   </p>
                 </div>
 
@@ -537,6 +538,26 @@ export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
                     Big energy surge, costs -{GAME_CONFIG.TRUST_STEAL_PENALTY} TRST, and hands the owner a <strong className="text-pit-bone">Grudge</strong> to strike you.
                   </p>
                 </div>
+              </div>
+
+              {/* Short rations */}
+              <div className="pt-4 border-t border-pit-border grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-2 items-center">
+                <div aria-hidden="true" className="flex items-center gap-1.5">
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <span
+                      key={i}
+                      className={`w-6 h-6 rounded-full border-2 ${
+                        i === 3 ? "border-dashed border-pit-amber" : "border-pit-bone/60 bg-pit-slab"
+                      }`}
+                    />
+                  ))}
+                </div>
+                <p className="font-mono text-[12px] leading-relaxed text-pit-bone/85">
+                  <strong className="uppercase text-pit-amber mr-2">Short rations</strong>
+                  From Day 2 some plates are not sent, and the turn moves around. Scrape
+                  for extra, drink at full strength, or get a share. One missed meal
+                  hurts; two without help hurt badly.
+                </p>
               </div>
 
               {/* Pocket Hoarding Strip */}
@@ -561,11 +582,42 @@ export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
             <>
               <div className="space-y-1.5">
                 <h3 className="font-display text-2xl sm:text-3xl uppercase tracking-wide text-pit-bone leading-none">
-                  Secret alignments. Trust no one.
+                  Two secret sides. One point a day.
                 </h3>
                 <p className="font-mono text-[13px] text-pit-bone/80">
-                  Every match splits the pit evenly between two hidden sides. Your allegiance stays classified until the end.
+                  The pit splits into two hidden sides. Each inmate can win their side one
+                  point a day. Scores update at blackout; who scored is never shown.
                 </p>
+              </div>
+
+              {/* Ledger + accuse */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="border border-pit-border p-3 space-y-2 font-mono">
+                  <div className="flex items-center justify-between text-[12px] font-bold uppercase tabular-nums">
+                    <span className="text-pit-signal">Order 7</span>
+                    <span className="text-pit-bone">5 Ravagers</span>
+                  </div>
+                  <div aria-hidden="true" className="flex h-2 bg-pit-steel">
+                    <div className="h-full w-[58%] bg-pit-signal" />
+                    <div className="h-full flex-1 bg-pit-blood" />
+                  </div>
+                  <p className="text-[12px] leading-snug text-pit-bone/80">
+                    At the end the sides are compared head for head, so odd numbers are
+                    fair. A tie goes to the Order.
+                  </p>
+                </div>
+                <div className="border border-pit-amber p-3 space-y-1.5 font-mono">
+                  <div className="flex items-center gap-2 text-[12px] font-bold uppercase text-pit-amber">
+                    <KeyCap>T</KeyCap>
+                    <span>Accuse in Lockdown</span>
+                  </div>
+                  <p className="text-[12px] leading-snug text-pit-bone/85">
+                    Name who stole today. Right: the thief is flagged and your trust
+                    rises. Wrong: your trust drops and you look suspect.{" "}
+                    <span className="tabular-nums">{GAME_CONFIG.ACCUSE_CHARGES}</span> per match,
+                    one a day.
+                  </p>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 flex-1">
@@ -580,7 +632,7 @@ export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
                         </h4>
                       </div>
                       <p className="font-mono text-[12px] text-pit-bone/85">
-                        Keep the code, honor Pacts, and expose thieves with proof.
+                        Score by doing good: share food down, keep a Pact with another floor, or expose a thief.
                       </p>
                     </div>
 
@@ -610,7 +662,7 @@ export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
                     <span className="bg-pit-signal text-pit-void font-bold px-1.5 py-0.5 mr-2 uppercase text-[10px]">
                       Win
                     </span>
-                    Survive to the final blackout and deny the Ravagers their sabotage quota.
+                    Out-score the Ravagers head for head. You get paid for scoring at least once without attacking anyone unprovoked.
                   </div>
                 </div>
 
@@ -625,7 +677,7 @@ export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
                         </h4>
                       </div>
                       <p className="font-mono text-[12px] text-pit-bone/85">
-                        You start blind — read stolen plates and Pacts to spot allies, then break the pit.
+                        You start blind. Score by stealing, breaking Pacts or framing, and not getting caught.
                       </p>
                     </div>
 
@@ -645,7 +697,7 @@ export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
                       <div>
                         <div className="font-bold uppercase text-pit-bone">Scavenger</div>
                         <div className="text-pit-bone/80 mt-0.5">
-                          Commit at least 2 hostile acts (thefts, frames, broken Pacts, ambushes) for full win credit.
+                          Lives off what others leave behind. Takes without being seen.
                         </div>
                       </div>
                     </div>
@@ -655,7 +707,7 @@ export function PitBriefingPanel({ onClose }: PitBriefingPanelProps) {
                     <span className="bg-pit-blood text-pit-bone font-bold px-1.5 py-0.5 mr-2 uppercase text-[10px]">
                       Win
                     </span>
-                    Wipe out the Order from Day 3 onward, or reach the final day with heavy sabotage and numbers.
+                    Out-score the Order head for head, or wipe it out from Day 3. You get paid for scoring on at least two days.
                   </div>
                 </div>
               </div>
