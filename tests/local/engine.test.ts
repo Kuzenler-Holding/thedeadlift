@@ -56,6 +56,16 @@ async function poke(s: Awaited<ReturnType<typeof session>>) {
     () => a.peekCctv?.(),
     () => a.toggleReady?.(),
     () => mate && a.accuse?.(mate.id),
+    () => a.startActivity?.("SEARCH"),
+    () => a.startActivity?.("LISTEN"),
+    () => a.lookAt?.("BELOW"),
+    () => a.lookAt?.(null),
+    () => a.patchUp?.(),
+    () => a.shareFood?.(),
+    () => a.offerBones?.(),
+    () => a.respondBones?.(true),
+    () => a.pickBones?.("FIST"),
+    () => mate && a.vouch?.(mate.id),
     () => a.sendQuickPing?.("MERCY"),
     () => mate && a.proposePact?.(mate.id, "SAVE_MY_PLATE"),
   ];
@@ -74,6 +84,7 @@ function auditSecrets(r: ClientRoomState) {
       "hostileActs", "poisonedPending", "poisonedLingering", "pendingThermal", "codeBroken",
       "gluttonQuota", "restedToday", "attackGateReason", "frameUsed", "warrantUsedToday",
       "accuseChargesLeft", "accusedToday", "scoringToday", "ledgerPoints",
+      "freeActionsLeft", "freeActionsUsed", "activity",
     ]) {
       expect(p[key], `${where} ${p.nickname}.${key}`).toBeUndefined();
     }

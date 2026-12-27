@@ -1,3 +1,4 @@
+import { GAME_CONFIG } from "../src/config/game";
 import { describe, expect, it } from "vitest";
 import {
   accusationOutcome,
@@ -9,6 +10,9 @@ import {
   shortedPlateCount,
   strikeHp,
   witnessedThieves,
+  bonesWinner,
+  roomActivityOutcome,
+  stolenPlateCounts,
 } from "../src/lib/rules";
 
 describe("ledger settling", () => {
@@ -90,4 +94,31 @@ it("reputation fades one step a day", () => {
   expect(fadedReputation("FLAGGED")).toBe("SUSPECT");
   expect(fadedReputation("SUSPECT")).toBe("CLEAN");
   expect(fadedReputation(undefined)).toBe("CLEAN");
+});
+
+describe("downtime", () => {
+  it("throws bones: skull beats rib beats fist beats skull, no throw loses", () => {
+    expect(bonesWinner("SKULL", "RIB")).toBe(1);
+    expect(bonesWinner("RIB", "FIST")).toBe(1);
+    expect(bonesWinner("FIST", "SKULL")).toBe(1);
+    expect(bonesWinner("RIB", "SKULL")).toBe(-1);
+    expect(bonesWinner("FIST", "FIST")).toBe(0);
+    expect(bonesWinner(null, "RIB")).toBe(-1);
+    expect(bonesWinner(null, null)).toBeNull();
+  });
+
+  it("never kills with a cut hand and keeps food below a plate", () => {
+    const stolen = { above: 0, below: 0 };
+    const p = { hp: 3, hunger: 50, energy: 50 };
+    expect(roomActivityOutcome("SEARCH", p, 0.99, stolen).changes.hp).toBe(1);
+    expect(roomActivityOutcome("SEARCH", p, 0, stolen).changes.hunger).toBe(60);
+    expect(GAME_CONFIG.SEARCH_HUNGER_GAIN).toBeLessThan(GAME_CONFIG.OWN_PLATE_HUNGER_GAIN);
+  });
+
+  it("counts only thefts, by side of the viewer's floor", () => {
+    const d = { eaten: true, ownerLabel: "B", eatenBy: "A" };
+    expect(
+      stolenPlateCounts([{ ...d, eatenFloor: 1 }, { ...d, eatenFloor: 3 }, { ...d, eatenBy: "B", eatenFloor: 1 }], 2)
+    ).toEqual({ above: 1, below: 1 });
+  });
 });

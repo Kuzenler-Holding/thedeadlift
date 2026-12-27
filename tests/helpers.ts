@@ -5,10 +5,12 @@ import { vi } from "vitest";
 import schema from "../convex/schema";
 import * as game from "../convex/game";
 import * as bots from "../convex/bots";
+import * as downtime from "../convex/downtime";
 
 const modules = {
   "../convex/game.ts": async () => game,
   "../convex/bots.ts": async () => bots,
+  "../convex/downtime.ts": async () => downtime,
   "../convex/_generated/api.js": async () => ({}),
 };
 

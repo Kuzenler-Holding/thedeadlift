@@ -52,6 +52,30 @@ const manifestItemValidator = v.object({
   takenOnFloor: v.optional(v.number()),
 });
 
+const downtimeMarkValidator = v.object({
+  phase: v.string(),
+  day: v.number(),
+  floor: v.number(),
+  slabFloor: v.number(),
+  hp: v.number(),
+  hits: v.number(),
+});
+
+const bonesPickValidator = v.union(v.literal("SKULL"), v.literal("RIB"), v.literal("FIST"));
+
+const bonesValidator = v.object({
+  id: v.string(),
+  day: v.number(),
+  fromId: v.id("players"),
+  toId: v.id("players"),
+  status: v.union(v.literal("OFFERED"), v.literal("PICKING"), v.literal("DONE")),
+  endsAt: v.number(),
+  fromPick: v.optional(bonesPickValidator),
+  toPick: v.optional(bonesPickValidator),
+  fromMark: downtimeMarkValidator,
+  toMark: downtimeMarkValidator,
+});
+
 const alignmentValidator = v.union(
   v.literal("ORDER"),
   v.literal("RAVAGERS")
@@ -190,6 +214,8 @@ export default defineSchema({
     // Pit Ledger (DEC-023): settled at blackout
     ledgerOrder: v.optional(v.number()),
     ledgerRavagers: v.optional(v.number()),
+    // Downtime (DEC-024)
+    bones: v.optional(v.array(bonesValidator)),
     smugglerEnabled: v.optional(v.boolean()),
     activePacts: v.optional(v.array(pactValidator)),
   }).index("by_code", ["code"]),
@@ -266,6 +292,39 @@ export default defineSchema({
     accusedToday: v.optional(v.boolean()),
     shortedToday: v.optional(v.boolean()),
     timesShorted: v.optional(v.number()),
+    // Downtime (DEC-024)
+    freeActionsUsed: v.optional(
+      v.array(
+        v.union(
+          v.literal("REST"),
+          v.literal("WASH"),
+          v.literal("SEARCH"),
+          v.literal("LISTEN"),
+          v.literal("PATCH_UP"),
+          v.literal("SHARE_FOOD"),
+          v.literal("BONES"),
+          v.literal("VOUCH")
+        )
+      )
+    ),
+    activity: v.optional(
+      v.object({
+        id: v.string(),
+        kind: v.union(v.literal("REST"), v.literal("WASH"), v.literal("SEARCH"), v.literal("LISTEN")),
+        endsAt: v.number(),
+        mark: downtimeMarkValidator,
+      })
+    ),
+    look: v.optional(
+      v.object({
+        direction: v.union(v.literal("ABOVE"), v.literal("BELOW")),
+        mark: downtimeMarkValidator,
+      })
+    ),
+    vouchedFor: v.optional(v.id("players")),
+    bonesOffered: v.optional(v.boolean()),
+    /** Balance sims only: downtime choices this bot never makes. */
+    botSkips: v.optional(v.array(v.string())),
   })
     .index("by_room", ["roomId"])
     .index("by_room_session", ["roomId", "sessionId"])

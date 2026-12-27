@@ -7,6 +7,15 @@ const SEEDS = Number(env.SIM_SEEDS ?? 60);
 const SIZES = String(env.SIM_SIZES ?? "5,8,12").split(",").map(Number);
 const BASE = Number(env.SIM_BASE ?? 0);
 const DAYS = Number(env.SIM_DAYS ?? 5);
+// SIM_ABLATE=1: every bot is barred from each downtime action on a coin flip, so users and non-users can be compared
+const ABLATE = Boolean(env.SIM_ABLATE);
+const ACTIONS = ["LOOK", "REST", "WASH", "SEARCH", "LISTEN", "PATCH_UP", "SHARE_FOOD", "BONES", "VOUCH"];
+const coin = (...n: number[]) => {
+  let h = 2166136261;
+  for (const x of n) h = Math.imul(h ^ x, 16777619) ^ (h >>> 13);
+  h = Math.imul(h ^ (h >>> 16), 2246822507);
+  return ((h ^ (h >>> 15)) >>> 0) % 2 === 0;
+};
 const ITEMS = ["CROWBAR", "PILLS", "TAINTED_CAN", "ZIP_TIES", "WINCH_CABLE"] as const;
 
 afterEach(teardownFakes);
@@ -32,6 +41,8 @@ it.each(SIZES)(`fairness report: %i inmates, ${DAYS} days`, async (count) => {
   let survived = 0;
   let accusations = 0;
   let accusedRight = 0;
+  // action -> [allowed wins, allowed n, banned wins, banned n]
+  const ablation: Record<string, number[]> = Object.fromEntries(ACTIONS.map((a) => [a, [0, 0, 0, 0]]));
   for (let seed = 1; seed <= SEEDS; seed++) {
     setupFakes((BASE + seed) * 104729 + count);
     const m = await lobby({ count, allBots: true });
@@ -40,6 +51,17 @@ it.each(SIZES)(`fairness report: %i inmates, ${DAYS} days`, async (count) => {
     }
     if (DAYS !== 5) await m.call("setMaxDays", { sessionId: "s0" }, { maxDays: DAYS });
     await m.start();
+    const skips = new Map<string, string[]>();
+    if (env.SIM_BAN) for (const p of await m.players()) await m.patch(p._id, { botSkips: String(env.SIM_BAN).split(",") });
+    if (ABLATE) {
+      let i = 0;
+      for (const p of await m.players()) {
+        const botSkips = ACTIONS.filter((_, a) => coin(BASE + seed, i, a, count));
+        skips.set(String(p._id), botSkips);
+        await m.patch(p._id, { botSkips });
+        i++;
+      }
+    }
     const first = new Map((await m.players()).map((p) => [String(p._id), p]));
     const dead = new Set<string>();
     await m.runUntil((r) => r.phase === "ENDED", async () => {
@@ -74,6 +96,14 @@ it.each(SIZES)(`fairness report: %i inmates, ${DAYS} days`, async (count) => {
       add(`item ${p.item}`, d);
       add(`day-1 floor ${p.floor}`, d);
       add("all", d);
+      if (env.SIM_BAN) for (const p of await m.players()) await m.patch(p._id, { botSkips: String(env.SIM_BAN).split(",") });
+    if (ABLATE) {
+        for (const a of ACTIONS) {
+          const at = skips.get(String(d.playerId))!.includes(a) ? 2 : 0;
+          if (d.isWinner) ablation[a][at]++;
+          ablation[a][at + 1]++;
+        }
+      }
     }
     teardownFakes();
   }
@@ -83,6 +113,12 @@ it.each(SIZES)(`fairness report: %i inmates, ${DAYS} days`, async (count) => {
       `survivors ${((100 * survived) / (SEEDS * count)).toFixed(0)}%, Day 1 deaths ${deathDays.D1 ?? 0}, deaths by day ${JSON.stringify(deathDays)}`,
       `ledger per member: ORDER ${mean(raw, 0, 2)}, RAVAGERS ${mean(raw, 1, 3)}; accusations ${(accusations / SEEDS).toFixed(1)}/match, ${((100 * accusedRight) / Math.max(1, accusations)).toFixed(0)}% right`,
       ...(env.SIM_RAW ? [`RAW ${JSON.stringify(raw)}`] : []),
+      ...(ABLATE
+        ? ACTIONS.map((a) => {
+            const [w, n, bw, bn] = ablation[a];
+            return `ACTION ${a.padEnd(10)} may ${((100 * w) / n).toFixed(1)}% (n=${n})  barred ${((100 * bw) / bn).toFixed(1)}% (n=${bn})  diff ${((100 * w) / n - (100 * bw) / bn).toFixed(1)}`;
+          })
+        : []),
       ...Object.entries(table)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([k, r]) =>

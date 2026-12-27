@@ -20,7 +20,7 @@ function stage(count = 4): LocalRulesRoom {
   return {
     phase: "DROP", day: 1, maxDays: 5, phaseToken: 1, totalFloors: Math.ceil(count / 2), slabFloor: 1,
     players, events: [], cctvPeeks: [], messages: [], hallucinations: [], activePacts: [],
-    bloodyFloors: [], readyPlayerIds: [], ledgerOrder: 0, ledgerRavagers: 0, smugglerEnabled: false,
+    bloodyFloors: [], readyPlayerIds: [], bones: [], ledgerOrder: 0, ledgerRavagers: 0, smugglerEnabled: false,
     winnerTags: [], ...built,
   } as unknown as LocalRulesRoom;
 }

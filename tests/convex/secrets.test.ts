@@ -26,6 +26,7 @@ async function auditViewer(m: Match, viewer: any) {
       "restedToday", "attackGateReason", "canAttackCellmate", "hasGrudgeOnCellmate", "frameUsed",
       "warrantUsedToday", "score", "rank",
       "accuseChargesLeft", "accusedToday", "scoringToday", "ledgerPoints",
+      "freeActionsLeft", "freeActionsUsed", "activity",
     ]) {
       expect(p[key], `${where} ${p.nickname}.${key}`).toBeUndefined();
     }
@@ -37,6 +38,17 @@ async function auditViewer(m: Match, viewer: any) {
   }
   expect(state.dossier, where).toBeUndefined();
   expect(JSON.stringify(state), where).not.toContain("poisonedByPlayerId");
+  // Downtime: nothing about who is watching or what anyone threw
+  expect(JSON.stringify(state), where).not.toMatch(/botSkips|vouchedFor|fromPick|toPick|bonesOffered|fromMark/);
+  for (const p of state.look?.inmates ?? []) {
+    expect(Object.keys(p).sort(), where).toEqual([
+      "alive", "bloodStained", "facing", "id", "lastAction", "nickname", "pose", "poseUntil",
+      "posX", "posY", "repTier", "slotIndex",
+    ].sort());
+    expect(p.lastAction, where).not.toMatch(COVERT_ACTION);
+  }
+  for (const d of state.watchedFrom ?? []) expect(["ABOVE", "BELOW"], where).toContain(d);
+  if (state.bones && state.bones.status !== "DONE") expect(state.bones.opponentPick, where).toBeNull();
   // Daily ledger flags never leave the server, not even the viewer's own
   expect(JSON.stringify(state), where).not.toMatch(/crimeToday|deedToday|caughtToday|stoleToday/);
   expect(state.ledger, where).toEqual({ order: room.ledgerOrder ?? 0, ravagers: room.ledgerRavagers ?? 0 });

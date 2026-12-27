@@ -31,7 +31,6 @@ import {
   executeProposePactCore,
   executeQuickPingCore,
   executeRespondPactCore,
-  executeRestAtBunkCore,
   flagThievesCaughtOnCctv,
   getPlateLabel,
   getStats,
@@ -53,6 +52,7 @@ import {
   getLivePosition,
   setLivePosition,
 } from "./game";
+import { botDowntime } from "./downtime";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
 type MutationCtx = GenericMutationCtx<DataModel>;
@@ -393,18 +393,7 @@ export const runBotTick = internalMutation({
       await processBotPacts(ctx, room, players, waitingBots, now, 0);
 
       for (const wb of waitingBots) {
-        if (
-          !wb.restedToday &&
-          now >= wb.restrainedUntil &&
-          (wb.energy ?? GAME_CONFIG.START_ENERGY) < 55 &&
-          Math.random() < 0.7
-        ) {
-          try {
-            await executeRestAtBunkCore(ctx, room, wb, now);
-          } catch {
-            // Skip if cap/constraint changed
-          }
-        }
+        await botDowntime(ctx, room, players, wb, now);
       }
 
       // Bot CCTV peeks (WITNESS/KEEPER peeks eagerly; enforces energy cost & catches thieves)
@@ -1882,6 +1871,7 @@ export const runBotTick = internalMutation({
       }
 
       // Mark bot visually ready once done acting in LOCKDOWN
+      if (bot.alive) await botDowntime(ctx, room, players, bot, now);
       if (bot.alive && !bot.pendingThermal && !bot.lockdownReady) {
         bot.lockdownReady = true;
         await ctx.db.patch(bot._id, { lockdownReady: true });

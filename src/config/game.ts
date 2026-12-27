@@ -75,6 +75,30 @@ export const GAME_CONFIG = {
   /** Share of living inmates whose plate is not sent, by day (last value repeats). */
   SHORT_RATION_PCT: [0, 0.12, 0.2, 0.25, 0.25] as readonly number[],
   SHORT_SCRAPE_BONUS: 10,
+  // Downtime (specs/DOWNTIME_V5.md)
+  FREE_ACTIONS_PER_DAY: 3,
+  ACTIVITY_MS: 3000,
+  /** How far from a spot still counts as standing at it. */
+  ACTIVITY_REACH: 56,
+  WASH_ENERGY_COST: 10,
+  LISTEN_ENERGY_COST: 8,
+  SEARCH_SCRAPS_CHANCE: 0.45,
+  SEARCH_PEP_CHANCE: 0.3,
+  SEARCH_HUNGER_GAIN: 10,
+  SEARCH_ENERGY_GAIN: 12,
+  SEARCH_CUT_HP: 6,
+  PATCH_ENERGY_COST: 12,
+  PATCH_HP_GAIN: 12,
+  PATCH_TRUST_GAIN: 6,
+  SHARE_TRUST_GAIN: 10,
+  SHARE_DEED_HUNGER: 50,
+  BONES_STAKE: 10,
+  BONES_ANSWER_MS: 6000,
+  BONES_PICK_MS: 6000,
+  BONES_DRAW_TRUST: 3,
+  VOUCH_ENERGY_COST: 5,
+  VOUCH_TRUST_GAIN: 5,
+  VOUCH_TRUST_LOSS: 15,
   SCRAPE_CROWBAR_BONUS: 5,
   SCRAPE_PANIC_GAIN: 8,
   PASS_RATION_PANIC_RELIEF: 15,
@@ -660,6 +684,14 @@ export function getTablePerimeterSpot(
   return { x: clamped.x, y: clamped.y, facing };
 }
 
+// Where an inmate stands for each room activity
+export const ACTIVITY_SPOTS = {
+  REST: { x: 0, y: -132, facing: "UP" as const },
+  WASH: { x: 202, y: 4, facing: "RIGHT" as const },
+  SEARCH: { x: 202, y: 96, facing: "RIGHT" as const },
+  LISTEN: { x: -270, y: 20, facing: "LEFT" as const },
+} as const;
+
 // ---------------------------------------------------------------------------
 // Hostile-act targets (RAVAGERS win condition, DEC-020)
 // ---------------------------------------------------------------------------
@@ -682,7 +714,10 @@ export function projectPublicLastAction(
     lastAction === "TENDED PLATES" ||
     lastAction === "STASHED UNSEALED PLATE" ||
     lastAction === "FORCE-ATE PLATE" ||
-    lastAction === "RESTED AT BUNK"
+    lastAction === "RESTED AT BUNK" ||
+    lastAction === "RESTING AT BUNK" ||
+    lastAction === "LISTENING AT THE GRATE" ||
+    lastAction === "LISTENED AT THE GRATE"
   ) {
     return "WAITING";
   }

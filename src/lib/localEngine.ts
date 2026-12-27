@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
+  ACTIVITY_SPOTS,
   BOT_CALLSIGNS,
   BOT_REACTION_GRACE_MS,
   calcTotalFloors,
@@ -48,8 +49,31 @@ import {
   selectShorted,
   settleLedger,
   witnessedThieves,
+  ACTIVITY_WORDS,
+  BONES_PICKS,
+  bonesWinner,
+  chooseBotDowntime,
+  downtimeBlocker,
+  downtimeMark,
+  downtimeView,
+  liveWager,
+  lookedFloor,
+  eyewitnessText,
+  freeActionBlocker,
+  freeActionsLeft,
+  isInterrupted,
+  neighbourFloor,
+  roomActivityBlocker,
+  roomActivityOutcome,
+  stolenPlateCounts,
+  vouchTrustDelta,
+  type DowntimeMark,
 } from "./rules";
 import type {
+  BonesPick,
+  LookDirection,
+  FreeAction,
+  RoomActivity,
   ClientCctvView,
   ClientDossierRow,
   ClientEventView,
@@ -187,6 +211,25 @@ interface LocalPlayer {
   accuseChargesLeft: number;
   shortedToday: boolean;
   timesShorted: number;
+  // Downtime V5 (DEC-024)
+  freeActionsUsed: FreeAction[];
+  activity: { id: string; kind: RoomActivity; endsAt: number; mark: DowntimeMark } | null;
+  look: { direction: LookDirection; mark: DowntimeMark } | null;
+  vouchedFor: string | null;
+  bonesOffered: boolean;
+}
+
+interface LocalBones {
+  id: string;
+  day: number;
+  fromId: string;
+  toId: string;
+  status: "OFFERED" | "PICKING" | "DONE";
+  endsAt: number;
+  fromPick: BonesPick | null;
+  toPick: BonesPick | null;
+  fromMark: DowntimeMark;
+  toMark: DowntimeMark;
 }
 
 interface LocalEvent {
@@ -272,6 +315,7 @@ interface LocalRoomData {
   /** Pit Ledger team points, banked at blackout. */
   ledgerOrder: number;
   ledgerRavagers: number;
+  bones: LocalBones[];
   smugglerEnabled: boolean;
   activePacts: LocalPact[];
 }
@@ -693,6 +737,11 @@ function freshDayLedgerFields() {
     caughtToday: false,
     stoleToday: false,
     accusedToday: false,
+    freeActionsUsed: [] as FreeAction[],
+    activity: null,
+    look: null,
+    vouchedFor: null,
+    bonesOffered: false,
   };
 }
 
@@ -701,6 +750,14 @@ function freshDayLedgerFields() {
  * flags, so settling the same day twice changes nothing.
  */
 function settleLedgerForRoom(room: LocalRoomData): void {
+  for (const p of room.players) {
+    if (!p.vouchedFor) continue;
+    const target = room.players.find((q) => q.id === p.vouchedFor);
+    if (target && p.alive) {
+      p.trust = clamp(p.trust + vouchTrustDelta(target), 0, GAME_CONFIG.MAX_TRUST);
+    }
+    p.vouchedFor = null;
+  }
   const settled = settleLedger(room.players);
   for (const p of settled.scorers) p.ledgerPoints += 1;
   for (const p of room.players) {
@@ -709,6 +766,399 @@ function settleLedgerForRoom(room: LocalRoomData): void {
   }
   room.ledgerOrder += settled.order;
   room.ledgerRavagers += settled.ravagers;
+}
+
+// ---------------------------------------------------------------------------
+// Downtime V5 (specs/DOWNTIME_V5.md). Mirrors convex/downtime.ts.
+// ---------------------------------------------------------------------------
+
+function activeActivity(room: LocalRoomData, p: LocalPlayer, now: number) {
+  return p.activity && !isInterrupted(p.activity.mark, room, p, now) ? p.activity : null;
+}
+
+function playerById(room: LocalRoomData, id: string): LocalPlayer {
+  const found = room.players.find((p) => p.id === id);
+  if (!found) throw new Error("NO SUCH INMATE");
+  return found;
+}
+
+function liveBones(room: LocalRoomData, id: string, now: number): LocalBones | null {
+  return liveWager(room, room.bones, id, (who) => room.players.find((p) => p.id === who), now);
+}
+
+function assertNotLooking(room: LocalRoomData, p: LocalPlayer, now: number): void {
+  if (lookedFloor(room, p, now) !== null) throw new Error("LOOK BACK FIRST");
+}
+
+/** Waiting, able, and hands free. */
+function assertFree(room: LocalRoomData, p: LocalPlayer, now: number): void {
+  const blocked = downtimeBlocker(room, p, now);
+  if (blocked) throw new Error(blocked);
+  assertNotLooking(room, p, now);
+  if (activeActivity(room, p, now)) throw new Error("FINISH WHAT YOU ARE DOING FIRST");
+  if (liveBones(room, p.id, now)?.status === "PICKING") throw new Error("FINISH THE BONES THROW FIRST");
+}
+
+function assertBudget(p: LocalPlayer, action: FreeAction): void {
+  const blocked = freeActionBlocker(p.freeActionsUsed, action);
+  if (blocked) throw new Error(blocked);
+}
+
+function spend(p: LocalPlayer, action: FreeAction): void {
+  p.freeActionsUsed = [...p.freeActionsUsed, action];
+  if (action === "REST") p.restedToday = true;
+}
+
+function tell(room: LocalRoomData, to: LocalPlayer, text: string, now: number): void {
+  pushEvent(room, {
+    day: room.day,
+    type: "SYSTEM",
+    text,
+    floor: to.floor,
+    visibleOnlyTo: to.id,
+    createdAt: now,
+  });
+}
+
+function cellmateOf(room: LocalRoomData, p: LocalPlayer): LocalPlayer {
+  const mate = room.players.find((q) => q.id !== p.id && q.alive && q.floor === p.floor);
+  if (!mate) throw new Error("NO LIVING CELLMATE");
+  return mate;
+}
+
+function startActivityCore(
+  room: LocalRoomData,
+  p: LocalPlayer,
+  kind: RoomActivity,
+  now: number
+): string {
+  assertFree(room, p, now);
+  assertBudget(p, kind);
+  const blocked = roomActivityBlocker(kind, p);
+  if (blocked) throw new Error(blocked);
+  const spot = ACTIVITY_SPOTS[kind];
+  p.posX = spot.x;
+  p.posY = spot.y;
+  p.facing = spot.facing;
+  p.lastAction = ACTIVITY_WORDS[kind].doing;
+  p.activity = {
+    id: nextId("act"),
+    kind,
+    endsAt: now + GAME_CONFIG.ACTIVITY_MS,
+    mark: downtimeMark(room, p),
+  };
+  return p.activity.id;
+}
+
+function cancelActivityCore(p: LocalPlayer): void {
+  if (!p.activity) return;
+  p.activity = null;
+  if (p.alive) p.lastAction = "WAITING";
+}
+
+/** A stale or repeated call does nothing. */
+function finishActivityCore(
+  room: LocalRoomData,
+  p: LocalPlayer,
+  activityId: string,
+  now: number
+): void {
+  const act = p.activity;
+  if (!act || act.id !== activityId) return;
+  const spot = ACTIVITY_SPOTS[act.kind];
+  if (
+    isInterrupted(act.mark, room, p, now) ||
+    Math.hypot(p.posX - spot.x, p.posY - spot.y) > GAME_CONFIG.ACTIVITY_REACH ||
+    freeActionBlocker(p.freeActionsUsed, act.kind) ||
+    roomActivityBlocker(act.kind, p)
+  ) {
+    cancelActivityCore(p);
+    return;
+  }
+  const { changes, text } = roomActivityOutcome(
+    act.kind,
+    p,
+    act.kind === "SEARCH" ? Math.random() : 0,
+    stolenPlateCounts(room.tableDishes, p.floor)
+  );
+  Object.assign(p, changes);
+  p.activity = null;
+  p.lastAction = ACTIVITY_WORDS[act.kind].done;
+  spend(p, act.kind);
+  tell(room, p, text, now);
+}
+
+function lookCore(
+  room: LocalRoomData,
+  p: LocalPlayer,
+  direction: LookDirection | null,
+  now: number
+): void {
+  if (!direction) {
+    p.look = null;
+    return;
+  }
+  const blocked = downtimeBlocker(room, p, now);
+  if (blocked) throw new Error(blocked);
+  if (liveBones(room, p.id, now)?.status === "PICKING") throw new Error("FINISH THE BONES THROW FIRST");
+  if (neighbourFloor(p.floor, direction, room.totalFloors) === null) {
+    throw new Error("THERE IS NO LEVEL THERE");
+  }
+  cancelActivityCore(p);
+  p.look = { direction, mark: downtimeMark(room, p) };
+}
+
+function patchUpCore(room: LocalRoomData, p: LocalPlayer, now: number): void {
+  assertFree(room, p, now);
+  assertBudget(p, "PATCH_UP");
+  const mate = cellmateOf(room, p);
+  if (mate.hp >= GAME_CONFIG.MAX_HP) throw new Error("YOUR CELLMATE IS NOT HURT");
+  if (p.energy < GAME_CONFIG.PATCH_ENERGY_COST) throw new Error("TOO TIRED TO HELP");
+  p.energy -= GAME_CONFIG.PATCH_ENERGY_COST;
+  p.trust = clamp(p.trust + GAME_CONFIG.PATCH_TRUST_GAIN, 0, GAME_CONFIG.MAX_TRUST);
+  p.lastAction = `PATCHED UP ${mate.nickname}`;
+  mate.hp = Math.min(GAME_CONFIG.MAX_HP, mate.hp + GAME_CONFIG.PATCH_HP_GAIN);
+  spend(p, "PATCH_UP");
+  tell(room, mate, `${p.nickname} PATCHED YOU UP // +${GAME_CONFIG.PATCH_HP_GAIN} HP.`, now);
+  tell(room, p, `YOU PATCHED UP ${mate.nickname} // +${GAME_CONFIG.PATCH_TRUST_GAIN} TRUST.`, now);
+}
+
+function shareFoodCore(room: LocalRoomData, p: LocalPlayer, now: number): void {
+  assertFree(room, p, now);
+  assertBudget(p, "SHARE_FOOD");
+  const mate = cellmateOf(room, p);
+  if (p.pocketRations <= 0) throw new Error("NO POCKET RATION TO SHARE");
+  if (mate.hunger < GAME_CONFIG.SHARE_DEED_HUNGER) p.deedToday = true;
+  p.pocketRations -= 1;
+  mate.pocketRations += 1;
+  p.trust = clamp(p.trust + GAME_CONFIG.SHARE_TRUST_GAIN, 0, GAME_CONFIG.MAX_TRUST);
+  p.stats.rationsShared += 1;
+  p.lastAction = `SHARED FOOD WITH ${mate.nickname}`;
+  spend(p, "SHARE_FOOD");
+  tell(room, mate, `${p.nickname} SHARED A POCKET RATION WITH YOU.`, now);
+  tell(room, p, `YOU SHARED A RATION WITH ${mate.nickname} // +${GAME_CONFIG.SHARE_TRUST_GAIN} TRUST.`, now);
+}
+
+function vouchCore(
+  room: LocalRoomData,
+  p: LocalPlayer,
+  target: LocalPlayer | undefined,
+  now: number
+): void {
+  assertFree(room, p, now);
+  assertBudget(p, "VOUCH");
+  if (!target || !target.alive) throw new Error("NO SUCH INMATE");
+  if (Math.abs(target.floor - p.floor) !== 1) {
+    throw new Error("YOU CAN ONLY VOUCH FOR A NEIGHBOUR ABOVE OR BELOW");
+  }
+  if (target.repTier === "CLEAN") throw new Error("THEIR NAME IS ALREADY CLEAN");
+  if (p.energy < GAME_CONFIG.VOUCH_ENERGY_COST) throw new Error("TOO TIRED TO VOUCH");
+  p.energy -= GAME_CONFIG.VOUCH_ENERGY_COST;
+  p.vouchedFor = target.id;
+  p.lastAction = `VOUCHED FOR ${target.nickname}`;
+  target.repTier = fadedReputation(target.repTier);
+  spend(p, "VOUCH");
+  tell(room, target, `${p.nickname} VOUCHED FOR YOU.`, now);
+  tell(room, p, `YOU VOUCHED FOR ${target.nickname}. IF THEY ARE CAUGHT STEALING TODAY, IT COSTS YOU.`, now);
+}
+
+function offerBonesCore(room: LocalRoomData, p: LocalPlayer, now: number): string {
+  assertFree(room, p, now);
+  assertBudget(p, "BONES");
+  const mate = cellmateOf(room, p);
+  if (p.bonesOffered) throw new Error("ONE BONES OFFER A DAY");
+  if (liveBones(room, p.id, now) || liveBones(room, mate.id, now)) {
+    throw new Error("A WAGER IS ALREADY ON");
+  }
+  if (downtimeBlocker(room, mate, now)) throw new Error("YOUR CELLMATE CANNOT PLAY NOW");
+  if (freeActionBlocker(mate.freeActionsUsed, "BONES")) throw new Error("YOUR CELLMATE IS DONE FOR TODAY");
+  if (p.energy < GAME_CONFIG.BONES_STAKE || mate.energy < GAME_CONFIG.BONES_STAKE) {
+    throw new Error(`BOTH NEED ${GAME_CONFIG.BONES_STAKE} ENERGY`);
+  }
+  const bones: LocalBones = {
+    id: nextId("bones"),
+    day: room.day,
+    fromId: p.id,
+    toId: mate.id,
+    status: "OFFERED",
+    endsAt: now + GAME_CONFIG.BONES_ANSWER_MS,
+    fromPick: null,
+    toPick: null,
+    fromMark: downtimeMark(room, p),
+    toMark: downtimeMark(room, mate),
+  };
+  p.bonesOffered = true;
+  room.bones = [...room.bones.filter((b) => b.fromId !== p.id && b.toId !== p.id), bones];
+  return bones.id;
+}
+
+/** Returns the wager id once it is on, so the pick timer can be armed. */
+function respondBonesCore(
+  room: LocalRoomData,
+  p: LocalPlayer,
+  accept: boolean,
+  now: number
+): string | null {
+  const bones = liveBones(room, p.id, now);
+  if (!bones || bones.status !== "OFFERED" || bones.toId !== p.id || now > bones.endsAt) {
+    throw new Error("NO WAGER WAITING FOR YOU");
+  }
+  if (!accept) {
+    room.bones = room.bones.filter((b) => b !== bones);
+    tell(room, playerById(room, bones.fromId), `${p.nickname} PASSED ON THE BONES.`, now);
+    return null;
+  }
+  assertFree(room, p, now);
+  assertBudget(p, "BONES");
+  const from = playerById(room, bones.fromId);
+  assertBudget(from, "BONES");
+  if (p.energy < GAME_CONFIG.BONES_STAKE || from.energy < GAME_CONFIG.BONES_STAKE) {
+    throw new Error(`BOTH NEED ${GAME_CONFIG.BONES_STAKE} ENERGY`);
+  }
+  cancelActivityCore(from);
+  from.look = null;
+  bones.status = "PICKING";
+  bones.endsAt = now + GAME_CONFIG.BONES_PICK_MS;
+  return bones.id;
+}
+
+function settleBones(room: LocalRoomData, bones: LocalBones, now: number): void {
+  const from = playerById(room, bones.fromId);
+  const to = playerById(room, bones.toId);
+  bones.status = "DONE";
+  const winner = bonesWinner(bones.fromPick, bones.toPick);
+  if (winner === null) return;
+  if (from.energy < GAME_CONFIG.BONES_STAKE || to.energy < GAME_CONFIG.BONES_STAKE) return;
+  if (winner === 0) {
+    for (const p of [from, to]) {
+      p.trust = clamp(p.trust + GAME_CONFIG.BONES_DRAW_TRUST, 0, GAME_CONFIG.MAX_TRUST);
+    }
+  } else {
+    const [won, lost] = winner === 1 ? [from, to] : [to, from];
+    won.energy = clamp(won.energy + GAME_CONFIG.BONES_STAKE, 0, GAME_CONFIG.MAX_ENERGY);
+    lost.energy = clamp(lost.energy - GAME_CONFIG.BONES_STAKE, 0, GAME_CONFIG.MAX_ENERGY);
+  }
+  for (const [p, other] of [[from, to], [to, from]]) {
+    spend(p, "BONES");
+    p.lastAction = "THREW BONES";
+    tell(
+      room,
+      p,
+      winner === 0
+        ? `BONES // DRAW WITH ${other.nickname}: +${GAME_CONFIG.BONES_DRAW_TRUST} TRUST.`
+        : (winner === 1) === (p === from)
+          ? `BONES // YOU BEAT ${other.nickname}: +${GAME_CONFIG.BONES_STAKE} ENR.`
+          : `BONES // ${other.nickname} BEAT YOU: -${GAME_CONFIG.BONES_STAKE} ENR.`,
+      now
+    );
+  }
+}
+
+function pickBonesCore(room: LocalRoomData, p: LocalPlayer, pickValue: BonesPick, now: number): void {
+  const bones = liveBones(room, p.id, now);
+  if (!bones || bones.status !== "PICKING" || now > bones.endsAt) {
+    throw new Error("NO THROW TO MAKE");
+  }
+  const side = bones.fromId === p.id ? "fromPick" : "toPick";
+  if (bones[side]) throw new Error("YOU ALREADY THREW");
+  bones[side] = pickValue;
+  if (bones.fromPick && bones.toPick) settleBones(room, bones, now);
+}
+
+/** Answer or pick window ran out. Does nothing if the wager has moved on. */
+function expireBonesCore(
+  room: LocalRoomData,
+  bonesId: string,
+  stage: "OFFERED" | "PICKING",
+  now: number
+): void {
+  const bones = room.bones.find((b) => b.id === bonesId);
+  if (!bones || bones.status !== stage) return;
+  if (stage === "PICKING" && liveBones(room, bones.fromId, now) === bones) {
+    settleBones(room, bones, now);
+  } else {
+    room.bones = room.bones.filter((b) => b !== bones);
+  }
+}
+
+/** Bot seats answer and throw. */
+function botBonesCore(room: LocalRoomData, bonesId: string, now: number): void {
+  let bones = room.bones.find((b) => b.id === bonesId);
+  if (!bones || bones.status === "DONE") return;
+  const to = playerById(room, bones.toId);
+  if (bones.status === "OFFERED" && to.isBot && liveBones(room, to.id, now) === bones) {
+    const accept =
+      to.energy >= 20 && !freeActionBlocker(to.freeActionsUsed, "BONES") && Math.random() < 0.6;
+    if (accept) cancelActivityCore(to);
+    if (accept) to.look = null;
+    try {
+      respondBonesCore(room, to, accept, now);
+    } catch {
+      return;
+    }
+  }
+  bones = room.bones.find((b) => b.id === bonesId);
+  for (const id of bones ? [bones.fromId, bones.toId] : []) {
+    const p = playerById(room, id);
+    if (bones!.status !== "PICKING" || !p.isBot) continue;
+    try {
+      pickBonesCore(room, p, pick(BONES_PICKS), now);
+    } catch {
+      // Already thrown or no longer playing
+    }
+  }
+}
+
+/** Bot seats use a quiet moment. Returns a wager to follow up, if one was offered. */
+function botDowntimeCore(
+  room: LocalRoomData,
+  bot: LocalPlayer,
+  now: number
+): { activityId?: string; bonesId?: string } {
+  if (downtimeBlocker(room, bot, now)) return {};
+  if (activeActivity(room, bot, now) || liveBones(room, bot.id, now)) return {};
+  bot.look = null;
+  const seen = witnessedThieves(
+    room.tableDishes,
+    bot,
+    room.events.filter((e) => e.day === room.day && e.visibleOnlyTo === bot.id).map((e) => e.text)
+  );
+  const mate = room.players.find((p) => p.id !== bot.id && p.alive && p.floor === bot.floor);
+  const choice = chooseBotDowntime({
+    alignment: bot.alignment,
+    self: bot,
+    used: bot.freeActionsUsed,
+    floor: bot.floor,
+    totalFloors: room.totalFloors,
+    cellmate: mate ? { hp: mate.hp, hunger: mate.hunger, energy: mate.energy, used: mate.freeActionsUsed } : null,
+    neighbours: room.players
+      .filter((p) => p.alive && Math.abs(p.floor - bot.floor) === 1)
+      .map((p) => ({ id: p.id, repTier: p.repTier, seenStealing: seen.has(p.nickname) })),
+  });
+  if (!choice) return {};
+  try {
+    switch (choice.type) {
+      case "ACTIVITY":
+        return { activityId: startActivityCore(room, bot, choice.kind, now) };
+      case "PATCH_UP":
+        patchUpCore(room, bot, now);
+        break;
+      case "SHARE_FOOD":
+        shareFoodCore(room, bot, now);
+        break;
+      case "BONES":
+        return { bonesId: offerBonesCore(room, bot, now) };
+      case "VOUCH":
+        vouchCore(room, bot, room.players.find((p) => p.id === choice.targetId), now);
+        break;
+      case "LOOK":
+        lookCore(room, bot, choice.direction, now);
+        break;
+    }
+  } catch {
+    // The moment passed
+  }
+  return {};
 }
 
 function createFreshPlayer(
@@ -1011,6 +1461,19 @@ function applyDishTheftSideEffects(
   );
   const caughtOnCctv = watchers.length > 0;
   const thiefFlagged = isSoloTheft || caughtOnCctv;
+
+  for (const viewer of room.players) {
+    if (viewer.id !== thief.id && lookedFloor(room, viewer, now) === thief.floor) {
+      pushEvent(room, {
+        day: room.day,
+        type: "ALARM",
+        text: eyewitnessText(thief.nickname, dishLabel, formatFloorCode(thief.floor)),
+        floor: thief.floor,
+        visibleOnlyTo: viewer.id,
+        createdAt: now + 2,
+      });
+    }
+  }
 
   thief.stoleToday = true;
   thief.crimeToday = true;
@@ -1716,52 +2179,6 @@ function executeQuickPingCore(
       createdAt: now,
     });
   }
-}
-
-function executeRestAtBunkCore(
-  room: LocalRoomData,
-  player: LocalPlayer,
-  now: number
-): void {
-  if (room.phase !== "DROP") {
-    throw new Error("REST AT BUNK ONLY AVAILABLE DURING DROP WAIT");
-  }
-  if (!player.alive) throw new Error("INMATE CANNOT ACT");
-  if (player.floor === room.slabFloor) {
-    throw new Error("CANNOT REST WHILE THE SLAB IS ON YOUR LEVEL");
-  }
-  if (now < player.restrainedUntil) {
-    throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
-  }
-  if (player.restedToday) {
-    throw new Error("ALREADY RESTED AT BUNK TODAY (1×/DAY)");
-  }
-  if (player.energy >= GAME_CONFIG.BUNK_REST_CAP) {
-    throw new Error(`ALREADY WELL-RESTED (${GAME_CONFIG.BUNK_REST_CAP} ENR CAP)`);
-  }
-
-  const nextEnr = Math.min(
-    GAME_CONFIG.BUNK_REST_CAP,
-    player.energy + GAME_CONFIG.BUNK_REST_ENERGY
-  );
-  const gained = nextEnr - player.energy;
-  player.energy = nextEnr;
-  player.restedToday = true;
-  player.posX = 0;
-  player.posY = -132;
-  player.facing = "UP";
-  player.pose = "IDLE";
-  player.poseUntil = now + 900;
-  player.lastAction = "RESTED AT BUNK";
-
-  pushEvent(room, {
-    day: room.day,
-    type: "SYSTEM",
-    text: `RESTED AT BUNK // +${gained} ENR (CAP ${GAME_CONFIG.BUNK_REST_CAP}).`,
-    floor: player.floor,
-    visibleOnlyTo: player.id,
-    createdAt: now,
-  });
 }
 
 function executeProposePactCore(
@@ -2506,6 +2923,14 @@ function projectClientRoomState(
         ? (selfAttackGate?.reason ?? "NO TARGET")
         : undefined,
       // Rules V4: own progress only until ENDED; a short plate is public
+      freeActionsLeft: isSelf ? freeActionsLeft(p.freeActionsUsed) : undefined,
+      freeActionsUsed: isSelf ? p.freeActionsUsed : undefined,
+      activity: isSelf
+        ? (() => {
+            const act = activeActivity(room, p, now);
+            return act ? { kind: act.kind, endsAt: act.endsAt } : null;
+          })()
+        : undefined,
       accuseChargesLeft: isSelf || revealAllRoles ? p.accuseChargesLeft : undefined,
       accusedToday: isSelf || revealAllRoles ? p.accusedToday : undefined,
       scoringToday: isSelf || revealAllRoles ? isScoringToday(p) : undefined,
@@ -2887,6 +3312,7 @@ function projectClientRoomState(
     winnerTags: revealAllRoles ? room.winnerTags : undefined,
     dossier,
     ledger: { order: room.ledgerOrder, ravagers: room.ledgerRavagers },
+    ...downtimeView(room, room.players, room.bones, selfDoc.id, now),
     activePacts: visiblePacts,
     smugglerEnabled: room.smugglerEnabled,
     thermalEndsAt: room.thermalEndsAt ?? null,
@@ -2908,6 +3334,16 @@ export const localRulesForTests = {
   evaluateEndOutcomes,
   finalizeMatch,
   buildDailyDishesAndManifest,
+  startActivityCore,
+  finishActivityCore,
+  lookCore,
+  patchUpCore,
+  shareFoodCore,
+  vouchCore,
+  offerBonesCore,
+  respondBonesCore,
+  pickBonesCore,
+  expireBonesCore,
 };
 export type LocalRulesRoom = LocalRoomData;
 
@@ -3049,6 +3485,57 @@ export function useLocalGameSession(): UseGameSessionResult {
     [resolveThermalTimeouts, scheduleTimeout]
   );
 
+  const armActivity = useCallback(
+    (playerId: string, activityId: string) => {
+      scheduleTimeout(() => {
+        const room = roomRef.current;
+        const p = room?.players.find((q) => q.id === playerId);
+        if (!room || !p) return;
+        finishActivityCore(room, p, activityId, Date.now());
+        syncSnapshot();
+      }, GAME_CONFIG.ACTIVITY_MS);
+    },
+    [scheduleTimeout, syncSnapshot]
+  );
+
+  /** Arms bot answers and the timeout for a wager's current stage. */
+  const followBones = useCallback(
+    (bonesId: string) => {
+      const follow = (id: string) => {
+        const bones = roomRef.current?.bones.find((b) => b.id === id);
+        if (!bones || bones.status === "DONE") return;
+        const stage = bones.status;
+        scheduleTimeout(() => {
+          const room = roomRef.current;
+          if (!room) return;
+          const before = room.bones.find((b) => b.id === id)?.status;
+          botBonesCore(room, id, Date.now());
+          syncSnapshot();
+          if (before === "OFFERED" && room.bones.find((b) => b.id === id)?.status === "PICKING") {
+            follow(id);
+          }
+        }, stage === "OFFERED" ? 1500 : 800);
+        scheduleTimeout(() => {
+          const room = roomRef.current;
+          if (!room) return;
+          expireBonesCore(room, id, stage, Date.now());
+          syncSnapshot();
+        }, Math.max(0, bones.endsAt - Date.now()));
+      };
+      follow(bonesId);
+    },
+    [scheduleTimeout, syncSnapshot]
+  );
+
+  const botWaits = useCallback(
+    (room: LocalRoomData, bot: LocalPlayer, now: number) => {
+      const started = botDowntimeCore(room, bot, now);
+      if (started.activityId) armActivity(bot.id, started.activityId);
+      if (started.bonesId) followBones(started.bonesId);
+    },
+    [armActivity, followBones]
+  );
+
   const runBotTick = useCallback(
     (expectedToken: number, isFollowUp = false, floorStartedAt?: number) => {
       const room = roomRef.current;
@@ -3147,20 +3634,7 @@ export function useLocalGameSession(): UseGameSessionResult {
         );
         processBotPacts(room, waitingBots, now, 0);
 
-        for (const wb of waitingBots) {
-          if (
-            !wb.restedToday &&
-            now >= wb.restrainedUntil &&
-            wb.energy < 55 &&
-            Math.random() < 0.7
-          ) {
-            try {
-              executeRestAtBunkCore(room, wb, now);
-            } catch {
-              // Skip if cap/constraint changed
-            }
-          }
-        }
+        for (const wb of waitingBots) botWaits(room, wb, now);
 
         // Smart CCTV peek (WITNESS/KEEPER prioritizes; enforces energy cost & catches thieves)
         const watcherBots = waitingBots.filter((p) => {
@@ -4326,6 +4800,7 @@ if (vicHp <= 0) {
         }
 
         if (bot.alive && !bot.pendingThermal) {
+          botWaits(room, bot, now);
           bot.lockdownReady = true;
         }
       }
@@ -4334,7 +4809,7 @@ if (vicHp <= 0) {
       reconcileLockdownReadySkip(room, now);
       syncSnapshot();
     },
-    [clearScheduledTimers, reconcileLockdownReadySkip, syncSnapshot]
+    [clearScheduledTimers, reconcileLockdownReadySkip, syncSnapshot, botWaits]
   );
   runBotTickRef.current = runBotTick;
 
@@ -4842,6 +5317,7 @@ if (vicHp <= 0) {
           (p) => p.status === "HONORED" || p.status === "BROKEN"
         );
 
+        room.bones = [];
         const shorted = new Set(selectShorted(alive, room.day));
         for (const p of alive) {
           Object.assign(p, freshDayLedgerFields());
@@ -4973,6 +5449,7 @@ if (vicHp <= 0) {
           hallucinations: [],
           ledgerOrder: 0,
           ledgerRavagers: 0,
+          bones: [],
           smugglerEnabled: false,
           activePacts: [],
         };
@@ -5001,6 +5478,29 @@ if (vicHp <= 0) {
       });
     },
     [runAction]
+  );
+
+  const withSelf = useCallback(
+    async (fn: (room: LocalRoomData, self: LocalPlayer, now: number) => void) => {
+      await runAction(() => {
+        const room = roomRef.current;
+        if (!room) throw new Error("ROOM NOT FOUND");
+        const self = room.players.find((p) => p.id === room.selfId);
+        if (!self) throw new Error("INMATE NOT FOUND");
+        fn(room, self, Date.now());
+      });
+    },
+    [runAction]
+  );
+
+  const runActivity = useCallback(
+    (kind: RoomActivity) => {
+      const room = roomRef.current;
+      const self = room?.players.find((p) => p.id === room.selfId);
+      if (!room || !self) throw new Error("ROOM NOT FOUND");
+      armActivity(self.id, startActivityCore(room, self, kind, Date.now()));
+    },
+    [armActivity]
   );
 
   const actions: GameActions = useMemo(
@@ -5185,6 +5685,7 @@ if (vicHp <= 0) {
           room.hallucinations = [];
           room.ledgerOrder = 0;
           room.ledgerRavagers = 0;
+          room.bones = [];
           room.activePacts = [];
 
           const totalFloors = assignFloorsInPlace(room, {
@@ -5614,19 +6115,45 @@ if (vicHp <= 0) {
           if (!room) throw new Error("ROOM NOT FOUND");
           const self = room.players.find((p) => p.id === room.selfId);
           if (!self) throw new Error("INMATE NOT FOUND");
+          assertNotLooking(room, self, Date.now());
           executePassRationDownCore(room, self, now);
         });
       },
 
+      startActivity: async (kind: RoomActivity) => {
+        await runAction(() => runActivity(kind));
+      },
       restAtBunk: async () => {
-        await runAction(() => {
-          const now = Date.now();
-          const room = roomRef.current;
-          if (!room) throw new Error("ROOM NOT FOUND");
-          const self = room.players.find((p) => p.id === room.selfId);
-          if (!self) throw new Error("INMATE NOT FOUND");
-          executeRestAtBunkCore(room, self, now);
+        await runAction(() => runActivity("REST"));
+      },
+      cancelActivity: async () => {
+        await withSelf((_room, self) => cancelActivityCore(self));
+      },
+      lookAt: async (direction: LookDirection | null) => {
+        await withSelf((room, self, now) => lookCore(room, self, direction, now));
+      },
+      patchUp: async () => {
+        await withSelf((room, self, now) => patchUpCore(room, self, now));
+      },
+      shareFood: async () => {
+        await withSelf((room, self, now) => shareFoodCore(room, self, now));
+      },
+      vouch: async (targetPlayerId: string) => {
+        await withSelf((room, self, now) =>
+          vouchCore(room, self, room.players.find((p) => p.id === targetPlayerId), now)
+        );
+      },
+      offerBones: async () => {
+        await withSelf((room, self, now) => followBones(offerBonesCore(room, self, now)));
+      },
+      respondBones: async (accept: boolean) => {
+        await withSelf((room, self, now) => {
+          const id = respondBonesCore(room, self, accept, now);
+          if (id) followBones(id);
         });
+      },
+      pickBones: async (choice: BonesPick) => {
+        await withSelf((room, self, now) => pickBonesCore(room, self, choice, now));
       },
 
       proposePact: async (targetPlayerId: string, kind: PactKind) => {
@@ -5670,6 +6197,7 @@ if (vicHp <= 0) {
           if (!room) throw new Error("ROOM NOT FOUND");
           const self = room.players.find((p) => p.id === room.selfId);
           if (!self) throw new Error("INMATE NOT FOUND");
+          assertNotLooking(room, self, Date.now());
           const target = room.players.find((p) => p.id === targetPlayerId);
           executeAccuseCore(room, self, target, Date.now());
         });
@@ -5682,6 +6210,7 @@ if (vicHp <= 0) {
           if (!room) throw new Error("ROOM NOT FOUND");
           const self = room.players.find((p) => p.id === room.selfId);
           if (!self) throw new Error("INMATE NOT FOUND");
+          assertNotLooking(room, self, Date.now());
           if (executeIssueWarrantCore(room, self, now)) {
             clearScheduledTimers();
           } else {
@@ -5697,6 +6226,7 @@ if (vicHp <= 0) {
           if (!room) throw new Error("ROOM NOT FOUND");
           const self = room.players.find((p) => p.id === room.selfId);
           if (!self) throw new Error("INMATE NOT FOUND");
+          assertNotLooking(room, self, Date.now());
           assertSlabActionAllowed(room, self, now);
           if (self.shoveUsedThisDrop) {
             throw new Error("SHOVE ALREADY USED THIS DROP");
@@ -5846,6 +6376,7 @@ if (vicHp <= 0) {
           }
           const self = room.players.find((p) => p.id === room.selfId);
           if (!self || !self.alive) throw new Error("INMATE CANNOT ACT");
+          assertNotLooking(room, self, Date.now());
           if (now < self.restrainedUntil) {
             throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
           }
@@ -6042,6 +6573,7 @@ if (vicHp <= 0) {
           }
           const self = room.players.find((p) => p.id === room.selfId);
           if (!self || !self.alive) throw new Error("INMATE CANNOT ACT");
+          assertNotLooking(room, self, Date.now());
           if (Date.now() < self.restrainedUntil) {
             throw new Error("YOU ARE RESTRAINED BY ZIP-TIES");
           }
@@ -6123,6 +6655,7 @@ if (vicHp <= 0) {
           }
           const self = room.players.find((p) => p.id === room.selfId);
           if (!self || !self.alive) throw new Error("INMATE CANNOT ACT");
+          assertNotLooking(room, self, Date.now());
 
           // @deprecated WINCH_DROP alias routes cleanly to free passRationDown
           if (mode === "WINCH_DROP") {
@@ -6584,6 +7117,7 @@ if (vicHp <= 0) {
           }
           const self = room.players.find((p) => p.id === room.selfId);
           if (!self || !self.alive) throw new Error("INMATE CANNOT ACT");
+          assertNotLooking(room, self, Date.now());
           if (self.cctvUsedThisDrop) {
             throw new Error("CCTV ALREADY USED DURING THIS DROP");
           }
@@ -6744,6 +7278,7 @@ if (vicHp <= 0) {
           room.hallucinations = [];
           room.ledgerOrder = 0;
           room.ledgerRavagers = 0;
+          room.bones = [];
           room.activePacts = [];
         });
       },

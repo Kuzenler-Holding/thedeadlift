@@ -19,6 +19,9 @@ import {
   type UseGameSessionResult,
 } from "@/lib/localEngine";
 import type {
+  BonesPick,
+  LookDirection,
+  RoomActivity,
   ClientCctvView,
   ClientRoomState,
   GameActions,
@@ -181,6 +184,60 @@ const issueWarrantRef = makeFunctionReference<
   { roomId: string; sessionId: string },
   null
 >("game:issueWarrant");
+
+const startActivityRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string } & { kind: RoomActivity },
+  null
+>("downtime:startActivity");
+
+const cancelActivityRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("downtime:cancelActivity");
+
+const lookAtRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string } & { direction: LookDirection | null },
+  null
+>("downtime:lookAt");
+
+const patchUpRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("downtime:patchUp");
+
+const shareFoodRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("downtime:shareFood");
+
+const offerBonesRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string },
+  null
+>("downtime:offerBones");
+
+const respondBonesRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string } & { accept: boolean },
+  null
+>("downtime:respondBones");
+
+const pickBonesRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string } & { pick: BonesPick },
+  null
+>("downtime:pickBones");
+
+const vouchRef = makeFunctionReference<
+  "mutation",
+  { roomId: string; sessionId: string } & { targetPlayerId: string },
+  null
+>("downtime:vouch");
 
 const accuseRef = makeFunctionReference<
   "mutation",
@@ -372,6 +429,15 @@ function useConvexGameSession(): UseGameSessionResult {
   const frameDishesMut = useMutation(frameDishesRef);
   const issueWarrantMut = useMutation(issueWarrantRef);
   const accuseMut = useMutation(accuseRef);
+  const startActivityMut = useMutation(startActivityRef);
+  const cancelActivityMut = useMutation(cancelActivityRef);
+  const lookAtMut = useMutation(lookAtRef);
+  const patchUpMut = useMutation(patchUpRef);
+  const shareFoodMut = useMutation(shareFoodRef);
+  const offerBonesMut = useMutation(offerBonesRef);
+  const respondBonesMut = useMutation(respondBonesRef);
+  const pickBonesMut = useMutation(pickBonesRef);
+  const vouchMut = useMutation(vouchRef);
   const shoveCellmateMut = useMutation(shoveCellmateRef);
   const brawlCellmateMut = useMutation(brawlCellmateRef);
   const toggleReadyMut = useMutation(toggleReadyRef);
@@ -596,6 +662,60 @@ function useConvexGameSession(): UseGameSessionResult {
           await frameDishesMut({ roomId, sessionId, dishIdA, dishIdB });
         });
       },
+      startActivity: async (kind: RoomActivity) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await startActivityMut({ roomId, sessionId, kind });
+        });
+      },
+      cancelActivity: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await cancelActivityMut({ roomId, sessionId });
+        });
+      },
+      lookAt: async (direction: LookDirection | null) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await lookAtMut({ roomId, sessionId, direction });
+        });
+      },
+      patchUp: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await patchUpMut({ roomId, sessionId });
+        });
+      },
+      shareFood: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await shareFoodMut({ roomId, sessionId });
+        });
+      },
+      offerBones: async () => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await offerBonesMut({ roomId, sessionId });
+        });
+      },
+      respondBones: async (accept: boolean) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await respondBonesMut({ roomId, sessionId, accept });
+        });
+      },
+      pickBones: async (pick: BonesPick) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await pickBonesMut({ roomId, sessionId, pick });
+        });
+      },
+      vouch: async (targetPlayerId: string) => {
+        if (!roomId || !sessionId) return;
+        await runMutation(async () => {
+          await vouchMut({ roomId, sessionId, targetPlayerId });
+        });
+      },
       accuse: async (targetPlayerId: string) => {
         if (!roomId || !sessionId) return;
         await runMutation(async () => {
@@ -693,6 +813,15 @@ function useConvexGameSession(): UseGameSessionResult {
       hoardRationMut,
       issueWarrantMut,
       accuseMut,
+      startActivityMut,
+      cancelActivityMut,
+      lookAtMut,
+      patchUpMut,
+      shareFoodMut,
+      offerBonesMut,
+      respondBonesMut,
+      pickBonesMut,
+      vouchMut,
       passRationDownMut,
       peekCctvMut,
       proposePactMut,

@@ -58,7 +58,15 @@ import {
   strikeHp,
   selectShorted,
   settleLedger,
+  downtimeView,
+  eyewitnessText,
+  freeActionsLeft,
+  isInterrupted,
+  lookedFloor,
+  vouchTrustDelta,
 } from "../src/lib/rules";
+import type { FreeAction } from "../src/types/game";
+import { assertNotLooking, startActivityCore } from "./activity";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
 type QueryCtx = GenericQueryCtx<DataModel>;
@@ -681,6 +689,11 @@ function freshDayLedgerFields() {
     caughtToday: false,
     stoleToday: false,
     accusedToday: false,
+    freeActionsUsed: [] as FreeAction[],
+    activity: undefined,
+    look: undefined,
+    vouchedFor: undefined,
+    bonesOffered: false,
   };
 }
 
@@ -694,6 +707,18 @@ async function settleLedgerForRoom(
 ): Promise<{ ledgerOrder: number; ledgerRavagers: number }> {
   const room = (await ctx.db.get(roomId)) as RoomDoc;
   const players = await getRoomPlayers(ctx, roomId);
+  for (const p of players) {
+    if (!p.vouchedFor) continue;
+    const target = players.find((q) => q._id === p.vouchedFor);
+    if (target && p.alive) {
+      p.trust = clamp(
+        (p.trust ?? GAME_CONFIG.START_TRUST) + vouchTrustDelta(target),
+        0,
+        GAME_CONFIG.MAX_TRUST
+      );
+    }
+    await ctx.db.patch(p._id, { vouchedFor: undefined, trust: p.trust });
+  }
   const settled = settleLedger(players);
   for (const p of settled.scorers) {
     await ctx.db.patch(p._id, { ledgerPoints: (p.ledgerPoints ?? 0) + 1 });
@@ -1118,6 +1143,20 @@ export async function applyDishTheftSideEffects(
   );
   const caughtOnCctv = watchers.length > 0;
   const thiefFlagged = isSoloTheft || caughtOnCctv;
+
+  for (const viewer of players) {
+    if (viewer._id !== thief._id && lookedFloor(room, viewer, now) === thief.floor) {
+      await logEvent(ctx, {
+        roomId: room._id,
+        day: room.day,
+        type: "ALARM",
+        text: eyewitnessText(thief.nickname, dishLabel, formatFloorCode(thief.floor)),
+        floor: thief.floor,
+        visibleOnlyTo: viewer._id,
+        createdAt: now + 2,
+      });
+    }
+  }
 
   thief.stoleToday = true;
   thief.crimeToday = true;
@@ -1877,63 +1916,6 @@ export async function executeQuickPingCore(
       createdAt: now,
     });
   }
-}
-
-export async function executeRestAtBunkCore(
-  ctx: MutationCtx,
-  room: RoomDoc,
-  player: PlayerDoc,
-  now: number
-): Promise<void> {
-  if (room.phase !== "DROP") {
-    throw new ConvexError("REST AT BUNK ONLY AVAILABLE DURING DROP WAIT");
-  }
-  if (!player.alive) throw new ConvexError("INMATE CANNOT ACT");
-  if (player.floor === room.slabFloor) {
-    throw new ConvexError("CANNOT REST WHILE THE SLAB IS ON YOUR LEVEL");
-  }
-  if (now < player.restrainedUntil) {
-    throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
-  }
-  if (player.restedToday) {
-    throw new ConvexError("ALREADY RESTED AT BUNK TODAY (1×/DAY)");
-  }
-  const currentEnr = player.energy ?? GAME_CONFIG.START_ENERGY;
-  if (currentEnr >= GAME_CONFIG.BUNK_REST_CAP) {
-    throw new ConvexError(`ALREADY WELL-RESTED (${GAME_CONFIG.BUNK_REST_CAP} ENR CAP)`);
-  }
-
-  const nextEnr = Math.min(
-    GAME_CONFIG.BUNK_REST_CAP,
-    currentEnr + GAME_CONFIG.BUNK_REST_ENERGY
-  );
-  const gained = nextEnr - currentEnr;
-  player.energy = nextEnr;
-  player.restedToday = true;
-  player.lastAction = "RESTED AT BUNK";
-  player.posX = 0;
-  player.posY = -132;
-  player.facing = "UP";
-
-  await ctx.db.patch(player._id, {
-    energy: nextEnr,
-    restedToday: true,
-    posX: 0,
-    posY: -132,
-    facing: "UP",
-    pose: "IDLE",
-    poseUntil: now + 900,
-    lastAction: "RESTED AT BUNK",
-  });
-  await logEvent(ctx, {
-    roomId: room._id,
-    day: room.day,
-    type: "SYSTEM",
-    text: `RESTED AT BUNK // +${gained} ENR (CAP ${GAME_CONFIG.BUNK_REST_CAP}).`,
-    floor: player.floor,
-    visibleOnlyTo: player._id,
-    createdAt: now,
-  });
 }
 
 export async function executeProposePactCore(
@@ -2835,6 +2817,7 @@ export const createRoom = mutation({
       readyPlayerIds: [],
       ledgerOrder: 0,
       ledgerRavagers: 0,
+      bones: [],
       smugglerEnabled: false,
       activePacts: [],
     })) as RoomId;
@@ -3222,6 +3205,7 @@ export const startMatch = mutation({
       readyPlayerIds: [],
       ledgerOrder: 0,
       ledgerRavagers: 0,
+      bones: [],
       activePacts: [],
     });
 
@@ -3962,6 +3946,7 @@ export const advancePhase = internalMutation({
         manifest: nextManifest,
         tableDishes: nextDishes,
         activePacts: keptPacts,
+        bones: [],
         poisonedNextRation: false,
         poisonedByPlayerId: undefined,
         contrabandIntact: smugglerActive,
@@ -4447,6 +4432,7 @@ export const passRationDown = mutation({
     if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player) throw new ConvexError("INMATE NOT FOUND");
+    assertNotLooking(room, player, Date.now());
     const players = await getRoomPlayers(ctx, room._id);
     await executePassRationDownCore(ctx, room, player, players, now);
     return null;
@@ -4464,7 +4450,9 @@ export const restAtBunk = mutation({
     if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player) throw new ConvexError("INMATE NOT FOUND");
-    await executeRestAtBunkCore(ctx, room, player, now);
+    // Alias of startActivity("REST"), on the shared downtime budget
+    const players = await getRoomPlayers(ctx, room._id);
+    await startActivityCore(ctx, room, players, player, "REST", now);
     return null;
   },
 });
@@ -4538,6 +4526,7 @@ export const accuse = mutation({
     if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player) throw new ConvexError("INMATE NOT FOUND");
+    assertNotLooking(room, player, Date.now());
     const players = await getRoomPlayers(ctx, room._id);
     const target = players.find((p) => String(p._id) === args.targetPlayerId);
     await executeAccuseCore(ctx, room, player, target, Date.now());
@@ -4556,6 +4545,7 @@ export const issueWarrant = mutation({
     if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player) throw new ConvexError("INMATE NOT FOUND");
+    assertNotLooking(room, player, Date.now());
     const players = await getRoomPlayers(ctx, room._id);
     const ended = await executeIssueWarrantCore(ctx, room, player, players, now);
     if (!ended) {
@@ -4577,6 +4567,7 @@ export const shoveCellmate = mutation({
     if (!room) throw new ConvexError("ROOM NOT FOUND");
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player) throw new ConvexError("INMATE NOT FOUND");
+    assertNotLooking(room, player, Date.now());
 
     assertSlabActionAllowed(room, player, now);
 
@@ -4784,6 +4775,7 @@ export const brawlCellmate = mutation({
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.alive) throw new ConvexError("INMATE CANNOT ACT");
+    assertNotLooking(room, player, Date.now());
     if (now < player.restrainedUntil) {
       throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
     }
@@ -5052,6 +5044,7 @@ export const eatPocketRation = mutation({
     }
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.alive) throw new ConvexError("INMATE CANNOT ACT");
+    assertNotLooking(room, player, Date.now());
     if (Date.now() < player.restrainedUntil) {
       throw new ConvexError("YOU ARE RESTRAINED BY ZIP-TIES");
     }
@@ -5163,6 +5156,7 @@ export const useItem = mutation({
 
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.alive) throw new ConvexError("INMATE CANNOT ACT");
+    assertNotLooking(room, player, Date.now());
 
     const mode: ItemUseMode = args.mode;
     const players = await getRoomPlayers(ctx, room._id);
@@ -5681,6 +5675,7 @@ export const peekCctv = mutation({
 
     const player = await getPlayerBySession(ctx, args.roomId, args.sessionId);
     if (!player || !player.alive) throw new ConvexError("INMATE CANNOT ACT");
+    assertNotLooking(room, player, Date.now());
     if (player.cctvUsedThisDrop) {
       throw new ConvexError("CCTV ALREADY USED DURING THIS DROP");
     }
@@ -5907,6 +5902,7 @@ export const resetMatch = mutation({
       readyPlayerIds: [],
       ledgerOrder: 0,
       ledgerRavagers: 0,
+      bones: [],
       activePacts: [],
     });
 
@@ -6046,6 +6042,13 @@ export const getRoomState = query({
           ? (selfAttackGate?.reason ?? "NO TARGET")
           : undefined,
         // Rules V4: own progress only until ENDED; a short plate is public
+        freeActionsLeft: isSelf ? freeActionsLeft(p.freeActionsUsed) : undefined,
+        freeActionsUsed: isSelf ? (p.freeActionsUsed ?? []) : undefined,
+        activity: isSelf
+          ? p.activity && !isInterrupted(p.activity.mark, room, p, now)
+            ? { kind: p.activity.kind, endsAt: p.activity.endsAt }
+            : null
+          : undefined,
         accuseChargesLeft:
           isSelf || revealAllRoles ? (p.accuseChargesLeft ?? 0) : undefined,
         accusedToday: isSelf || revealAllRoles ? Boolean(p.accusedToday) : undefined,
@@ -6471,6 +6474,13 @@ export const getRoomState = query({
       thermalMode: getThermalMode(room.day || 1),
       winnerTags: revealAllRoles ? (room.winnerTags ?? []) : undefined,
       dossier,
+      ...downtimeView(
+        room,
+        sortedPlayers.map((p) => ({ ...p, id: p._id })),
+        room.bones,
+        selfDoc._id,
+        now
+      ),
       ledger: {
         order: room.ledgerOrder ?? 0,
         ravagers: room.ledgerRavagers ?? 0,

@@ -207,6 +207,10 @@ export interface ClientPlayerView {
   /** Crime (RAVAGERS) or deed (ORDER) done today and not cancelled so far. */
   scoringToday?: boolean;
   ledgerPoints?: number;
+  // Downtime V5 (DEC-024), self only
+  freeActionsLeft?: number;
+  freeActionsUsed?: FreeAction[];
+  activity?: { kind: RoomActivity; endsAt: number } | null;
   /** Public: this inmate's plate was not sent today. */
   shortedToday?: boolean;
 }
@@ -276,6 +280,44 @@ export interface ClientCctvView {
   stolenPlatesCount?: number;
 }
 
+export type RoomActivity = "REST" | "WASH" | "SEARCH" | "LISTEN";
+export type FreeAction = RoomActivity | "PATCH_UP" | "SHARE_FOOD" | "BONES" | "VOUCH";
+export type LookDirection = "ABOVE" | "BELOW";
+export type BonesPick = "SKULL" | "RIB" | "FIST";
+
+export interface ClientLookView {
+  direction: LookDirection;
+  floor: number;
+  slabHere: boolean;
+  inmates: Pick<
+    ClientPlayerView,
+    | "id"
+    | "nickname"
+    | "alive"
+    | "slotIndex"
+    | "posX"
+    | "posY"
+    | "facing"
+    | "pose"
+    | "poseUntil"
+    | "lastAction"
+    | "repTier"
+    | "bloodStained"
+  >[];
+}
+
+export interface ClientBonesView {
+  status: "OFFERED" | "PICKING" | "DONE";
+  opponentId: string;
+  opponentName: string;
+  offeredBySelf: boolean;
+  endsAt: number;
+  ownPick: BonesPick | null;
+  /** Only once DONE. */
+  opponentPick: BonesPick | null;
+  result: "WON" | "LOST" | "DRAW" | null;
+}
+
 export interface ClientRoomState {
   mode: "CONVEX" | "LOCAL_SIM";
   roomId: string;
@@ -312,6 +354,11 @@ export interface ClientRoomState {
   totalHostileActs?: number;
   /** Pit Ledger (DEC-023): team points, refreshed only at blackout. */
   ledger?: { order: number; ravagers: number };
+  // Downtime V5 (DEC-024), all private to the viewer
+  look?: ClientLookView | null;
+  /** Someone on these neighbouring floors is watching the viewer's cell. */
+  watchedFrom?: LookDirection[];
+  bones?: ClientBonesView | null;
   activePacts?: ClientPactView[];
   smugglerEnabled?: boolean;
   thermalEndsAt?: number | null;
@@ -360,5 +407,15 @@ export interface GameActions {
   frameDishes?: (dishIdA: string, dishIdB: string) => Promise<void>;
   issueWarrant?: () => Promise<void>;
   accuse?: (targetPlayerId: string) => Promise<void>;
+  // Downtime V5 (DEC-024)
+  startActivity?: (kind: RoomActivity) => Promise<void>;
+  cancelActivity?: () => Promise<void>;
+  lookAt?: (direction: LookDirection | null) => Promise<void>;
+  patchUp?: () => Promise<void>;
+  shareFood?: () => Promise<void>;
+  offerBones?: () => Promise<void>;
+  respondBones?: (accept: boolean) => Promise<void>;
+  pickBones?: (pick: BonesPick) => Promise<void>;
+  vouch?: (targetPlayerId: string) => Promise<void>;
   setSmugglerEnabled?: (enabled: boolean) => Promise<void>;
 }
