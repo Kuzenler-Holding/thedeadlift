@@ -1,6 +1,8 @@
 # The Dead Lift: game design V4
 
-This is the only current rules document. It replaces the gameplay in `BRIEF.md` §3, `GAME_DESIGN_V2.md`, `ARCHITECTURE_V2.md`, `SURVIVAL_STRATEGY_V3_DRAFT.md`, `DESIGN_ROLES_WINCON_PVP.md` and `DESIGN_LOOP_AND_RESHUFFLE.md`. Numbers live in `src/game/rules.ts`.
+> Superseded by [`GAME_DESIGN_V5.md`](./GAME_DESIGN_V5.md) (`DEC-025`). Kept as history.
+
+It replaced the gameplay in `BRIEF.md` §3, `GAME_DESIGN_V2.md`, `ARCHITECTURE_V2.md`, `SURVIVAL_STRATEGY_V3_DRAFT.md`, `DESIGN_ROLES_WINCON_PVP.md` and `DESIGN_LOOP_AND_RESHUFFLE.md`. Numbers live in `src/game/rules.ts`.
 
 ## Why V3 was replaced
 

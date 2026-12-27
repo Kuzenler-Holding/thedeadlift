@@ -231,27 +231,11 @@ export function Stick({ onMove }: { onMove: (x: number, y: number) => void }) {
   );
 }
 
-/** Slab's position relative to one floor, in words. */
-export function slabPhrase(view: PitView, floor: number, now: number): { text: string; tone: "WAIT" | "HERE" | "GONE" } {
-  const { slab, floors, twist } = view;
-  const order = Array.from({ length: floors }, (_, i) => (twist === "INVERTED" ? floors - i : i + 1));
-  const at = order.indexOf(slab.floor);
-  const mine = order.indexOf(floor);
-  if (slab.here && slab.floor === floor) {
-    return { text: `SLAB LEAVES IN ${secs(slab.nextAt, now)}`, tone: "HERE" };
-  }
-  // Not in the order and nothing eaten yet: still on its way to the first stop
-  const before = at < 0 && now < view.phaseStartedAt + RULES.SLAB_LEAD_MS + 1000;
-  const step = RULES.SLAB_STOP_MS + RULES.SLAB_TRAVEL_MS;
-  if (before || (at >= 0 && at <= mine)) {
-    const eta = before
-      ? slab.nextAt + mine * step
-      : slab.here
-        ? slab.nextAt + RULES.SLAB_TRAVEL_MS + (mine - at - 1) * step
-        : slab.nextAt + (mine - at) * step;
-    return { text: `SLAB REACHES YOU IN ${secs(eta, now)}`, tone: "WAIT" };
-  }
-  if (at < 0) return { text: `LIFT RISES IN ${secs(view.phaseEndsAt, now)}`, tone: "GONE" };
-  return { text: slab.here ? `SLAB IS ON LEVEL ${slab.floor}` : `SLAB LEFT FOR LEVEL ${slab.floor}`, tone: "GONE" };
+/** What you can tell about the slab from where you stand, in words. */
+export function slabPhrase(view: PitView, now: number): { text: string; tone: "WAIT" | "HERE" | "GONE" } {
+  const { where, nextAt } = view.slab;
+  if (where === "HERE") return { text: `SLAB LEAVES IN ${secs(nextAt ?? now, now)}`, tone: "HERE" };
+  if (where === "COMING") return { text: `SLAB IN ${secs(nextAt ?? now, now)}`, tone: "WAIT" };
+  if (where === "ABOVE") return { text: "THE SLAB IS ABOVE YOU", tone: "WAIT" };
+  return { text: `LIFT RISES IN ${secs(view.phaseEndsAt, now)}`, tone: "GONE" };
 }
-

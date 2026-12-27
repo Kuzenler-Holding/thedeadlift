@@ -1,12 +1,19 @@
-import type { TwistId } from "./rules";
+import type { Job, NoteId, TwistId } from "./rules";
 
 export type Phase = "LOBBY" | "WAKE" | "FEED" | "LIFT" | "RECKONING" | "ENDED";
+/** The evening on the lift, in order. LAST_WORDS is skipped when nobody is going over. */
+export type LiftStage = "SWEAR" | "TALK" | "POINT" | "LAST_WORDS";
+/** Which side you are on. What you can do is `Job`. */
 export type Role = "INMATE" | "GLUTTON";
 export type WinchState = "IDLE" | "RAISED" | "JAMMED";
 export type Winner = "INMATES" | "GLUTTONS";
 export type DeathCause = "THROWN" | "FELL" | "STARVED";
+/** Is the table on a call together, or typing? Changes the screen, never the rules. */
+export type Comms = "VOICE" | "TEXT";
 /** What a body is visibly doing. A glutton jamming the winch looks exactly like CRANK. */
 export type Doing = "IDLE" | "EAT" | "CRANK" | "PEEK" | "RIDE" | "STUNNED";
+/** What the MEDIC reads off a body. */
+export type Condition = "STARVING" | "THIN" | "FULL";
 
 export interface PathPoint {
   x: number;
@@ -19,59 +26,142 @@ export interface Plate {
   id: number;
   dish: number;
   state: "FULL" | "BEING_EATEN" | "GONE";
+  /** An empty plate dressed up by the forger. Only gluttons and the dead are told. */
+  fake?: boolean;
+  /** Spoiled by the dead. Only the dead are told. */
+  rotten?: boolean;
 }
 
 /** Structured things you can say on the lift with one click; bots speak and understand these too. */
-export type ClaimKind =
-  | "ATE_EXTRA"
-  | "JAMMED"
-  | "SHOVED_ME"
-  | "TRUST"
-  | "I_ATE_ONE"
-  | "I_ATE_NOTHING"
-  | "I_CRANKED";
+export const CLAIM_KINDS = [
+  // About somebody
+  "ATE_EXTRA", "JAMMED", "SHOVED_ME", "LIED", "TRUST", "WEIGHED_HEAVY", "WEIGHED_LIGHT", "OATH_FALSE", "OATH_TRUE",
+  // About yourself
+  "I_ATE_ONE", "I_ATE_NOTHING", "I_CRANKED", "I_AM", "I_HAD_A_NOTE", "SAW_TWO_BELOW", "NOT_ME",
+] as const;
+export type ClaimKind = (typeof CLAIM_KINDS)[number];
+
+export interface Claim {
+  kind: ClaimKind;
+  targetId?: string;
+  /** I_AM only. */
+  job?: Job;
+}
 
 export interface ChatLine {
   id: number;
   day: number;
   at: number;
+  /** Empty when you cannot tell who it was (a voice from another level). */
   fromId: string;
   fromName: string;
   /** Cell the line was spoken on; 0 = lift/lobby (everyone hears), -1 = the dead. */
   floor: number;
   text: string;
-  claim?: { kind: ClaimKind; targetId?: string };
+  claim?: Claim;
+  /** Set by `viewFor` on lines from another level. */
+  voice?: "ABOVE" | "BELOW";
 }
 
 /** Short-lived world events for sounds, shakes and floating text. */
 export interface PitEvent {
   id: number;
   at: number;
-  kind: "SHOVE" | "FALL" | "DEATH" | "ATE" | "WINCH" | "SLAB_ARRIVE" | "SLAB_LEAVE" | "THROWN" | "HOOK";
+  kind:
+    | "SHOVE" | "FALL" | "DEATH" | "ATE" | "WINCH" | "SLAB_ARRIVE" | "SLAB_LEAVE" | "THROWN"
+    /** A killing fall, heard by everyone, with no name on it. */
+    | "SCREAM"
+    /** Somebody ate a rotten plate. */
+    | "VOMIT"
+    /** Every oath goes public at once. */
+    | "BOARD"
+    /** A finger was taken back during last words. */
+    | "MERCY";
   floor: number;
   actorId?: string;
   targetId?: string;
 }
 
-export interface LedgerRow {
+/* ---------- the swear board ---------- */
+
+/** null = "I did not see". */
+export interface Oath {
+  /** The level this person watched the slab on. */
   floor: number;
-  /** Who woke up here. */
-  residents: string[];
-  platesTaken: number;
-  winch: WinchState;
+  came: number | null;
+  left: number | null;
 }
 
+export interface BoardRow {
+  floor: number;
+  /** Who woke up here. */
+  slept: string[];
+  /** Empty until everyone has sworn. */
+  oaths: { id: string; came: number | null; left: number | null }[];
+  /** People on this level swore different numbers. */
+  clash: boolean;
+  /** What this level says it received is not what the level before says it left. */
+  clashAbove: boolean;
+}
+
+/** Public record of one night. Everything in here may be shown to everyone. */
 export interface NightReport {
   day: number;
-  ledger: LedgerRow[];
+  twist: TwistId;
+  /** Plates that went down this morning. */
+  plates: number;
   loadKg: number;
   limitKg: number;
-  /** TRUTH_SCALE only. */
-  heaviestId?: string;
+  /** How much the winches cost the lift tonight. Not which winch. */
+  weakKg: number;
+  /** In the order the slab visited. */
+  board: BoardRow[];
   thrownId?: string;
   thrownRole?: Role;
+  thrownJob?: Job;
   climbed: number;
-  outcome: "PENDING" | "CLEAN" | "LIGHTENED" | "STALLED";
+  outcome: "PENDING" | "LIGHT" | "STRAINED" | "CAUGHT" | "WRONG";
+}
+
+/** What really happened on one day. Leaves the server only once the match is over. */
+export interface DayTruth {
+  day: number;
+  levels: { floor: number; slept: string[]; came: number; left: number; winch: WinchState }[];
+  people: {
+    id: string;
+    ate: number;
+    jammed: boolean;
+    forged: boolean;
+    shoved: number;
+    note: NoteId | null;
+    noteDone: boolean;
+    oath: Oath | null;
+    lied: boolean;
+    point: string | null;
+  }[];
+}
+
+export interface Award {
+  playerId: string;
+  title: string;
+  line: string;
+}
+
+/** Something only you know. Kept as a private notebook for the whole match. */
+export interface Intel {
+  day: number;
+  at: number;
+  kind:
+    | "WEIGHED_HEAVY" | "WEIGHED_LIGHT" // WEIGHER, targetId
+    | "OATH_FALSE" | "OATH_TRUE" // CLERK, targetId
+    | "WINCH_JAMMED" | "WINCH_FIXED" // MECHANIC
+    | "JAMS_HEARD" // EAR, n
+    | "FAKE_PLATE" | "ROTTEN_PLATE" // whoever ate it
+    | "NOTE_PAID"
+    | "JAM_DONE" // the glutton who did it
+    | "FORGED";
+  targetId?: string;
+  n?: number;
 }
 
 export interface PlayerState {
@@ -80,26 +170,48 @@ export interface PlayerState {
   /** Secret browser session; never leaves the server. Empty for bots. */
   session: string;
   bot: boolean;
+  /** A human whose tab is closed. A brain drives the body until they come back. */
+  away: boolean;
   look: number;
   role: Role;
+  job: Job;
+  /** The job a glutton can safely pretend to have: nobody in this match has it. */
+  cover: Job | null;
   alive: boolean;
   life: number;
   floor: number;
-  /** Last known spot (humans report it, bots walk `path`). */
+  /** Last known spot (humans report it, brains walk `path`). */
   x: number;
   y: number;
   path: PathPoint[];
   eating: { plateId: number; endsAt: number } | null;
-  cranking: "RAISE" | "JAM" | null;
+  cranking: "RAISE" | "JAM" | "REPAIR" | null;
   peeking: boolean;
   riding: boolean;
+  /** Rode the slab today: one level, and no eating after. */
+  rode: boolean;
   stunUntil: number;
   shoveReadyAt: number;
   ateToday: number;
+  crankedToday: boolean;
+  jammedToday: boolean;
+  forgedToday: boolean;
+  shovedToday: number;
+  jamsLeft: number;
+  /** What they really saw at the slab today; also what the oath form is pre-filled with. */
+  saw: Oath | null;
+  oath: Oath | null;
+  note: NoteId | null;
+  noteDone: boolean;
+  /** WEIGHER and CLERK act once a night. */
+  usedJob: boolean;
+  intel: Intel[];
+  ready: boolean;
   /** Player id, "NOBODY", or null while undecided. */
   point: string | null;
   death: { cause: DeathCause; day: number; by?: string } | null;
-  stats: { plates: number; cranked: number; jams: number; shoves: number; falls: number };
+  stats: { plates: number; cranked: number; jams: number; shoves: number; falls: number; kills: number };
+  /** Set for bots and for bodies whose human is away. */
   brain: BotBrain | null;
 }
 
@@ -108,28 +220,48 @@ export interface BotBrain {
   /** 0..1, how readily this bot takes a second plate / shoves / talks. */
   greed: number;
   nerve: number;
-  suspicion: Record<string, number>;
+  chatty: number;
+  /** Which voice it speaks with (src/game/lines.ts). */
+  voice: number;
+  /** Log-odds that somebody is a glutton: private hunch plus evidence. */
+  odds: Record<string, number>;
   /** Why, in words it can say out loud. */
   reasons: Record<string, ClaimKind>;
+  /** Text already used this match, so it never repeats itself. */
+  said: string[];
   spoke: number;
+  /** Last chat line it has reacted to. */
+  heard: number;
   plan: "NONE" | "WINCH" | "SLAB" | "PEEK" | "WANDER";
   jamToday: boolean;
+  forgeToday: boolean;
   targetPlates: number;
+  /** Saw a shadow below eat twice today. */
+  sawTwoBelow: boolean;
 }
 
 export interface GameState {
   code: string;
   hostId: string;
+  comms: Comms;
   phase: Phase;
   phaseStartedAt: number;
+  /** End of the phase, or of the current stage while on the lift. */
   phaseEndsAt: number;
+  stage: LiftStage | null;
+  stageStartedAt: number;
   day: number;
   height: number;
   floors: number;
   twist: TwistId;
   fillBots: boolean;
   players: PlayerState[];
+  gluttonsDealt: number;
+  /** Innocents thrown so far; at RULES.CABLES the lift is lost. */
+  snapped: number;
   plates: Plate[];
+  platesToday: number;
+  rotsLeft: number;
   /** Index into the stop order; -1 before the first stop. */
   slabStop: number;
   slabHere: boolean;
@@ -137,9 +269,13 @@ export interface GameState {
   /** Per floor (index = floor - 1). */
   winches: { work: number; jam: number; state: WinchState }[];
   residents: string[][];
-  taken: number[];
+  /** Full-looking plates when the slab arrived and left, per floor. */
+  counts: { came: number; left: number }[];
+  /** Who is going over, while they say their last words. */
+  doomed: string | null;
   accruedAt: number;
   reports: NightReport[];
+  history: DayTruth[];
   chat: ChatLine[];
   events: PitEvent[];
   winner: Winner | null;
@@ -151,17 +287,34 @@ export interface GameState {
 export type Action =
   | { type: "LOOK"; look: number }
   | { type: "FILL_BOTS"; on: boolean }
+  | { type: "COMMS"; mode: Comms }
   | { type: "START" }
   | { type: "MOVE"; x: number; y: number }
   | { type: "EAT"; plateId?: number }
   | { type: "STOP" }
+  /** jam = sabotage it (gluttons). A MECHANIC cranking a jammed winch repairs it. */
   | { type: "CRANK"; jam: boolean }
   | { type: "PEEK"; on: boolean }
   | { type: "RIDE"; on: boolean }
   | { type: "SHOVE"; targetId: string; x: number; y: number; tx: number; ty: number }
+  /** FORGER, once a day, while the slab is here and has an empty plate. */
+  | { type: "FORGE" }
+  /** The dead: spoil one plate a day. */
+  | { type: "ROT"; plateId: number }
+  /** null = "I did not see". */
+  | { type: "SWEAR"; came: number | null; left: number | null }
+  /** WEIGHER, during TALK, standing next to them. */
+  | { type: "WEIGH"; targetId: string }
+  /** CLERK, during TALK. */
+  | { type: "CHECK"; targetId: string }
+  /** WAKE and TALK: everyone ready skips the clock. LAST_WORDS: the doomed is done talking. */
+  | { type: "READY"; on: boolean }
+  /** During LAST_WORDS you may only take your finger back (target null). */
   | { type: "POINT"; target: string | null }
   | { type: "SAY"; text: string }
-  | { type: "CLAIM"; kind: ClaimKind; targetId?: string }
+  | { type: "CLAIM"; kind: ClaimKind; targetId?: string; job?: Job }
+  /** Every human is dead: play the rest out at once. */
+  | { type: "SKIP" }
   | { type: "REMATCH" };
 
 /* ---------- What one player is allowed to see ---------- */
@@ -170,10 +323,14 @@ export interface PlayerView {
   id: string;
   name: string;
   bot: boolean;
+  away: boolean;
   look: number;
+  /** During the day a death on another level is not known yet: they still read as alive. */
   alive: boolean;
-  /** Only known when it is visible to you (self, same cell, lift, or you are dead). */
+  /** Your own, or everyone's once the match is over. */
   life: number | null;
+  /** MEDIC on the lift only. */
+  condition: Condition | null;
   /** null = you cannot tell where they are. */
   floor: number | null;
   doing: Doing;
@@ -183,27 +340,42 @@ export interface PlayerView {
   y: number;
   path: PathPoint[];
   stunUntil: number;
+  /** Has sworn tonight. What they swore is on the board, later. */
+  sworn: boolean;
+  ready: boolean;
   point: string | null;
-  /** Known only for yourself, fellow gluttons, the dead, and once the match ends. */
+  /** Yourself, fellow gluttons, anyone thrown, the dead if you are the MEDIC or dead, everyone at the end. */
   role: Role | null;
+  /** Same people as `role`, except fellow gluttons' cover stays theirs. */
+  job: Job | null;
   death: PlayerState["death"];
   stats: PlayerState["stats"] | null;
 }
 
-export interface FloorView {
-  floor: number;
-  heads: number;
-  isMine: boolean;
+/** A body in the cell below, seen down the hole. No name, no face, no id. */
+export interface ShadowView {
+  /** Stable for the day, meaningless otherwise. */
+  key: string;
+  doing: Doing;
+  x: number;
+  y: number;
+  path: PathPoint[];
+  stunUntil: number;
+  /** Plates finished while anyone could have watched: what makes "one of them ate two" possible. */
+  ate: number;
 }
 
 export interface PitView {
   roomId: string;
   code: string;
   hostId: string;
+  comms: Comms;
   serverNow: number;
   phase: Phase;
   phaseStartedAt: number;
   phaseEndsAt: number;
+  stage: LiftStage | null;
+  stageStartedAt: number;
   day: number;
   maxDays: number;
   height: number;
@@ -211,43 +383,77 @@ export interface PitView {
   floors: number;
   twist: TwistId;
   fillBots: boolean;
+  /** Innocents thrown / cables the lift started with. */
+  snapped: number;
+  cables: number;
+  /** Plates that went down this morning. */
+  platesToday: number;
   players: PlayerView[];
-  floorViews: FloorView[];
+  /** The cell below while you look down. Empty for the LOOKOUT and the dead, who get faces in `players`. */
+  shadows: ShadowView[];
   slab: {
-    /** Floor the slab is at or heading to; 0 = still above, floors+1 = gone. */
-    floor: number;
-    here: boolean;
-    /** When it arrives (if !here) or leaves (if here). */
-    nextAt: number;
+    /** Where it is as far as you can tell. ABOVE/BELOW are by sound only. */
+    where: "ABOVE" | "COMING" | "HERE" | "BELOW" | "NONE";
+    /** The dead see it anywhere; the living only at (or coming to) their own level. */
+    floor: number | null;
+    /** COMING: when it arrives. HERE: when it leaves. Otherwise null. */
+    nextAt: number | null;
     /** Contents, only while you can see them. */
     plates: Plate[] | null;
   };
-  /** Your cell's winch. A jam in progress reads as normal work until night. */
-  winch: { progress: number; done: boolean };
+  /** Your cell's winch. `jammed` is only ever true for the MECHANIC and for whoever did it. */
+  winch: { progress: number; done: boolean; jammed: boolean };
   me: {
     id: string;
     role: Role;
+    job: Job;
+    cover: Job | null;
     alive: boolean;
     life: number;
     floor: number;
     ateToday: number;
     doing: Doing;
     riding: boolean;
+    rode: boolean;
     eatEndsAt: number;
-    cranking: "RAISE" | "JAM" | null;
+    cranking: "RAISE" | "JAM" | "REPAIR" | null;
     stunUntil: number;
     shoveReadyAt: number;
+    jamsLeft: number;
+    /** FORGER with the trick still unused today. */
+    canForge: boolean;
+    /** Dead, and there is still a plate to spoil today. */
+    canRot: boolean;
+    /** WEIGHER or CLERK who has not acted tonight. */
+    canUseJob: boolean;
+    /** Every human is dead: SKIP is allowed. */
+    canSkip: boolean;
+    note: NoteId | null;
+    noteDone: boolean;
+    saw: Oath | null;
+    oath: Oath | null;
+    ready: boolean;
     point: string | null;
+    intel: Intel[];
   };
+  /** Living humans who still have to press READY; 0 when nobody is waiting on anybody. */
+  waitingFor: number;
+  doomed: string | null;
   /** Set from the start of LIFT. */
   report: NightReport | null;
   reports: NightReport[];
   fingersNeeded: number;
   chat: ChatLine[];
   events: PitEvent[];
+  /** Player ids. */
   starvedLastNight: string[];
+  /** Fell to their death today; known from the start of LIFT. Player ids. */
+  missing: string[];
   winner: Winner | null;
   winReason: string;
+  /** Only once the match is over. */
+  truths: DayTruth[] | null;
+  awards: Award[] | null;
 }
 
 export interface PitSession {
@@ -255,6 +461,10 @@ export interface PitSession {
   view: PitView | null;
   error: string | null;
   busy: boolean;
+  /** The connection to the server is down right now. Always false in solo. */
+  offline: boolean;
+  /** A match this browser dropped out of and can walk back into. */
+  rejoin: { code: string; go: () => void; forget: () => void } | null;
   create: (name: string, look: number, opts: { solo: boolean }) => Promise<void>;
   join: (code: string, name: string, look: number) => Promise<void>;
   /** Fire-and-forget; rejected actions surface through `error`. */

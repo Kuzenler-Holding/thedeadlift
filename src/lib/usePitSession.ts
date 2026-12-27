@@ -6,7 +6,8 @@ import { ConvexError } from "convex/values";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isConvexConfigured } from "@/components/ConvexClientProvider";
 import { generateRoomCode } from "@/config/game";
-import { RuleError, advance, applyAction, createGame, nextWake, viewFor } from "@/game/engine";
+import { RuleError, advance, applyAction, createGame, nextWake } from "@/game/engine";
+import { viewFor } from "@/game/view";
 import { ROOM } from "@/game/rules";
 import type { Action, GameState, PitSession, PitView } from "@/game/types";
 import { applyConvexPositions, type FloorPositionRow } from "@/lib/livePositions";
@@ -55,7 +56,7 @@ export function syncFloor(view: PitView | null): number {
   return view.phase === "LIFT" || view.phase === "RECKONING" ? ROOM.LIFT_FLOOR : view.me.floor;
 }
 
-type Core = Omit<PitSession, "mode" | "error"> & { active: boolean };
+type Core = Omit<PitSession, "mode" | "error" | "offline" | "rejoin"> & { active: boolean };
 
 /** Solo match: the engine runs right here, no server involved. */
 function useLocalPit(setError: (e: string | null) => void): Core {
@@ -271,6 +272,8 @@ export function usePitSession(): PitSession {
       mode: core === local ? ("LOCAL" as const) : ("CONVEX" as const),
       view: core.view,
       busy: core.busy,
+      offline: false,
+      rejoin: null,
       error,
       // Solo always runs in the browser: no lag, no server cost
       create: (name, look, { solo }) => (solo || !online ? local : online).create(name, look, { solo }),

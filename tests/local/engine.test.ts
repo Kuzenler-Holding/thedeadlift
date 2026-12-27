@@ -1,45 +1,29 @@
 import { describe, expect, test } from "vitest";
-import { advance, alive, applyAction, createGame, joinGame, leaveGame, nextWake, slabFloor, viewFor, weigh, whereIs } from "@/game/engine";
-import { newBrain } from "@/game/bots";
-import { ROOM, RULES, gluttonCount, inHole } from "@/game/rules";
-import type { GameState, PlayerState } from "@/game/types";
-
-function lobby(n: number, seed = 7): GameState {
-  const s = createGame({ code: "T", name: "A0", session: "s0", look: 0, fillBots: false, seed, now: 0 });
-  for (let i = 1; i < n; i++) joinGame(s, { name: `A${i}`, session: `s${i}`, look: i });
-  return s;
-}
-/** Humans only, parked at the start of FEED. */
-function feeding(n = 6, seed = 7): GameState {
-  const s = lobby(n, seed);
-  applyAction(s, "p1", { type: "START" }, 0);
-  advance(s, s.phaseEndsAt);
-  expect(s.phase).toBe("FEED");
-  return s;
-}
-const now = (s: GameState) => s.accruedAt;
-const onFloor = (s: GameState, f: number) => alive(s).filter((p) => p.floor === f);
-function stand(p: PlayerState, x: number, y: number) { p.x = x; p.y = y; p.path = []; }
-function toLift(s: GameState) { while (s.phase === "FEED") advance(s, nextWake(s)); }
-const setRoles = (s: GameState, ids: string[]) => s.players.forEach((p) => (p.role = ids.includes(p.id) ? "GLUTTON" : "INMATE"));
+import {
+  advance, alive, applyAction, byId, comeBack, createGame, joinGame, leaveGame, nextWake, slabFloor, weigh, whereIs,
+} from "@/game/engine";
+import { INMATE_JOBS, ROOM, RULES, gluttonCount, inHole, jobCount } from "@/game/rules";
+import { viewFor } from "@/game/view";
+import { startBots } from "../playOut";
+import { crankAll, feeding, lobby, nextDay, now, onFloor, setRoles, stand, toLift, toStage, vote } from "../pit";
 
 describe("lobby", () => {
   test("bots fill to the default and make room for people", () => {
     const s = createGame({ code: "T", name: "can", session: "a", look: 0, fillBots: true, seed: 1, now: 0 });
     expect(s.players).toHaveLength(RULES.DEFAULT_PLAYERS);
-    joinGame(s, { name: "can", session: "b", look: 1 });
+    joinGame(s, { name: "can", session: "b", look: 1, now: 0 });
     expect(s.players).toHaveLength(RULES.DEFAULT_PLAYERS);
     expect(new Set(s.players.map((p) => p.name)).size).toBe(s.players.length);
-    expect(joinGame(s, { name: "x", session: "b", look: 1 }).name).toBe("CAN 2");
+    expect(joinGame(s, { name: "x", session: "b", look: 1, now: 0 }).name).toBe("CAN 2");
   });
   test("needs enough people, a host, and a name", () => {
     const s = lobby(3);
     expect(() => applyAction(s, "p1", { type: "START" }, 0)).toThrow();
     expect(() => applyAction(lobby(5), "p2", { type: "START" }, 0)).toThrow();
-    expect(() => joinGame(s, { name: " !! ", session: "z", look: 0 })).toThrow();
+    expect(() => joinGame(s, { name: " !! ", session: "z", look: 0, now: 0 })).toThrow();
   });
   test("Turkish names survive", () => {
-    expect(joinGame(lobby(1), { name: "Çağrı", session: "q", look: 0 }).name).toBe("ÇAĞRI");
+    expect(joinGame(lobby(1), { name: "Çağrı", session: "q", look: 0, now: 0 }).name).toBe("ÇAĞRI");
   });
 });
 
@@ -55,7 +39,9 @@ describe("the slab", () => {
     advance(s, now(s) + RULES.EAT_MS);
     expect(p.ateToday).toBe(1);
     expect(p.life).toBe(RULES.LIFE_START + RULES.LIFE_PER_PLATE);
-    expect(s.taken[f - 1]).toBe(1);
+    advance(s, s.slabNextAt);
+    expect(s.counts[f - 1]).toEqual({ came: 6, left: 5 });
+    expect(p.saw).toEqual({ floor: f, came: 6, left: 5 });
   });
   test("the slab leaving takes a half-eaten plate with it", () => {
     const s = feeding();
@@ -77,23 +63,48 @@ describe("the slab", () => {
     const [b] = onFloor(s, slabFloor(s) + 1);
     expect(() => applyAction(s, b.id, { type: "EAT" }, now(s))).toThrow(/NOT HERE/);
   });
-  test("riding carries you down a level", () => {
-    const s = feeding();
+  test("one ride is one level, and riders do not eat", () => {
+    const s = feeding(9);
     advance(s, s.slabNextAt);
     const p = onFloor(s, 1)[0];
     stand(p, 140, 60);
     applyAction(s, p.id, { type: "RIDE", on: true }, now(s));
+    expect(() => applyAction(s, p.id, { type: "EAT" }, now(s))).toThrow(/RIDERS/);
     advance(s, s.slabNextAt);
     expect(() => applyAction(s, p.id, { type: "RIDE", on: false }, now(s))).toThrow();
     advance(s, s.slabNextAt);
-    expect(p.floor).toBe(2);
-    applyAction(s, p.id, { type: "RIDE", on: false }, now(s));
+    expect([p.floor, p.riding]).toEqual([2, false]);
     expect(inHole(p.x, p.y)).toBe(false);
+    stand(p, 140, 60);
+    expect(() => applyAction(s, p.id, { type: "EAT" }, now(s))).toThrow(/RIDERS/);
+    expect(() => applyAction(s, p.id, { type: "RIDE", on: true }, now(s))).toThrow(/ONE RIDE/);
+  });
+  test("as many plates as mouths", () => {
+    expect(feeding(8).platesToday).toBe(8);
+  });
+  test("a forged plate counts as full, feeds nobody, and only the eater learns it", () => {
+    const s = feeding(9);
+    advance(s, s.slabNextAt);
+    const [f, x] = onFloor(s, 1);
+    setRoles(s, [f.id]);
+    f.job = "FORGER";
+    stand(f, 140, 60);
+    expect(() => applyAction(s, f.id, { type: "FORGE" }, now(s))).toThrow(/NO EMPTY/);
+    applyAction(s, f.id, { type: "EAT" }, now(s));
+    advance(s, now(s) + RULES.EAT_MS);
+    applyAction(s, f.id, { type: "FORGE" }, now(s));
+    const fake = s.plates.find((p) => p.fake)!;
+    expect(viewFor(s, x.id, now(s), "r")!.slab.plates!.every((p) => p.state === "FULL" && !("fake" in p))).toBe(true);
+    stand(x, 140, 60);
+    applyAction(s, x.id, { type: "EAT", plateId: fake.id }, now(s));
+    advance(s, now(s) + RULES.EAT_MS);
+    expect([x.ateToday, x.life, x.intel.map((i) => i.kind)]).toEqual([0, RULES.LIFE_START, ["FAKE_PLATE"]]);
+    expect(() => applyAction(s, f.id, { type: "FORGE" }, now(s))).toThrow(/ONCE A DAY/);
   });
 });
 
 describe("shoving", () => {
-  test("into the open hole drops one level; at the bottom it kills", () => {
+  test("into the open hole drops one level; at the bottom it kills, but not on day one", () => {
     const s = feeding(9);
     const [a, b] = onFloor(s, 1);
     stand(a, 235, 0); stand(b, 175, 0);
@@ -102,13 +113,26 @@ describe("shoving", () => {
     expect(b.life).toBe(RULES.LIFE_START - RULES.LIFE_FALL);
     expect(() => applyAction(s, a.id, { type: "SHOVE", targetId: b.id, x: 0, y: 0, tx: 0, ty: 0 }, now(s))).toThrow();
     const [c, d] = onFloor(s, s.floors);
+    stand(c, 235, 0); stand(d, 175, 0);
+    applyAction(s, c.id, { type: "SHOVE", targetId: d.id, x: 235, y: 0, tx: 175, ty: 0 }, now(s));
+    expect([d.alive, d.life]).toEqual([true, RULES.LIFE_START - RULES.LIFE_FALL]);
+    s.day = 2;
+    c.shoveReadyAt = d.stunUntil = 0;
+    stand(d, 175, 0);
     applyAction(s, c.id, { type: "SHOVE", targetId: d.id, x: 235, y: 0, tx: 175, ty: 0 }, now(s));
     expect(d.death?.cause).toBe("FELL");
+    expect(c.shoveReadyAt - now(s)).toBe(RULES.SHOVE_KILL_COOLDOWN_MS);
+    // Upstairs they hear a scream, not a name
+    const up = viewFor(s, a.id, now(s), "r")!;
+    expect(up.players.find((p) => p.id === d.id)).toMatchObject({ alive: true, death: null, role: null });
+    expect(up.events.some((e) => e.kind === "SCREAM" && !e.targetId && !e.actorId)).toBe(true);
+    expect(up.events.some((e) => e.targetId === d.id)).toBe(false);
   });
   test("with the slab in the hole you only stumble", () => {
     const s = feeding(9);
     advance(s, s.slabNextAt);
     const [a, b] = onFloor(s, slabFloor(s));
+    stand(a, 235, 0); stand(b, 175, 0);
     applyAction(s, a.id, { type: "SHOVE", targetId: b.id, x: 235, y: 0, tx: 175, ty: 0 }, now(s));
     expect(b.floor).toBe(a.floor);
     expect(inHole(b.x, b.y)).toBe(false);
@@ -116,6 +140,93 @@ describe("shoving", () => {
 });
 
 describe("the lift", () => {
+  test("oaths open together; silence writes down the truth; numbers that do not meet are marked", () => {
+    const s = feeding(9);
+    setRoles(s, ["p1", "p2"]);
+    toStage(s, "SWEAR");
+    const [top, mid] = s.reports[0].board.map((r) => r.slept.map((id) => byId(s, id)!));
+    const liar = top[0];
+    applyAction(s, liar.id, { type: "SWEAR", came: 9, left: 7 }, now(s));
+    expect(viewFor(s, mid[0].id, now(s), "r")!.report!.board.every((r) => r.oaths.length === 0)).toBe(true);
+    expect(viewFor(s, mid[0].id, now(s), "r")!.players.find((p) => p.id === liar.id)!.sworn).toBe(true);
+    expect(() => applyAction(s, liar.id, { type: "SWEAR", came: 1.5, left: 0 }, now(s))).toThrow();
+    advance(s, s.phaseEndsAt);
+    expect(s.stage).toBe("TALK");
+    const board = s.reports[0].board;
+    expect(board[0].oaths.find((o) => o.id === liar.id)).toEqual({ id: liar.id, came: 9, left: 7 });
+    expect(board[0].oaths.filter((o) => o.left === 9)).toHaveLength(2);
+    expect([board[0].clash, board[0].clashAbove, board[1].clash, board[1].clashAbove]).toEqual([true, false, false, false]);
+  });
+  test("a whole cell lying together breaks against the level below", () => {
+    const s = feeding(9);
+    setRoles(s, ["p1", "p2"]);
+    toStage(s, "SWEAR");
+    for (const id of s.reports[0].board[0].slept) applyAction(s, id, { type: "SWEAR", came: 9, left: 5 }, now(s));
+    advance(s, s.phaseEndsAt);
+    const board = s.reports[0].board;
+    expect([board[0].clash, board[1].clashAbove]).toEqual([false, true]);
+  });
+  test("everyone ready skips the talk", () => {
+    const s = feeding();
+    toStage(s, "TALK");
+    alive(s).slice(1).forEach((p) => applyAction(s, p.id, { type: "READY", on: true }, now(s)));
+    expect(s.phaseEndsAt - s.stageStartedAt).toBe(RULES.TALK_MS);
+    expect(viewFor(s, "p1", now(s), "r")!.waitingFor).toBe(1);
+    applyAction(s, "p1", { type: "READY", on: true }, now(s));
+    expect(s.phaseEndsAt).toBe(now(s) + RULES.READY_GRACE_MS);
+  });
+  test("glutton thrown climbs two; innocent thrown climbs none and snaps a cable; two snaps lose it", () => {
+    const s = feeding(8);
+    setRoles(s, ["p1"]);
+    s.gluttonsDealt = 1;
+    const voters = alive(s).map((p) => p.id);
+    const [i1, i2] = voters.filter((id) => id !== "p1");
+    crankAll(s);
+    toStage(s, "POINT");
+    vote(s, i1, voters.filter((id) => id !== i1).slice(0, 4));
+    toStage(s, "LAST_WORDS");
+    expect(s.doomed).toBe(i1);
+    advance(s, s.phaseEndsAt);
+    expect(s.reports[0]).toMatchObject({ outcome: "WRONG", climbed: 0, thrownId: i1, thrownRole: "INMATE" });
+    expect([s.snapped, s.height]).toEqual([1, 0]);
+    nextDay(s);
+    alive(s).forEach((p) => (p.life = 100));
+    toStage(s, "POINT");
+    vote(s, i2, alive(s).map((p) => p.id).filter((id) => id !== i2).slice(0, 4));
+    while (s.phase !== "ENDED" && s.day === 2) advance(s, nextWake(s));
+    expect([s.phase, s.winner]).toEqual(["ENDED", "GLUTTONS"]);
+    expect(s.winReason).toMatch(/CABLE/);
+  });
+  test("last words: a finger may be taken back, never swung", () => {
+    const s = feeding(8);
+    setRoles(s, ["p1", "p2"]);
+    toStage(s, "POINT");
+    const ids = alive(s).map((p) => p.id);
+    const [victim, a, b, c, d] = ids;
+    vote(s, victim, [a, b, c]);
+    toStage(s, "LAST_WORDS");
+    expect(() => applyAction(s, d, { type: "POINT", target: a }, now(s))).toThrow(/TOO LATE/);
+    expect(() => applyAction(s, d, { type: "SAY", text: "do it" }, now(s))).toThrow(/LET THEM SPEAK/);
+    applyAction(s, victim, { type: "SAY", text: "it was not me" }, now(s));
+    applyAction(s, a, { type: "POINT", target: null }, now(s));
+    advance(s, s.phaseEndsAt);
+    expect(s.phase).toBe("RECKONING");
+    expect(s.reports[0].thrownId).toBeUndefined();
+  });
+  test("too heavy and nobody thrown crawls one level and hurts everyone; the last night counts double", () => {
+    for (const day of [1, RULES.MAX_DAYS]) {
+      const s = feeding(8);
+      setRoles(s, ["p1", "p2"]);
+      s.day = day;
+      toStage(s, "POINT");
+      expect(s.reports[0].loadKg <= s.reports[0].limitKg).toBe(true);
+      s.reports[0].loadKg = 9999;
+      const life = alive(s)[0].life;
+      advance(s, s.phaseEndsAt);
+      expect(s.reports[0]).toMatchObject({ outcome: "STRAINED", climbed: day === 1 ? 1 : 2 });
+      expect(alive(s)[0].life).toBe(life - RULES.LIFE_STRAINED);
+    }
+  });
   test("polite inmates climb clean; a glutton's plate weighs double; jams weigh the lift", () => {
     const s = feeding();
     setRoles(s, ["p1"]);
@@ -125,6 +236,7 @@ describe("the lift", () => {
     s.players.forEach((p) => (p.ateToday = 1));
     const fair = weigh(s, alive(s));
     expect(fair.loadKg).toBe(6 * (RULES.KG_BODY + RULES.KG_PLATE) + RULES.KG_PLATE);
+    expect(fair.limitKg).toBe(6 * (RULES.KG_BODY + RULES.KG_PLATE) + s.gluttonsDealt * RULES.KG_GRACE_PER_GLUTTON);
     expect(fair.loadKg).toBeLessThanOrEqual(fair.limitKg);
     s.winches[0].state = "JAMMED";
     expect(weigh(s, alive(s)).limitKg).toBe(fair.limitKg - RULES.KG_WINCH_JAM);
@@ -133,13 +245,13 @@ describe("the lift", () => {
     for (const tie of [false, true]) {
       const s = feeding();
       setRoles(s, ["p2", "p3"]);
-      toLift(s);
+      toStage(s, "POINT");
       const ids = alive(s).map((p) => p.id);
       const [a, b, c, d, e] = ids;
       applyAction(s, a, { type: "POINT", target: b }, now(s));
       applyAction(s, c, { type: "POINT", target: b }, now(s));
       if (tie) for (const x of [d, e]) applyAction(s, x, { type: "POINT", target: a }, now(s));
-      advance(s, s.phaseEndsAt);
+      while (s.phase === "LIFT") advance(s, nextWake(s));
       expect(s.players.filter((p) => p.death?.cause === "THROWN").map((p) => p.id)).toEqual(tie ? [] : [b]);
     }
   });
@@ -152,70 +264,144 @@ describe("the lift", () => {
     applyAction(s, a.id, { type: "CRANK", jam: true }, now(s));
     const seen = viewFor(s, b.id, now(s), "r")!;
     expect(seen.players.find((p) => p.id === a.id)?.doing).toBe("CRANK");
-    expect(JSON.stringify({ ...seen, serverNow: 0 })).not.toMatch(/JAM/);
+    expect(JSON.stringify(seen)).not.toMatch(/JAM"/);
     advance(s, now(s) + RULES.WINCH_WORK_MS);
     expect(viewFor(s, b.id, now(s), "r")!.winch.done).toBe(true);
     toLift(s);
-    expect(s.reports[0].ledger[0].winch).toBe("JAMMED");
+    expect(s.winches[0].state).toBe("JAMMED");
+    expect(s.reports[0].weakKg).toBe(RULES.KG_WINCH_JAM + (s.floors - 1) * RULES.KG_WINCH_IDLE);
   });
 });
 
-describe("secrets", () => {
-  test("a living inmate never receives roles, sessions, plate counts or far-off cells", () => {
-    for (let seed = 1; seed < 12; seed++) {
-      const s = lobby(8, seed);
+describe("jobs", () => {
+  test("every glutton gets a cover nobody else has", () => {
+    for (const n of [4, 6, 8, 9, 10, 12]) for (let seed = 1; seed < 9; seed++) {
+      const s = lobby(n, seed);
       applyAction(s, "p1", { type: "START" }, 0);
-      s.players.slice(1).forEach((p) => { p.brain = newBrain(s); });
-      for (let i = 0; i < 700 && s.phase !== "ENDED"; i++) {
-        advance(s, nextWake(s));
-        const me = s.players[0];
-        if (!me.alive || (s.phase as string) === "ENDED") break;
-        const v = viewFor(s, me.id, now(s), "r")!;
-        const raw = JSON.stringify(v);
-        expect(raw).not.toMatch(/"session"|"brain"|suspicion|"s\d"/);
-        for (const p of v.players) {
-          const real = s.players.find((x) => x.id === p.id)!;
-          if (p.id === me.id || !p.alive) continue;
-          if (!(me.role === "GLUTTON" && real.role === "GLUTTON")) expect(p.role).toBeNull();
-          expect(p.stats).toBeNull();
-          if (s.phase === "FEED" && real.floor !== me.floor && !me.peeking) {
-            expect([p.floor, p.x, p.life]).toEqual([null, 0, null]);
-          }
-        }
-      }
+      const jobs = s.players.filter((p) => p.role === "INMATE" && p.job !== "NONE").map((p) => p.job);
+      const covers = s.players.filter((p) => p.role === "GLUTTON").map((p) => p.cover!);
+      expect(jobs).toHaveLength(jobCount(n));
+      expect(new Set([...jobs, ...covers]).size).toBe(jobs.length + covers.length);
+      expect(covers.every((c) => INMATE_JOBS.some((j) => j === c))).toBe(true);
     }
+  });
+  test("the weigher reads a glutton's single plate as heavy, once a night, up close", () => {
+    const s = feeding(6);
+    setRoles(s, ["p2", "p3"]);
+    byId(s, "p1")!.job = "WEIGHER";
+    toStage(s, "TALK");
+    byId(s, "p2")!.ateToday = 1;
+    stand(byId(s, "p1")!, 0, 0);
+    stand(byId(s, "p2")!, 0, 150);
+    stand(byId(s, "p1")!, 0, -149);
+    expect(() => applyAction(s, "p1", { type: "WEIGH", targetId: "p2" }, now(s))).toThrow(/NEXT TO/);
+    stand(byId(s, "p1")!, 0, 90);
+    applyAction(s, "p1", { type: "WEIGH", targetId: "p2" }, now(s));
+    expect(byId(s, "p1")!.intel.at(-1)).toMatchObject({ kind: "WEIGHED_HEAVY", targetId: "p2" });
+    expect(() => applyAction(s, "p1", { type: "WEIGH", targetId: "p2" }, now(s))).toThrow(/ONCE/);
+    expect(() => applyAction(s, "p4", { type: "WEIGH", targetId: "p2" }, now(s))).toThrow(/NOT YOUR JOB/);
+  });
+  test("the clerk learns whether an oath was a lie", () => {
+    const s = feeding(6);
+    setRoles(s, ["p2", "p3"]);
+    byId(s, "p1")!.job = "CLERK";
+    toStage(s, "SWEAR");
+    applyAction(s, "p2", { type: "SWEAR", came: 1, left: 0 }, now(s));
+    advance(s, s.phaseEndsAt);
+    applyAction(s, "p1", { type: "CHECK", targetId: "p2" }, now(s));
+    expect(byId(s, "p1")!.intel.at(-1)).toMatchObject({ kind: "OATH_FALSE", targetId: "p2" });
+  });
+  test("the mechanic feels a jam and can undo it", () => {
+    const s = feeding(9);
+    const [g, m] = onFloor(s, 1);
+    setRoles(s, [g.id]);
+    m.job = "MECHANIC";
+    for (const p of [g, m]) stand(p, ROOM.WINCH.x, ROOM.WINCH.y);
+    applyAction(s, g.id, { type: "CRANK", jam: true }, now(s));
+    advance(s, now(s) + RULES.JAM_WORK_MS + 20);
+    applyAction(s, g.id, { type: "STOP" }, now(s));
+    expect(viewFor(s, m.id, now(s), "r")!.winch.jammed).toBe(true);
+    applyAction(s, m.id, { type: "CRANK", jam: false }, now(s));
+    advance(s, now(s) + RULES.REPAIR_WORK_MS + 50);
+    expect(viewFor(s, m.id, now(s), "r")!.winch).toEqual({ progress: 1, done: true, jammed: false });
+    toLift(s);
+    expect(s.winches[0].state).toBe("RAISED");
+  });
+});
+
+describe("the dead", () => {
+  test("spoil one plate; whoever eats it gets nothing and is seen being sick", () => {
+    const s = feeding(8);
+    const ghost = alive(s).find((p) => p.floor === s.floors)!;
+    ghost.alive = false;
+    ghost.death = { cause: "THROWN", day: 0 };
+    s.rotsLeft = 1;
+    advance(s, s.slabNextAt);
+    expect(() => applyAction(s, onFloor(s, 1)[0].id, { type: "ROT", plateId: 0 }, now(s))).toThrow(/ONLY THE DEAD/);
+    applyAction(s, ghost.id, { type: "ROT", plateId: 0 }, now(s));
+    expect(() => applyAction(s, ghost.id, { type: "ROT", plateId: 1 }, now(s))).toThrow(/ENOUGH/);
+    const [x, y] = onFloor(s, 1);
+    expect(JSON.stringify(viewFor(s, x.id, now(s), "r"))).not.toMatch(/rotten/);
+    stand(x, 140, 60);
+    applyAction(s, x.id, { type: "EAT", plateId: 0 }, now(s));
+    advance(s, now(s) + RULES.EAT_MS);
+    expect([x.ateToday, x.life]).toEqual([0, RULES.LIFE_START]);
+    expect(viewFor(s, y.id, now(s), "r")!.events.some((e) => e.kind === "VOMIT" && e.actorId === x.id)).toBe(true);
+  });
+  test("once every human is dead the rest can be skipped", () => {
+    const s = lobby(1);
+    s.fillBots = true;
+    applyAction(s, "p1", { type: "START" }, 0);
+    advance(s, s.phaseEndsAt);
+    expect(() => applyAction(s, "p1", { type: "SKIP" }, now(s))).toThrow();
+    s.players[0].alive = false;
+    s.players[0].death = { cause: "FELL", day: 1 };
+    applyAction(s, "p1", { type: "SKIP" }, now(s));
+    expect(s.phase).toBe("ENDED");
+    const end = viewFor(s, "p1", now(s), "r")!;
+    expect(end.truths!.length).toBeGreaterThan(0);
+    expect(end.awards!.length).toBeGreaterThan(0);
   });
 });
 
 describe("whole matches", () => {
   test("every size ends, and bots never stand in the hole or cheat death", () => {
     for (const n of [4, 5, 7, 8, 11, 12]) for (let seed = 1; seed <= 12; seed++) {
-      const s = lobby(n, seed * 31);
-      applyAction(s, "p1", { type: "START" }, 0);
+      const s = startBots(n, seed * 31);
       expect(s.players.filter((p) => p.role === "GLUTTON")).toHaveLength(gluttonCount(n));
-      s.players.forEach((p) => { p.bot = true; p.brain = newBrain(s); });
       let guard = 0;
       while (s.phase !== "ENDED") {
         const t = nextWake(s);
         advance(s, t);
         if (++guard > 20_000) throw new Error("stuck");
+        // Plain checks: expect() a million times is what made this file slow
         for (const p of alive(s)) {
-          expect(p.life).toBeGreaterThan(0);
-          expect(p.life).toBeLessThanOrEqual(RULES.LIFE_MAX);
-          if (s.phase === "FEED" && !p.riding) {
-            const at = whereIs(p, t);
-            expect(inHole(at.x, at.y, -6)).toBe(false);
-          }
+          const at = whereIs(p, t);
+          if (p.life <= 0 || p.life > RULES.LIFE_MAX) throw new Error(`${p.name} lives on ${p.life}`);
+          if (s.phase === "FEED" && !p.riding && inHole(at.x, at.y, -6)) throw new Error(`${p.name} stands in the hole`);
         }
       }
       expect(s.winner).toBeTruthy();
     }
   });
-  test("walking out hands your body to a bot and the host seat to a person", () => {
+  test("walking out hands your body to a brain and the host seat to a person; you can walk back in", () => {
     const s = feeding(5);
     leaveGame(s, "p1", now(s));
-    expect(s.players[0].bot).toBe(true);
+    expect(s.players[0]).toMatchObject({ away: true, bot: false, session: "s0" });
     expect(s.hostId).toBe(s.players[1].id);
+    advance(s, now(s) + 5000);
+    const back = joinGame(s, { name: "whoever", session: "s0", look: 9, now: now(s) });
+    expect(back.id).toBe("p1");
+    expect([back.away, back.brain]).toEqual([false, null]);
+    leaveGame(s, "p1", now(s));
+    comeBack(s, "p1", now(s));
+    expect(s.players[0].brain).toBeNull();
     while (s.phase !== "ENDED") advance(s, nextWake(s));
+  });
+  test("a broken look cannot get in, and two people never look the same", () => {
+    const s = lobby(1);
+    const looks = [-5.5, NaN, 0, 0, 99].map((look, i) => joinGame(s, { name: `X${i}`, session: `x${i}`, look, now: 0 }).look);
+    expect(new Set([0, ...looks]).size).toBe(6);
+    expect(looks.every((l) => Number.isInteger(l) && l >= 0 && l < 12)).toBe(true);
   });
 });

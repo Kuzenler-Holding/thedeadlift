@@ -21,7 +21,6 @@ export function usePitAudio(view: PitView): void {
       if (e.id <= seen) continue;
       switch (e.kind) {
         case "SLAB_ARRIVE":
-        case "HOOK":
           pitAudio.playSlabClank();
           break;
         case "SLAB_LEAVE":
@@ -88,8 +87,8 @@ export function usePitAudio(view: PitView): void {
   }, [lastLine, me.id]);
 
   // Countdown: the slab leaving your level, or the last seconds on the lift
-  const slabMine = phase === "FEED" && view.slab.here && view.slab.floor === me.floor;
-  const deadline = phase === "LIFT" ? view.phaseEndsAt : slabMine ? view.slab.nextAt : 0;
+  const slabMine = phase === "FEED" && view.slab.where === "HERE" && me.alive;
+  const deadline = phase === "LIFT" ? view.phaseEndsAt : slabMine ? (view.slab.nextAt ?? 0) : 0;
   useEffect(() => {
     if (!deadline || !me.alive) return;
     const ids: number[] = [];

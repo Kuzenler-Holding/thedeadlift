@@ -7,46 +7,6 @@ import { RULES } from "@/game/rules";
 import type { PitView } from "@/game/types";
 import { Chat, ClimbGauge, Keycap, Stick, nameOf, secs, slabPhrase, useNow, type Act } from "./parts";
 
-function ShaftStrip({ view, now }: { view: PitView; now: number }) {
-  const { slab, floors } = view;
-  const row = 100 / floors;
-  const travelling = slab.here ? 0 : Math.min(1, Math.max(0, (slab.nextAt - now) / RULES.SLAB_TRAVEL_MS));
-  const dir = view.twist === "INVERTED" ? -1 : 1;
-  const pos = slab.floor - travelling * dir;
-  const onStrip = slab.floor >= 1 && slab.floor <= floors;
-  return (
-    <div className="absolute left-3 top-32 sm:left-5 sm:top-1/2 sm:-translate-y-1/2" aria-label={`You are on level ${view.me.floor} of ${floors}`}>
-      <div className="w-14 bg-pit-void/85 py-1 text-center font-mono text-xs text-pit-bone/80 sm:w-16">LEVEL</div>
-      <div className="relative w-14 border border-pit-border bg-pit-void/85 sm:w-16">
-        {view.floorViews.map((f) => (
-          <div
-            key={f.floor}
-            className={`flex h-11 items-center justify-between border-b border-pit-border px-2 last:border-b-0 sm:h-12 ${
-              f.isMine ? "bg-pit-bone text-pit-void" : "text-pit-bone/80"
-            }`}
-          >
-            <span className="font-display text-xl leading-none">{f.floor}</span>
-            <span className="grid grid-cols-2 gap-0.5" aria-label={`${f.heads} inmates`}>
-              {Array.from({ length: Math.min(6, f.heads) }, (_, i) => (
-                <span key={i} className={`h-2 w-2 ${f.isMine ? "bg-pit-void" : "bg-pit-stencil"}`} />
-              ))}
-            </span>
-          </div>
-        ))}
-        {onStrip && (
-          <span
-            aria-hidden="true"
-            className="absolute left-full h-1.5 w-5 transition-[top] duration-200 ease-linear"
-            style={{ top: `calc(${Math.max(0, (pos - 0.5) * row)}% - 3px)` }}
-          >
-            <span className={`block h-full ${slab.here ? "bg-pit-signal" : "bg-pit-amber"}`} />
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function LifeBar({ view }: { view: PitView }) {
   const { me } = view;
   const cost = RULES.LIFE_NIGHT;
@@ -176,7 +136,7 @@ export function FeedHud({
 }) {
   const now = useNow(150);
   const { me } = view;
-  const phrase = slabPhrase(view, me.floor, now);
+  const phrase = slabPhrase(view, now);
   const shoveWait = secs(me.shoveReadyAt, now);
   const eatProgress = me.eatEndsAt > now ? 1 - (me.eatEndsAt - now) / RULES.EAT_MS : 0;
   const stunned = me.stunUntil > now;
@@ -193,7 +153,7 @@ export function FeedHud({
               phrase.tone === "HERE" ? "bg-pit-signal text-pit-void" : "text-pit-bone"
             }`}
           >
-            {me.alive ? phrase.text : view.slab.floor >= 1 && view.slab.floor <= view.floors ? `SLAB: LEVEL ${view.slab.floor}` : `LIFT RISES IN ${secs(view.phaseEndsAt, now)}`}
+            {phrase.text}
           </div>
           <div className="flex items-center justify-center gap-3 px-3 py-1.5">
             <span className="whitespace-nowrap font-mono text-xs font-bold text-pit-bone">
@@ -208,8 +168,6 @@ export function FeedHud({
           )}
         </div>
       </div>
-
-      <ShaftStrip view={view} now={now} />
 
       <div className="absolute inset-x-3 bottom-3 grid grid-cols-2 items-end gap-3 sm:inset-x-5 sm:bottom-5 sm:grid-cols-[16rem_1fr_18rem]">
         {me.alive ? (

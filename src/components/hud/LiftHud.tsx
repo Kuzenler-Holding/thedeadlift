@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import type { PitCanvasHandle } from "@/components/game/PitCanvas";
-import { BoneIcon, FingerIcon, WinchIcon } from "@/components/icons/PrisonIcons";
+import { FingerIcon } from "@/components/icons/PrisonIcons";
 import type { ClaimKind, NightReport, PitView } from "@/game/types";
 import { Chat, ClimbGauge, Stick, nameOf, secs, useNow, type Act } from "./parts";
 
@@ -42,52 +42,46 @@ function Scale({ report }: { report: NightReport }) {
   );
 }
 
-function Ledger({ view, report }: { view: PitView; report: NightReport }) {
-  const winch = {
-    RAISED: { text: "RAISED", cls: "text-pit-signal" },
-    IDLE: { text: "NOT CRANKED", cls: "text-pit-amber" },
-    JAMMED: { text: "JAMMED", cls: "bg-pit-blood px-1 text-pit-bone" },
-  } as const;
-  const looksClean = report.ledger.every((r) => r.platesTaken <= r.residents.length && r.winch === "RAISED");
+/** Plain working version; the real board is the interface team's to design. */
+function Board({ view, act }: { view: PitView; act: Act }) {
+  const { report, me, stage } = view;
+  const [came, setCame] = useState(me.saw?.came ?? null);
+  const [left, setLeft] = useState(me.saw?.left ?? null);
+  if (!report) return null;
   return (
-    <section aria-label="What each level did today">
-      <h2 className="font-display text-xl uppercase leading-none text-pit-bone">TODAY, LEVEL BY LEVEL</h2>
-      <ul className="mt-2 divide-y divide-pit-border">
-        {report.ledger.map((r) => {
-          const greedy = r.platesTaken > r.residents.length;
-          return (
-            <li key={r.floor} className="grid grid-cols-[1.75rem_1fr] gap-x-2 py-2">
-              <span className="font-display text-3xl leading-none text-pit-stencil">{r.floor}</span>
-              <div>
-                <p className="font-mono text-[13px] font-bold leading-snug text-pit-bone">
-                  {r.residents.map((id) => nameOf(view, id)).join(", ") || "EMPTY"}
-                </p>
-                <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs">
-                  <span className={`flex items-center ${greedy ? "text-pit-alarm" : "text-pit-bone"}`}>
-                    {Array.from({ length: Math.min(8, r.platesTaken) }, (_, i) => (
-                      <BoneIcon key={i} className="-mr-0.5 h-4 w-4" />
-                    ))}
-                    <b className={`tabular-nums ${r.platesTaken ? "ml-1.5" : ""}`}>{r.platesTaken} EATEN</b>
-                  </span>
-                  <span className={`flex items-center gap-1 ${winch[r.winch].cls}`}>
-                    <WinchIcon className="h-3.5 w-3.5" />
-                    {winch[r.winch].text}
-                  </span>
-                </p>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      {looksClean && report.loadKg > report.limitKg && (
-        <p className="mt-2 font-mono text-[13px] text-pit-amber">
-          Every level looks clean. The scale says somebody weighs double.
+    <section>
+      <h2 className="font-display text-xl uppercase leading-none text-pit-bone">{stage}</h2>
+      <p className="font-mono text-xs">{report.plates} PLATES WENT DOWN</p>
+      {report.board.map((r) => (
+        <p key={r.floor} className="mt-2 font-mono text-xs">
+          <b>LEVEL {r.floor}</b> {r.slept.map((id) => nameOf(view, id)).join(", ")}
+          {r.oaths.map((o) => (
+            <span key={o.id} className={`block ${r.clash || r.clashAbove ? "text-pit-alarm" : ""}`}>
+              {nameOf(view, o.id)}: {o.came ?? "?"} &gt; {o.left ?? "?"}
+            </span>
+          ))}
         </p>
+      ))}
+      {stage === "SWEAR" && me.alive && me.saw && (
+        <div className="mt-2 flex items-center gap-2">
+          {[{ v: came, set: setCame }, { v: left, set: setLeft }].map((f, i) => (
+            <input
+              key={i}
+              type="number"
+              value={f.v ?? ""}
+              onChange={(e) => f.set(e.target.value === "" ? null : Number(e.target.value))}
+              className="w-14 bg-pit-steel px-1"
+            />
+          ))}
+          <button type="button" className={sayBtn} onClick={() => act({ type: "SWEAR", came, left })}>
+            {me.oath ? "SWORN" : "SWEAR"}
+          </button>
+        </div>
       )}
-      {report.heaviestId && (
-        <p className="mt-2 bg-pit-amber px-2 py-1 font-display text-base uppercase text-pit-void">
-          ATE THE MOST: {nameOf(view, report.heaviestId)}
-        </p>
+      {(stage === "TALK" || view.doomed === me.id) && me.alive && (
+        <button type="button" className={sayBtn} onClick={() => act({ type: "READY", on: !me.ready })}>
+          {me.ready ? "WAITING" : "READY"}
+        </button>
       )}
     </section>
   );
@@ -300,7 +294,7 @@ export function LiftHud({
       <aside
         className={`pit-scroll pointer-events-auto absolute inset-x-0 bottom-12 max-h-[42dvh] overflow-y-auto bg-pit-void/95 p-3 sm:inset-x-auto sm:bottom-auto sm:left-5 sm:top-20 sm:max-h-[calc(100dvh-6.25rem)] sm:w-72 sm:bg-pit-void/90 sm:p-4 ${show("LEDGER")}`}
       >
-        {report && <Ledger view={view} report={report} />}
+        <Board key={view.day} view={view} act={act} />
       </aside>
 
       <div

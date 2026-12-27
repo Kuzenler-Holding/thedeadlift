@@ -160,14 +160,12 @@ function pointOnPath(p: PlayerView, now: number): { x: number; y: number; moving
 function slabHeight(view: PitView, floor: number, now: number): number | null {
   if (view.phase !== "FEED") return null;
   const { slab } = view;
-  if (slab.here) return slab.floor === floor ? 0 : null;
-  const left = slab.nextAt - now;
+  if (slab.floor !== floor) return null;
+  if (slab.where === "HERE") return 0;
+  const left = (slab.nextAt ?? Infinity) - now;
   if (left > RULES.SLAB_TRAVEL_MS) return null;
   const dir = view.twist === "INVERTED" ? -1 : 1;
-  const p = ease(clamp01(1 - left / RULES.SLAB_TRAVEL_MS));
-  if (slab.floor === floor) return dir * SLAB_DROP * (1 - p);
-  if (slab.floor === floor + dir) return -dir * SLAB_DROP * p;
-  return null;
+  return dir * SLAB_DROP * (1 - ease(clamp01(1 - left / RULES.SLAB_TRAVEL_MS)));
 }
 
 /** On the slab you are standing among the plates, not around the hole. */
@@ -185,7 +183,7 @@ function shownFloor(view: PitView): number {
   if (view.phase === "LOBBY") return ROOM.LOBBY_FLOOR;
   if (isLiftPhase(view)) return ROOM.LIFT_FLOOR;
   if (view.me.alive) return view.me.floor;
-  return Math.max(1, Math.min(view.floors, view.slab.floor));
+  return Math.max(1, Math.min(view.floors, view.slab.floor ?? view.me.floor));
 }
 
 function typingIn(target: EventTarget | null): boolean {
@@ -621,10 +619,10 @@ function createPitScreen(
       return;
     }
 
-    const slabHere = view.slab.here && view.slab.floor === view.me.floor;
+    const slabHere = view.slab.where === "HERE" && view.slab.floor === view.me.floor;
     const nearSlab = slabHere && (riding || inHole(self.x, self.y, ROOM.SLAB_REACH));
     const foodLeft = (view.slab.plates ?? plates).some((p) => p.state === "FULL");
-    const nearWinch = !riding && atWinch(self.x, self.y) && !view.winch.done;
+    const nearWinch = !riding && atWinch(self.x, self.y) && (!view.winch.done || view.winch.jammed);
     let shoveTarget: string | null = null;
     if (free && now >= view.me.shoveReadyAt) {
       let best: number = RULES.SHOVE_REACH;
@@ -641,10 +639,10 @@ function createPitScreen(
     const peeking =
       free && !riding && !slabHere && view.me.floor < view.floors && atEdge(self.x, self.y);
     setContext({
-      eat: free && nearSlab && foodLeft,
+      eat: free && nearSlab && foodLeft && !riding && !view.me.rode,
       crank: free && nearWinch,
       jam: free && nearWinch && view.me.role === "GLUTTON",
-      ride: free && nearSlab && !riding,
+      ride: free && nearSlab && !riding && !view.me.rode && view.me.floor < view.floors,
       riding,
       peeking,
       shoveTarget,
@@ -674,9 +672,9 @@ function createPitScreen(
     let ty = p.y;
     let facing: PlayerFacing | null = null;
     let moving = false;
-    const live = p.bot ? undefined : getProps().livePositionsRef.current?.get(p.id);
+    const live = p.bot || p.away ? undefined : getProps().livePositionsRef.current?.get(p.id);
     const perf = performance.now();
-    if (p.bot) {
+    if (p.bot || p.away) {
       const at = pointOnPath(p, now);
       tx = at.x;
       ty = at.y;
@@ -777,8 +775,8 @@ function createPitScreen(
 
   const cellScene = (view: PitView, floor: number, list: Actor[], now: number, time: number): CellScene => {
     const z = slabHeight(view, floor, now);
-    const here = view.slab.here && view.slab.floor === floor;
-    const left = view.slab.nextAt - now;
+    const here = view.slab.where === "HERE" && view.slab.floor === floor;
+    const left = (view.slab.nextAt ?? Infinity) - now;
     const blink = Math.sin(time * 0.012) > 0;
     const coming = !here && view.phase === "FEED" && view.slab.floor === floor && left < 3500;
     return {
@@ -900,7 +898,7 @@ function createPitScreen(
       ctx.fillStyle = `rgba(4,5,4,${0.42 * peekAmount})`;
       ctx.fill("evenodd");
     }
-    const warning = !view.slab.here && scene.rimColor !== "#2c3028";
+    const warning = view.slab.where !== "HERE" && scene.rimColor !== "#2c3028";
     drawAtmosphericLighting(ctx, width, height, proj, motes, perf, warning);
     drawParticles(perf);
 
@@ -960,7 +958,7 @@ function createPitScreen(
     if (reckoning && report) {
       const t = since - CLIMB_AT;
       speed = 6;
-      if (t > 0 && report.outcome === "STALLED") {
+      if (t > 0 && report.outcome === "WRONG") {
         speed = t < 700 ? -150 * (1 - t / 700) : 0;
         if (t < 700) cam.shake = Math.max(cam.shake, 0.8);
       } else if (t > 0) {
@@ -999,7 +997,7 @@ function createPitScreen(
       time: perf,
       noise,
       selectedId: getProps().selectedId ?? null,
-      bones: report ? report.ledger.reduce((n, r) => n + r.platesTaken, 0) : 3,
+      bones: report ? Math.min(12, report.plates) : 3,
     });
 
     const size = width < 500 ? 12 : 13;

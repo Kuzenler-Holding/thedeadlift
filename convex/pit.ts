@@ -20,8 +20,8 @@ import {
   joinGame,
   leaveGame,
   nextWake,
-  viewFor,
 } from "../src/game/engine";
+import { viewFor } from "../src/game/view";
 import { ROOM, clampWalk } from "../src/game/rules";
 import type { Action, GameState, PitView } from "../src/game/types";
 
@@ -53,7 +53,7 @@ async function load(ctx: GenericQueryCtx<DataModel>, pitId: GenericId<"pits">) {
 
 /** Humans' spots live in pitPositions; bots need them to judge who stands near the hole. */
 async function pullPositions(ctx: MCtx, pitId: GenericId<"pits">, s: GameState): Promise<void> {
-  if (s.phase !== "FEED" || !s.players.some((p) => p.brain && p.alive)) return;
+  if (s.phase !== "FEED" && s.phase !== "LIFT") return;
   const rows = await ctx.db
     .query("pitPositions")
     .withIndex("by_pit_player", (q) => q.eq("pitId", pitId))
@@ -61,7 +61,7 @@ async function pullPositions(ctx: MCtx, pitId: GenericId<"pits">, s: GameState):
   for (const r of rows) {
     const p = s.players.find((x) => x.id === r.playerId);
     // A spot reported from another cell, or from before a shove landed, is stale
-    if (p && !p.bot && p.alive && p.floor === r.floor && r.updatedAt > p.stunUntil) {
+    if (p && !p.brain && p.alive && syncFloor(s, p.floor) === r.floor && r.updatedAt > p.stunUntil) {
       p.x = r.x;
       p.y = r.y;
     }
@@ -150,16 +150,14 @@ export const join = mutation({
       .first();
     if (!row) throw new ConvexError("NO PIT WITH THAT CODE");
     const state = row.state as GameState;
-    guarded(() => joinGame(state, args));
-    await save(ctx, row._id, row, state, Date.now(), false);
+    const now = Date.now();
+    guarded(() => joinGame(state, { ...args, now }));
+    await save(ctx, row._id, row, state, now, false);
     return { pitId: row._id };
   },
 });
 
-const claimKind = v.union(
-  v.literal("ATE_EXTRA"), v.literal("JAMMED"), v.literal("SHOVED_ME"), v.literal("TRUST"),
-  v.literal("I_ATE_ONE"), v.literal("I_ATE_NOTHING"), v.literal("I_CRANKED")
-);
+const nullableNumber = v.union(v.number(), v.null());
 
 export const act = mutation({
   args: {
@@ -180,7 +178,17 @@ export const act = mutation({
       }),
       v.object({ type: v.literal("POINT"), target: v.union(v.string(), v.null()) }),
       v.object({ type: v.literal("SAY"), text: v.string() }),
-      v.object({ type: v.literal("CLAIM"), kind: claimKind, targetId: v.optional(v.string()) }),
+      v.object({
+        type: v.literal("CLAIM"), kind: v.string(), targetId: v.optional(v.string()), job: v.optional(v.string()),
+      }),
+      v.object({ type: v.literal("COMMS"), mode: v.union(v.literal("VOICE"), v.literal("TEXT")) }),
+      v.object({ type: v.literal("FORGE") }),
+      v.object({ type: v.literal("ROT"), plateId: v.number() }),
+      v.object({ type: v.literal("SWEAR"), came: nullableNumber, left: nullableNumber }),
+      v.object({ type: v.literal("WEIGH"), targetId: v.string() }),
+      v.object({ type: v.literal("CHECK"), targetId: v.string() }),
+      v.object({ type: v.literal("READY"), on: v.boolean() }),
+      v.object({ type: v.literal("SKIP") }),
       v.object({ type: v.literal("REMATCH") })
     ),
     /** Where the player stands as they act; the stored spot can be over a second old. */
@@ -188,7 +196,7 @@ export const act = mutation({
   },
   handler: async (ctx, { pitId, session, action, at }): Promise<null> => {
     await change(ctx, pitId, session, (s, id, now) => {
-      if (at && s.phase === "FEED") {
+      if (at && (s.phase === "FEED" || s.phase === "LIFT")) {
         const me = s.players.find((p) => p.id === id);
         if (me?.alive) applyAction(s, id, { type: "MOVE", ...at }, now);
       }
@@ -214,7 +222,7 @@ export const tick = internalMutation({
     const { row, state } = found;
     const now = Date.now();
     // Everyone closed the tab: stop paying for bots playing each other
-    if (!state.players.some((p) => !p.bot)) return null;
+    if (!state.players.some((p) => !p.bot && !p.away)) return null;
     await pullPositions(ctx, pitId, state);
     advance(state, now);
     await save(ctx, pitId, row, state, now, true);
@@ -273,7 +281,7 @@ export const positions = query({
     if (!found || !me) return [];
     // You may read your own cell, or the one below while looking down
     const own = syncFloor(found.state, me.floor);
-    if (me.alive && floor !== own && !(me.peeking && floor === own + 1)) return [];
+    if (me.alive && floor !== own && !(me.peeking && me.job === "LOOKOUT" && floor === own + 1)) return [];
     const rows = await ctx.db
       .query("pitPositions")
       .withIndex("by_pit_floor", (q) => q.eq("pitId", pitId).eq("floor", floor))

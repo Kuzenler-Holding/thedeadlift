@@ -1,0 +1,83 @@
+# The Dead Lift: game design V5
+
+This is the only current rules document (`DEC-025`). It replaces `GAME_DESIGN_V4.md`. Numbers live in `src/game/rules.ts`, what each player may know lives in `src/game/view.ts`.
+
+## Why V4 was replaced
+
+Five playtests and 4,500 simulated matches said the same thing. The nightly ledger named names, plates and winches per level, so the table testified and nobody had to lie. Food was plentiful, so nobody had an excuse. Throwing somebody was always right, the surface was reached in 1 to 7% of matches, and eight people had 50 seconds to argue and vote at once.
+
+## The idea
+
+**Food goes down. People go up. Nobody knows what happened on the other levels.** The game never tells you who did what. People tell you, and some of them lie. What the game does show is where two stories do not meet.
+
+It must not become a copy of Among Us or Town of Salem: no kill button, no night kills, no body reports, no task list.
+
+## One day (about 3 minutes, a match is 12 to 15)
+
+1. **Wake (8 s).** A random level, up to 3 per cell. You learn your level and how many plates went down: as many as there are mouths.
+2. **Feed (about 50 s).** You know only your own cell. The slab is ABOVE you, COMING, HERE or BELOW, by sound.
+   - **Eat** one plate or more. If somebody eats two, somebody below eats none.
+   - **Winch.** Every cell cranks its own. A glutton can jam it, which looks the same.
+   - **Look down.** Shadows and plates, no faces: "one of them ate two". You can never look up.
+   - **Shove.** The hole is open whenever the slab is elsewhere. From the bottom level a fall kills, from day 2. The pit hears a scream without a name.
+   - **Ride** the slab, one level, once a day. Riders do not eat.
+   - **Shout.** The neighbouring levels hear a voice, not a name.
+3. **The lift.** Everyone alive, one platform, one scale (total load against what it holds). Stages:
+   - **Swear (25 s).** Each person swears two numbers: how many plates the slab came with and how many it left with. The form starts on the truth and can be changed. Silence writes down the truth. All oaths open together, and the board marks numbers that do not meet, inside a cell or between two levels. It never says who lied and never does the sums.
+   - **Talk (60 s).** Who slept where is public now. Everyone READY skips the clock.
+   - **Point (20 s).** Most fingers, at least a third of the living, more than "nobody", and no tie.
+   - **Last words (10 s).** Only the accused speaks. Fingers may be taken back, never swung to somebody new.
+4. **Reckoning.** Shove, fall, name, role, climb, in that order.
+5. **Night.** Hunger is paid.
+
+## The lift
+
+| Night | Climb |
+| --- | --- |
+| Glutton thrown | +2 |
+| Innocent thrown | 0, and one of two cables snaps. The second snap loses the match |
+| Nobody thrown, light enough | +2 |
+| Nobody thrown, too heavy | +1, everyone loses 15 life |
+
+The surface is 10 levels up. The fifth and last night climbs double. The lift holds 80 kg per rider plus 10 kg per glutton dealt, minus 10 per idle winch and 30 per jammed one, so a day where everybody eats one plate and cranks climbs. Gluttons have to do something.
+
+**Inmates** win at the surface or when the last glutton is gone. **Gluttons** win if the cables go, if the fifth night falls short, or if they match the inmates in number.
+
+## Jobs
+
+Few people have one (1 at 4-5 players, 2 at 6-9, 3 at 10-12), nobody is told which are in play, and every glutton is told one that is not, as a cover.
+
+| Job | Does |
+| --- | --- |
+| Weigher | Once a night, next to somebody: heavy (two plates' worth or more) or not. A glutton's single plate reads heavy |
+| Lookout | Sees faces down the hole |
+| Mechanic | Feels a jam in their own cell and can fix it |
+| Ear | Knows every voice, and hears how many winches were jammed |
+| Medic | Sees who is starving and who is full on the lift, and what the dead really were |
+| Clerk | Once a night, learns whether one oath was true |
+| Forger (glutton) | Once a day, makes an empty plate look full. Whoever grabs it goes hungry and is told so privately |
+
+## What keeps it uncertain
+
+- **Dirty notes.** From day 2 one inmate a day finds one: eat two, leave the winch, swear false, shove somebody. Doing it pays 20 life. So honest people look guilty, and "I had a note" is a story anyone can tell.
+- **The dead** may spoil one plate a day (two above 6 living). Whoever eats it is sick in front of their cell and gets nothing.
+- **Twists** on days 3 and 4: lean day, feast, blackout, hold your tongues (no talking tonight), upside down.
+
+## After the match
+
+Every night side by side: what each person swore, what was really on the table, who jammed, who had a note. Plus up to five awards.
+
+## Tables
+
+The host picks VOICE or TEXT in the lobby. It changes the screen (big buttons and "quiet in the cells" for a call, chat and quick lines for typing), never the rules.
+
+A closed tab hands the body to a brain and keeps the seat. The host seat moves to somebody who is here. Everyone dead in solo: skip to the end.
+
+## Architecture
+
+- `src/game/engine.ts`: the match as one JSON state. `advance(state, now)`, `applyAction`. No I/O.
+- `src/game/view.ts`: `viewFor(player)` is the only way state leaves the server. `tests/local/secrets.test.ts` guards it.
+- `src/game/bots.ts` (belief as log-odds, what bots do), `src/game/lines.ts` (what they say), `src/game/awards.ts`.
+- `convex/pit.ts` stores the state and schedules `advance`. Solo runs the same engine in the browser (`src/lib/usePitSession.ts`).
+- Walking goes through the relay or `pitPositions`, never through the match row.
+- `RECKON` in `rules.ts` is the one timeline that canvas, cards and sound follow during the reckoning.
