@@ -4,12 +4,12 @@
  * Nothing is built, and no audio device is opened, before the first click or key.
  */
 import type { Load, Winner } from "@/game/types";
-import { Dice, SR, level, type Take } from "./sound/dsp";
+import { SR, type Take } from "./sound/dsp";
 import { Mix, type Talk, type Voice } from "./sound/mix";
-import { TAKES, type Recipe, type SoundName } from "./sound/takes";
+import { TAKES, renderTake, type Recipe, type SoundName } from "./sound/takes";
 
 export type { Talk } from "./sound/mix";
-export { TAKES, type SoundName } from "./sound/takes";
+export { TAKES, renderTake, type SoundName } from "./sound/takes";
 
 /** Where a noise comes from, as far as the listener can tell. */
 export interface Place {
@@ -33,7 +33,7 @@ interface PlayOpts extends Place {
 const CLEARS: Partial<Record<SoundName, readonly [number, number]>> = {
   slabArrive: [-8, 0.9], ateSecond: [-16, 1.7], hollow: [-14, 1.8], crack: [-6, 0.5], hang: [-10, 4.8], accused: [-9, 0.9],
   loadHeavy: [-8, 2], loadCrushing: [-10, 3], push: [-20, 1], longFall: [-24, 3], stamp: [-12, 1], caught: [-14, 2.4],
-  wrong: [-14, 2.6], cableSnap: [-18, 3], liftFalls: [-24, 4], scream: [-12, 2.6], dayCard: [-10, 1.4], starved: [-18, 4],
+  wrong: [-14, 2.6], cableSnap: [-18, 3], hooked: [-20, 2.2], liftFalls: [-24, 4], scream: [-12, 2.6], dayCard: [-10, 1.4], starved: [-18, 4],
   roster: [-8, 3], dieMe: [-40, 3.6], fallMe: [-12, 1], fallIn: [-8, 0.8],
 };
 
@@ -47,13 +47,11 @@ const lerp = (a: number, b: number, u: number): number => a + (b - a) * u;
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));
 const KEY = "pit:muted";
 
-/** One take of one sound, at its place in the mix. Pure maths; also what the tests and the soundboard use. */
-export function renderTake(name: SoundName, take: number): Take {
-  const r: Recipe = TAKES[name];
-  // A name gives its own accidents, so no two sounds share a crack in the same spot
-  let seed = 2166136261;
-  for (let i = 0; i < name.length; i++) seed = Math.imul(seed ^ name.charCodeAt(i), 16777619);
-  return level(r.make(new Dice(seed + take * 7919), take), r.db);
+/** What the worker sends back. */
+interface Built {
+  name: SoundName;
+  take: number;
+  data: Take;
 }
 
 export class PitAudio {
@@ -66,8 +64,7 @@ export class PitAudio {
   private lastAt: Record<string, number> = {};
   private gestureAt = -Infinity;
   private warming = false;
-  /** Seconds added to every start; only the soundboard and the measuring tools move it. */
-  shift = 0;
+  private worker: Worker | null = null;
 
   /** What should be running, whether or not we are allowed to make noise right now. */
   private want: { air: boolean; load: Load; dread: number | null; lamp: boolean; talk: Talk } = {
@@ -127,13 +124,38 @@ export class PitAudio {
     this.mix.talk(this.want.talk);
   }
 
-  /** Builds every take in small pieces, between frames, most urgent first. */
+  /** Builds every take ahead of time, most urgent first, on another thread if the browser has one. */
   private warm(): void {
     if (this.warming) return;
     this.warming = true;
     const names = Object.keys(TAKES) as SoundName[];
     const order = [...FIRST, ...names.filter((n) => !FIRST.includes(n))];
-    const jobs = [0, 1, 2, 3, 4, 5].flatMap((take) => order.filter((n) => take < TAKES[n].takes).map((n) => [n, take] as const));
+    const jobs = [0, 1, 2, 3, 4, 5].flatMap((take) => order.filter((n) => take < TAKES[n].takes).map((n): [SoundName, number] => [n, take]));
+    try {
+      const worker = new Worker(new URL("./sound/worker.ts", import.meta.url));
+      this.worker = worker;
+      worker.onmessage = ({ data }: MessageEvent<Built | null>) => {
+        if (!data) {
+          worker.terminate();
+          this.worker = null;
+          return;
+        }
+        this.store(data.name, data.take, data.data);
+        if (TAKES[data.name].loops) this.applyBeds();
+      };
+      worker.onerror = () => {
+        worker.terminate();
+        this.worker = null;
+        this.warmHere(jobs);
+      };
+      worker.postMessage(jobs);
+    } catch {
+      this.warmHere(jobs);
+    }
+  }
+
+  /** The same between frames, for browsers that will not lend a thread. */
+  private warmHere(jobs: [SoundName, number][]): void {
     const idle = (f: () => void): void => {
       if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(f, { timeout: 400 });
       else window.setTimeout(f, 40);
@@ -147,17 +169,18 @@ export class PitAudio {
     idle(next);
   }
 
-  private build(name: SoundName, take: number): AudioBuffer | null {
+  private store(name: SoundName, take: number, data: Take): AudioBuffer | null {
     const list = this.built.get(name) ?? [];
     this.built.set(name, list);
-    const ready = list[take];
-    if (ready) return ready;
     if (!this.ctx) return null;
-    const data = renderTake(name, take);
     const buffer = this.ctx.createBuffer(data.length, data[0].length, SR);
     data.forEach((d, c) => buffer.getChannelData(c).set(d));
     list[take] = buffer;
     return buffer;
+  }
+
+  private build(name: SoundName, take: number): AudioBuffer | null {
+    return this.built.get(name)?.[take] ?? this.store(name, take, renderTake(name, take));
   }
 
   /** Any finished take but the last one played; builds one on the spot if there is none yet. */
@@ -172,6 +195,11 @@ export class PitAudio {
     return this.build(name, take);
   }
 
+  /** Seconds ahead of the clock. Zero in the game; the measuring tools write a whole night at once. */
+  set shift(sec: number) {
+    if (this.mix) this.mix.shift = sec;
+  }
+
   private get awake(): boolean {
     if (this.muted || !this.ctx || !this.mix) return false;
     // While the device wakes up only the click that woke it may queue; everything else would arrive in one lump
@@ -179,7 +207,7 @@ export class PitAudio {
   }
 
   private now(delay = 0): number {
-    return (this.ctx?.currentTime ?? 0) + this.shift + delay;
+    return (this.mix?.now ?? 0) + delay;
   }
 
   /** Puts one sound into the room. */
@@ -220,8 +248,13 @@ export class PitAudio {
     this.held.delete(key);
   }
 
+  /** Ends whatever is being held: a chain, a mouthful, a grip. */
+  stopHeld(): void {
+    for (const key of [...this.held.keys()]) this.release(key);
+  }
+
   private throttled(key: string, ms: number): boolean {
-    const now = performance.now() + this.shift * 1000;
+    const now = performance.now() + (this.mix?.shift ?? 0) * 1000;
     if (now - (this.lastAt[key] ?? -Infinity) < ms) return true;
     this.lastAt[key] = now;
     return false;
@@ -242,7 +275,7 @@ export class PitAudio {
     }
     if (muted) {
       this.mix?.mute(true);
-      for (const key of [...this.held.keys()]) this.release(key);
+      this.stopHeld();
       this.applyBeds();
       const { live } = this;
       // No reason to keep the device warm for silence
@@ -294,7 +327,8 @@ export class PitAudio {
       }
       return;
     }
-    const buffer = this.mix && this.build(name, 0);
+    // Loops are the long ones: if they are still being built, they start when they arrive
+    const buffer = this.mix && (this.worker ? this.built.get(name)?.[0] : this.build(name, 0));
     if (!buffer || !this.mix) return;
     const r: Recipe = TAKES[name];
     const voice = this.mix.play(buffer, r.group, {
@@ -523,8 +557,8 @@ export class PitAudio {
     this.play("stamp");
   }
   /** What they were. The same for everybody who hears it, or the loudspeaker would tell on a glutton. */
-  playVerdict(caught: boolean): void {
-    this.play(caught ? "caught" : "wrong");
+  playVerdict(was: "CAUGHT" | "WRONG" | "BAIT"): void {
+    this.play(({ CAUGHT: "caught", WRONG: "wrong", BAIT: "hooked" } as const)[was]);
   }
   /** `last`: nothing holds the lift any more. */
   playCableSnap(last: boolean): void {

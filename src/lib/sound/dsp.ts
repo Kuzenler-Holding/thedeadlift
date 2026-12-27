@@ -276,13 +276,17 @@ export class Tape {
     let next = 0;
     let load = follow(o.load, 0);
     let rate = follow(o.rate, 0);
+    let surge = 1;
+    let aim = 1;
     const hiss = o.hiss ?? 0.05;
     const own = new Float32Array(Math.min(d.length - s, n + Math.floor(0.4 * SR)));
     for (let i = 0; i < n; i++) {
       if (i % STEP === 0) {
         const u = i / n;
-        load = follow(o.load, u);
-        rate = follow(o.rate, u);
+        if (dice.next() < 0.012) aim = dice.in(1 - 0.75 * o.rough, 1);
+        surge += (aim - surge) * 0.02;
+        load = follow(o.load, u) * surge;
+        rate = follow(o.rate, u) * (0.8 + 0.2 * surge);
       }
       if (i >= next) {
         // The longer it held, the harder it lets go
@@ -317,9 +321,9 @@ export class Tape {
 
   /**
    * A taut cable, a motor, a far horn: partials that wander against each other. `stretch` pulls
-   * them out of tune the way stiff steel does.
+   * them out of tune the way stiff steel does, `damp` lets the high ones die first.
    */
-  sing(at: number, dur: number, gain: number, o: { f0: Curve; amp: Curve; partials: number; tilt: number; stretch?: number; wander?: number; beat?: number; skip?: (k: number) => number }): this {
+  sing(at: number, dur: number, gain: number, o: { f0: Curve; amp: Curve; partials: number; tilt: number; stretch?: number; wander?: number; beat?: number; damp?: number; skip?: (k: number) => number }): this {
     const { d, dice } = this;
     const s = Math.floor(at * SR);
     const n = Math.min(d.length - s, Math.floor(dur * SR));
@@ -355,7 +359,8 @@ export class Tape {
             c = Math.cos(w);
             z = Math.sin(w);
             const live = 1 - wander * 0.5 * (1 + Math.sin(TAU * w1 * (i / SR) + p1));
-            da = ((f > SR * 0.45 ? 0 : follow(o.amp, u) * live * share) - amp) / (STEP * 4);
+            const left = o.damp ? Math.exp(-o.damp * (k - 1) * (i / SR)) : 1;
+            da = ((f > SR * 0.45 ? 0 : follow(o.amp, u) * live * share * left) - amp) / (STEP * 4);
           }
           const nx = x * c - y * z;
           y = x * z + y * c;
@@ -389,13 +394,30 @@ export class Tape {
     let growl = 0;
     let gAim = 0;
     let hush = 0;
+    let drift = 0;
+    let broke = 0;
+    let jump = 1;
+    let raspAt = 0;
+    let raspHz = 62;
+    let rasp = 1;
     const strength = o.from.map((x) => x[2]);
     for (let i = 0; i < n; i++) {
       if (i % STEP === 0) {
         const u = i / n;
         const t = i / SR;
-        f0 = follow(o.f0, u) * (1 + (o.vibrato ? o.vibrato[1] * Math.sin(TAU * o.vibrato[0] * t) : 0));
         rough = follow(o.rough ?? 0.1, u);
+        // Nobody holds a note while they fall: the pitch drifts, and now and then it breaks
+        drift += (dice.next() - 0.5) * 0.034 * rough - drift * 0.035;
+        if (broke > 0) broke -= STEP / SR;
+        else if (dice.next() < rough * rough * 0.0035) {
+          broke = dice.in(0.02, 0.07);
+          jump = dice.next() < 0.6 ? dice.in(0.5, 0.78) : dice.in(1.12, 1.3);
+        }
+        f0 = follow(o.f0, u) * (1 + drift + (o.vibrato ? o.vibrato[1] * Math.sin(TAU * o.vibrato[0] * t) : 0)) * (broke > 0 ? jump : 1);
+        // The rattle that makes a scream a scream
+        raspAt += (TAU * raspHz * STEP) / SR;
+        if (dice.next() < 0.02) raspHz = dice.in(42, 88);
+        rasp = 1 - rough * rough * 0.62 * (0.5 + 0.5 * Math.sin(raspAt));
         air = follow(o.air ?? 0.15, u);
         da = (follow(o.amp, u) - amp) / STEP;
         if (dice.next() < 0.05) gAim = dice.next();
@@ -428,7 +450,7 @@ export class Tape {
         mouth[k].tick(x);
         y += mouth[k].band * strength[k];
       }
-      own[i] = y * amp;
+      own[i] = y * amp * rasp;
     }
     return this.lay(own, s, gain);
   }

@@ -2,7 +2,7 @@
  * Everything you can hear in the pit, one recipe each. A recipe only says what is struck, torn or
  * breathed; how loud it is, how much shaft it gets and who it belongs to stands next to it.
  */
-import { MOUTH, SR, Tape, follow, loop, resize, trim, type Body, type Curve, type Dice, type Take } from "./dsp";
+import { Dice, MOUTH, Tape, follow, level, loop, resize, trim, type Body, type Curve, type Take, type Tract } from "./dsp";
 
 /* ---------- what the pit is made of ---------- */
 
@@ -22,6 +22,9 @@ const SWITCH: Body = [[390, 0.8, 0.03], [710, 1, 0.026], [1240, 0.5, 0.018], [19
 const GIRDER: Body = [[88, 0.9, 0.5], [131, 1, 0.55], [197, 0.9, 0.45], [274, 0.8, 0.4], [391, 0.62, 0.3], [533, 0.45, 0.24], [716, 0.3, 0.18], [985, 0.18, 0.12], [1420, 0.07, 0.08]];
 /** Wrist-thick cable. */
 const CABLE: Body = [[212, 0.6, 0.5], [331, 1, 0.55], [462, 0.95, 0.5], [618, 0.85, 0.42], [835, 0.6, 0.34], [1130, 0.4, 0.24], [1540, 0.16, 0.15]];
+
+/** A throat made of cable. What it does to a groan is why people look up. */
+const STEEL_THROAT: Tract = [[330, 45, 0.8], [545, 50, 1], [830, 70, 0.75], [1260, 110, 0.36], [1830, 180, 0.12]];
 
 /** A steel pipe, tuned by accident. The pit's only instrument. */
 const pipe = (f: number, ring = 1.6): Body => [
@@ -142,11 +145,11 @@ export const TAKES = {
 
   /** Six seconds of something heavy on rails, getting closer. Ends the moment it arrives. */
   slabTravel: recipe({
-    group: "WORLD", takes: 2, db: -25, room: 0.15, shaft: 0.5,
+    group: "WORLD", takes: 2, db: -26, room: 0.15, shaft: 0.5,
     make: (dice) => both(6, dice, (t) => {
       t.rub(0, 6, 1, { rate: [[0, 21], [0.6, 27], [0.92, 31], [1, 17]], load: [[0, 0.08], [0.5, 0.35], [0.95, 1], [1, 0.5]], rough: 0.85, body: resize(BLOCK, 1.7, 0.7), hiss: 0.12 });
       t.rub(0.4, 5.4, 0.5, { rate: [[0, 60], [0.4, 84], [0.55, 71], [1, 96]], load: [[0, 0], [0.3, 0.5], [0.42, 0.1], [0.7, 0.9], [0.78, 0.2], [1, 0.7]], rough: 0.5, body: GIRDER });
-      ratchet(t, 0.05, 5.85, [[0, 3.6], [0.85, 4.1], [1, 2.6]], [[0, 0.05], [0.5, 0.16], [1, 0.5]]);
+      ratchet(t, 0.05, 5.85, [[0, 3.6], [0.85, 4.1], [1, 2.6]], [[0, 0.2], [0.5, 0.5], [1, 1.5]]);
       t.noise(0, 6, 0.9, { kind: "low", f: [[0, 90], [1, 260]], amp: [[0, 0.1], [0.6, 0.35], [1, 1]] });
       t.muffle([[0, 420], [0.5, 700], [0.85, 1500], [1, 2300]]);
       t.shape([[0, 0], [0.12, 0.45], [0.97, 1], [1, 0.3]]);
@@ -155,20 +158,21 @@ export const TAKES = {
 
   /** Two tons of concrete find their lock, and every plate on it jumps. */
   slabArrive: recipe({
-    group: "WORLD", takes: 3, db: -17, room: 0.35, shaft: 0.4,
+    group: "WORLD", takes: 3, db: -16.5, room: 0.35, shaft: 0.4,
     make: (dice) => {
       const mid = new Tape(2.6, dice);
       mid.thump(0.012, 0.6, 1.1, 96, 37);
       mid.hit(0.012, 1.5, BLOCK, 1.1);
-      mid.burst(0.012, 0.2, 0.9, 1500, 180);
+      mid.hit(0.012, 0.6, resize(SLATE, 1.5, 1.4), 0.5);
+      mid.burst(0.012, 0.2, 1.4, 2000, 220);
       mid.hit(0.07, 0.62, resize(LOCK, dice.in(0.94, 1.05)), 0.9);
       mid.hit(0.215, 0.4, resize(LOCK, dice.in(0.78, 0.86), 0.8), 1.2);
       mid.hit(0.215, 0.35, BLOCK, 3);
       const take = both(2.6, dice, (t) => {
-        plates(t, 0.02, 0.62, 13, 0.24);
-        for (let i = 0; i < 6; i++) t.hit(0.12 + i * dice.in(0.06, 0.13), 0.16 * (1 - i / 8), resize(LINK, dice.in(0.6, 0.9), 1.4), 0.6);
-        t.crumbs(0.03, 1.5, 70, 0.17, [500, 2600], [4, 14]);
-        t.noise(0.02, 1.1, 0.11, { f: [[0, 900], [1, 380]], q: 0.6, amp: [[0, 0], [0.06, 1], [0.3, 0.4], [1, 0]] });
+        plates(t, 0.02, 0.75, 17, 0.6);
+        for (let i = 0; i < 6; i++) t.hit(0.12 + i * dice.in(0.06, 0.13), 0.32 * (1 - i / 8), resize(LINK, dice.in(0.6, 0.9), 1.4), 0.6);
+        t.crumbs(0.03, 1.5, 80, 0.36, [450, 2400], [4, 14]);
+        t.noise(0.02, 1.1, 0.3, { f: [[0, 900], [1, 380]], q: 0.6, amp: [[0, 0], [0.06, 1], [0.3, 0.4], [1, 0]] });
       }, mid);
       return trim(take);
     },
@@ -176,7 +180,7 @@ export const TAKES = {
 
   /** The lock lets go, the chain takes the weight, and it is somebody else's turn to eat. */
   slabLeave: recipe({
-    group: "WORLD", takes: 2, db: -21, room: 0.25, shaft: 0.45,
+    group: "WORLD", takes: 2, db: -22.5, room: 0.25, shaft: 0.45,
     make: (dice) => {
       const mid = new Tape(3, dice);
       mid.hit(0.008, 0.7, resize(LOCK, 1.18, 0.5), 0.8);
@@ -184,7 +188,7 @@ export const TAKES = {
       mid.thump(0.16, 0.35, 0.5, 78, 41);
       const down = new Tape(3, dice);
       down.rub(0.2, 2.7, 1, { rate: [[0, 16], [0.2, 30], [1, 24]], load: [[0, 0], [0.1, 1], [0.5, 0.5], [1, 0]], rough: 0.85, body: resize(BLOCK, 1.6, 0.7), hiss: 0.12 });
-      ratchet(down, 0.3, 2.5, [[0, 3.4], [0.2, 4.6], [1, 4.2]], [[0, 0.5], [0.5, 0.22], [1, 0.02]]);
+      ratchet(down, 0.3, 2.5, [[0, 3.4], [0.2, 4.6], [1, 4.2]], [[0, 0.9], [0.5, 0.5], [1, 0.08]]);
       down.muffle([[0, 2400], [0.35, 1300], [1, 320]]);
       mid.add(down);
       return trim(both(3, dice, (t) => {
@@ -198,7 +202,7 @@ export const TAKES = {
 
   /** Closed mouth, bad manners. */
   chew: recipe({
-    group: "PEOPLE", takes: 4, db: -28, room: 0.22, shaft: 0.03,
+    group: "PEOPLE", takes: 4, db: -33, room: 0.22, shaft: 0.03,
     make: (dice) => one(1.75, dice, (t) => {
       t.hit(0.02, 0.09, resize(FORK, 0.9, 0.35), 0.5);
       t.rub(0.03, 0.12, 0.12, { rate: [[0, 260], [1, 420]], load: [[0, 0], [0.4, 1], [1, 0]], rough: 0.7, body: resize(PLATE, 1, 0.2) });
@@ -211,13 +215,13 @@ export const TAKES = {
         if (dice.next() < 0.45) t.bubble(at + len + 0.02, 0.16, dice.in(420, 760), 0.03);
         at += dice.in(0.21, 0.31);
       }
-      t.muffle(2100);
+      t.muffle(2100).thin(110);
     }),
   }),
 
   /** One plate gone: a swallow, and tin on concrete. */
   ate: recipe({
-    group: "PEOPLE", takes: 3, db: -25, room: 0.3, shaft: 0.08,
+    group: "PEOPLE", takes: 3, db: -29, room: 0.3, shaft: 0.08,
     make: (dice) => one(1.05, dice, (t) => {
       gulp(t, 0.01, 0.8);
       const at = dice.in(0.27, 0.33);
@@ -231,7 +235,7 @@ export const TAKES = {
 
   /** Tin on tin. A plate that lands on another plate, and the whole cell looks up. */
   ateSecond: recipe({
-    group: "PEOPLE", takes: 2, db: -20, room: 0.45, shaft: 0.35,
+    group: "PEOPLE", takes: 2, db: -22.5, room: 0.45, shaft: 0.35,
     make: (dice) => one(2.5, dice, (t) => {
       t.noise(0, 0.2, 0.8, { f: [[0, 560], [1, 1300]], q: 1.6, amp: [[0, 0], [0.5, 1], [1, 0]], flap: [30, 0.9] });
       gulp(t, 0.17, 1.1);
@@ -247,7 +251,7 @@ export const TAKES = {
 
   /** The fork goes through nothing. For the one who was cheated, and nobody else. */
   hollow: recipe({
-    group: "PEOPLE", takes: 2, db: -22, room: 0.25, shaft: 0.3,
+    group: "PEOPLE", takes: 2, db: -23, room: 0.25, shaft: 0.3,
     make: (dice) => one(2.3, dice, (t) => {
       const tin = resize(HOLLOW, dice.in(0.95, 1.06));
       t.hit(0.006, 1, tin, 0.45);
@@ -261,7 +265,7 @@ export const TAKES = {
 
   /** It comes back up. */
   sick: recipe({
-    group: "PEOPLE", takes: 2, db: -21, room: 0.4, shaft: 0.12,
+    group: "PEOPLE", takes: 2, db: -23.5, room: 0.4, shaft: 0.12,
     make: (dice) => one(2.6, dice, (t) => {
       const f = dice.in(108, 138);
       t.breath(0, 0.16, 0.3, true);
@@ -283,7 +287,7 @@ export const TAKES = {
 
   /** A rag shoe on wet concrete. */
   step: recipe({
-    group: "PEOPLE", takes: 6, db: -35, room: 0.2, shaft: 0.02,
+    group: "PEOPLE", takes: 6, db: -38.5, room: 0.2, shaft: 0.02,
     make: (dice) => one(0.3, dice, (t) => {
       t.hit(0.004, 0.55, resize(FLESH, dice.in(1.35, 1.7), 0.6), 5);
       t.hit(0.004, 0.16, SLATE, 3);
@@ -295,7 +299,7 @@ export const TAKES = {
 
   /** The same shoe on the deck of the lift. */
   stepSteel: recipe({
-    group: "PEOPLE", takes: 5, db: -34, room: 0.3, shaft: 0.08,
+    group: "PEOPLE", takes: 5, db: -38, room: 0.3, shaft: 0.08,
     make: (dice) => one(0.5, dice, (t) => {
       const deck = resize(LOCK, dice.in(0.92, 1.05), 0.22);
       t.hit(0.004, 0.5, resize(FLESH, 1.5, 0.6), 5);
@@ -308,7 +312,7 @@ export const TAKES = {
 
   /** Two palms in somebody's chest. */
   shove: recipe({
-    group: "PEOPLE", takes: 4, db: -20, room: 0.35, shaft: 0.12,
+    group: "PEOPLE", takes: 4, db: -21.5, room: 0.35, shaft: 0.12,
     make: (dice) => one(1, dice, (t) => {
       t.noise(0, 0.12, 0.6, { f: [[0, 420], [0.7, 1250], [1, 800]], q: 0.8, amp: [[0, 0], [0.7, 1], [1, 0]], flap: [50, 0.5] });
       const at = 0.055;
@@ -327,7 +331,7 @@ export const TAKES = {
 
   /** Over the edge, one level down. You hear them leave. */
   fallAway: recipe({
-    group: "PEOPLE", takes: 3, db: -20, room: 0.2, shaft: 0.5,
+    group: "PEOPLE", takes: 3, db: -23.5, room: 0.2, shaft: 0.5,
     make: (dice) => one(1.7, dice, (t) => {
       yell(t, 0.01, 0.62, 0.85, dice.in(330, 440), [[0, 0], [0.07, 1], [0.55, 0.7], [1, 0]]);
       t.noise(0, 0.72, 0.7, { f: [[0, 520], [0.3, 1000], [1, 300]], q: 0.9, amp: [[0, 0], [0.2, 1], [0.8, 0.5], [1, 0]], flap: [22, 0.75] });
@@ -344,7 +348,7 @@ export const TAKES = {
 
   /** Somebody drops into your cell from above. */
   fallIn: recipe({
-    group: "PEOPLE", takes: 2, db: -18, room: 0.45, shaft: 0.2,
+    group: "PEOPLE", takes: 2, db: -18.5, room: 0.45, shaft: 0.2,
     make: (dice) => one(1.7, dice, (t) => {
       t.noise(0, 0.17, 0.4, { f: [[0, 300], [1, 1200]], q: 0.8, amp: [[0, 0], [0.9, 1], [1, 0]], flap: [24, 0.6] });
       const at = 0.15;
@@ -388,7 +392,7 @@ export const TAKES = {
 
   /** By the fingertips over the edge. Five seconds, and every one is worse than the last. */
   hang: recipe({
-    group: "PEOPLE", takes: 3, db: -21, room: 0.3, shaft: 0.32,
+    group: "PEOPLE", takes: 3, db: -25, room: 0.3, shaft: 0.32,
     make: (dice) => one(5.3, dice, (t) => {
       const total = 5;
       // Nails and skin on concrete, slipping a little further each time
@@ -425,7 +429,7 @@ export const TAKES = {
 
   /** A hand finds a hand. */
   pull: recipe({
-    group: "PEOPLE", takes: 2, db: -20, room: 0.35, shaft: 0.1,
+    group: "PEOPLE", takes: 2, db: -23.5, room: 0.35, shaft: 0.1,
     make: (dice) => one(2, dice, (t) => {
       t.noise(0.004, 0.035, 0.7, { f: 860, q: 0.8, amp: [[0, 0], [0.06, 1], [1, 0]] });
       t.hit(0.004, 0.6, resize(FLESH, 1.7, 0.7), 2.5);
@@ -442,7 +446,7 @@ export const TAKES = {
 
   /** Nobody came. Elbows, knees, floor. */
   climbOut: recipe({
-    group: "PEOPLE", takes: 2, db: -23, room: 0.35, shaft: 0.14,
+    group: "PEOPLE", takes: 2, db: -25.5, room: 0.35, shaft: 0.14,
     make: (dice) => one(2.2, dice, (t) => {
       heave(t, 0.02, 0.62, dice.in(120, 160));
       for (const at of [0.05, 0.34, 0.62]) {
@@ -459,11 +463,11 @@ export const TAKES = {
 
   /** Somewhere in the shaft, somebody. No name. */
   scream: recipe({
-    group: "PEOPLE", takes: 4, db: -21, room: 0, shaft: 1.1,
+    group: "PEOPLE", takes: 4, db: -25.5, room: 0, shaft: 1.1,
     make: (dice) => one(3.4, dice, (t) => {
       yell(t, 0.02, 2.05, 1, dice.in(370, 620), [[0, 0], [0.03, 1], [0.35, 0.8], [0.6, 0.4], [0.85, 0.12], [1, 0]]);
       t.muffle([[0, 1700], [0.2, 1250], [0.6, 480], [1, 400]]);
-      t.add(farThud(dice), 2.2, 0.9);
+      t.add(farThud(dice), 2.2, 0.5);
     }),
   }),
 
@@ -471,7 +475,7 @@ export const TAKES = {
 
   /** Chalk on concrete. Short strokes, an oath each. */
   chalk: recipe({
-    group: "PEOPLE", takes: 5, db: -31, room: 0.35, shaft: 0.05,
+    group: "PEOPLE", takes: 5, db: -32, room: 0.35, shaft: 0.05,
     make: (dice) => one(0.95, dice, (t) => {
       let at = 0.01;
       const strokes = 2 + Math.floor(dice.next() * 2.99);
@@ -484,25 +488,27 @@ export const TAKES = {
         at += len + dice.in(0.05, 0.11);
       }
       t.crumbs(0.02, at, 14, 0.06, [900, 2600], [3, 7], 1);
+      t.thin(260);
     }),
   }),
 
   /** One row of the board turns over: a slab of concrete on a hinge. */
   slate: recipe({
-    group: "WORLD", takes: 5, db: -22, room: 0.4, shaft: 0.16,
+    group: "WORLD", takes: 5, db: -22.5, room: 0.4, shaft: 0.16,
     make: (dice) => one(0.7, dice, (t) => {
       const s = dice.in(0.86, 1.1);
       t.rub(0, 0.06, 0.4, { rate: 95, load: [[0, 0.2], [1, 1]], rough: 0.8, body: resize(SLATE, 1.4, 0.6), hiss: 0.3 });
       t.hit(0.05, 1, resize(SLATE, s * 1.12), 0.8);
       t.thump(0.05, 0.17, 0.5, 130, 66);
-      t.burst(0.05, 0.08, 1, 1300, 300);
+      t.hit(0.05, 0.6, resize(SLATE, s * 1.9), 0.4);
+      t.burst(0.05, 0.08, 1.5, 1900, 350);
       t.crumbs(0.06, 0.4, 14, 0.12, [600, 2300], [4, 10]);
     }),
   }),
 
   /** Two stories that do not meet: the wall gives. */
   crack: recipe({
-    group: "WORLD", takes: 4, db: -19, room: 0.45, shaft: 0.34,
+    group: "WORLD", takes: 4, db: -19.5, room: 0.45, shaft: 0.34,
     make: (dice) => one(1.3, dice, (t) => {
       let at = 0.006;
       const snaps = 4 + Math.floor(dice.next() * 3);
@@ -522,23 +528,24 @@ export const TAKES = {
 
   /** The cables take the weight and settle. It holds. */
   loadHolds: recipe({
-    group: "WORLD", takes: 2, db: -25, room: 0.25, shaft: 0.5,
+    group: "WORLD", takes: 2, db: -29, room: 0.25, shaft: 0.5,
     make: (dice) => one(3.2, dice, (t) => {
       t.rub(0.02, 0.3, 0.5, { rate: [[0, 46], [1, 21]], load: [[0, 0.4], [0.3, 1], [1, 0]], rough: 0.7, body: GIRDER });
       t.hit(0.3, 0.5, resize(LOCK, 0.72, 0.8), 2.2);
-      t.sing(0.24, 2.9, 1, { f0: [[0, D2 * 0.985], [0.15, D2]], amp: [[0, 0], [0.1, 1], [0.35, 0.55], [1, 0]], partials: 9, tilt: 0.55, stretch: 0.0009, wander: 0.5, beat: 0.0016 });
+      t.sing(0.24, 2.9, 1, { f0: [[0, D2 * 0.985], [0.15, D2]], amp: [[0, 0], [0.1, 1], [0.35, 0.55], [1, 0]], partials: 13, damp: 0.35, tilt: 0.4, stretch: 0.0009, wander: 0.5, beat: 0.0016 });
       t.hit(0.62, 0.22, resize(LOCK, 0.95, 0.4), 1.8);
     }),
   }),
 
   /** Steel bending a little further than it likes to. */
   loadHeavy: recipe({
-    group: "WORLD", takes: 2, db: -21, room: 0.25, shaft: 0.55,
+    group: "WORLD", takes: 2, db: -26, room: 0.25, shaft: 0.55,
     make: (dice) => one(3.4, dice, (t) => {
       t.thump(0.01, 0.5, 0.5, 72, 40);
       t.hit(0.01, 0.35, resize(LOCK, 0.6, 0.7), 2.4);
       t.rub(0.1, 2.5, 1.1, { rate: [[0, 24], [0.25, 41], [0.45, 58], [0.62, 49], [0.8, 67], [1, 30]], load: [[0, 0.2], [0.3, 1], [0.48, 0.55], [0.7, 1], [1, 0]], rough: 0.32, body: GIRDER, hiss: 0.02 });
       t.rub(0.5, 1.9, 0.62, { rate: [[0, 98], [0.4, 141], [0.7, 118], [1, 74]], load: [[0, 0], [0.4, 1], [0.6, 0.3], [0.8, 0.8], [1, 0]], rough: 0.2, body: CABLE });
+      t.voice(0.35, 2.1, 0.8, { f0: [[0, 52], [0.25, 74], [0.45, 91], [0.6, 80], [0.82, 104], [1, 58]], amp: [[0, 0], [0.3, 1], [0.5, 0.5], [0.8, 1], [1, 0]], air: 0.05, rough: 0.45, from: STEEL_THROAT });
       t.sing(0.1, 3, 0.4, { f0: [[0, D2], [0.6, D2 * 1.035], [1, D2 * 1.01]], amp: [[0, 0], [0.4, 1], [1, 0]], partials: 7, tilt: 0.9, stretch: 0.0012, wander: 0.8, beat: 0.007 });
       t.crumbs(0.4, 2, 18, 0.07, [500, 1800], [4, 11], 1);
     }),
@@ -546,14 +553,18 @@ export const TAKES = {
 
   /** It screams. Strands go, and everybody looks up. */
   loadCrushing: recipe({
-    group: "WORLD", takes: 2, db: -17, room: 0.3, shaft: 0.6,
+    group: "WORLD", takes: 2, db: -20, room: 0.3, shaft: 0.6,
     make: (dice) => {
       const mid = new Tape(4.2, dice);
       mid.thump(0.01, 0.8, 0.9, 82, 34);
       mid.hit(0.01, 0.7, resize(LOCK, 0.52, 1), 2);
       mid.rub(0.05, 3.3, 1.3, { rate: [[0, 26], [0.3, 52], [0.55, 88], [0.8, 71], [1, 28]], load: [[0, 0.4], [0.35, 1], [0.8, 0.9], [1, 0]], rough: 0.35, body: GIRDER });
       // The scream itself: slip so fast that it turns into a note, and the note bends
-      mid.rub(0.55, 2.5, 1.15, { rate: [[0, 150], [0.22, 262], [0.38, 318], [0.5, 291], [0.72, 372], [0.86, 330], [1, 190]], load: [[0, 0], [0.25, 0.7], [0.45, 1], [0.55, 0.6], [0.75, 1], [1, 0]], rough: 0.12, body: resize(CABLE, 1.12, 0.8), hiss: 0.03 });
+      mid.voice(0.5, 2.7, 1.5, {
+        f0: [[0, 128], [0.2, 236], [0.34, 318], [0.44, 284], [0.62, 352], [0.7, 402], [0.84, 338], [1, 150]],
+        amp: [[0, 0], [0.2, 0.55], [0.38, 1], [0.48, 0.6], [0.68, 1], [0.86, 0.7], [1, 0]], air: 0.12, rough: [[0, 0.4], [0.6, 0.72], [1, 0.5]], from: STEEL_THROAT, to: STEEL_THROAT, head: 1.06,
+      });
+      mid.rub(0.55, 2.5, 0.6, { rate: [[0, 150], [0.38, 318], [0.5, 291], [0.72, 372], [1, 190]], load: [[0, 0], [0.45, 1], [0.55, 0.6], [0.75, 1], [1, 0]], rough: 0.2, body: resize(CABLE, 1.12, 0.8), hiss: 0.03 });
       for (const at of [0.95, 1.72, 2.35]) mid.ping(at + dice.in(-0.1, 0.1), 0.3, dice.in(520, 860), 0.7);
       return trim(both(4.2, dice, (t) => {
         for (let i = 0; i < 26; i++) t.hit(0.3 + i * 0.092 + dice.in(0, 0.03), 0.09 * Math.sin((i / 26) * Math.PI), resize(LOCK, dice.in(0.8, 1.5), 0.2), 1.5);
@@ -568,7 +579,7 @@ export const TAKES = {
     make: (dice) => one(0.45, dice, (t) => {
       t.noise(0, 0.085, 0.6, { f: [[0, 480], [0.8, 1350], [1, 900]], q: 0.9, amp: [[0, 0], [0.8, 1], [1, 0]], flap: [60, 0.4] });
       const at = 0.078;
-      t.hit(at, 1, resize(KNUCKLE, dice.in(0.78, 0.94), 1.2), 1.2);
+      t.hit(at, 1, resize(KNUCKLE, dice.in(1.02, 1.25), 1.2), 0.7);
       t.hit(at, 0.6, resize(FLESH, 1.5, 0.7), 4);
       t.noise(at, 0.03, 0.8, { f: 1050, q: 0.8, amp: [[0, 0], [0.08, 1], [1, 0]] });
     }),
@@ -576,7 +587,7 @@ export const TAKES = {
 
   /** An arm goes up, and it is about you. */
   accused: recipe({
-    group: "PEOPLE", takes: 3, db: -20, room: 0.2, shaft: 0.4,
+    group: "PEOPLE", takes: 3, db: -20.5, room: 0.2, shaft: 0.4,
     make: (dice) => one(1.5, dice, (t) => {
       t.noise(0, 0.085, 0.4, { f: [[0, 480], [0.8, 1350], [1, 900]], q: 0.9, amp: [[0, 0], [0.8, 1], [1, 0]] });
       const at = 0.078;
@@ -590,7 +601,7 @@ export const TAKES = {
 
   /** An arm comes down again. */
   mercy: recipe({
-    group: "PEOPLE", takes: 2, db: -26, room: 0.35, shaft: 0.3,
+    group: "PEOPLE", takes: 2, db: -30, room: 0.35, shaft: 0.3,
     make: (dice) => one(1.4, dice, (t) => {
       t.noise(0, 0.26, 0.5, { f: [[0, 1100], [1, 420]], q: 0.8, amp: [[0, 0], [0.25, 1], [1, 0]], flap: [32, 0.6] });
       t.hit(0.2, 0.3, resize(FLESH, 1.6, 0.7), 6);
@@ -601,7 +612,7 @@ export const TAKES = {
 
   /** The lamp swings over to one person and everything else stops. */
   lastWords: recipe({
-    group: "WORLD", takes: 2, db: -22, room: 0.3, shaft: 0.55,
+    group: "WORLD", takes: 2, db: -23.5, room: 0.3, shaft: 0.55,
     make: (dice) => one(1.8, dice, (t) => {
       t.hit(0.006, 0.8, resize(LOCK, 1.32, 0.34), 0.8);
       t.hit(0.006, 0.5, KNUCKLE, 0.8);
@@ -618,13 +629,13 @@ export const TAKES = {
 
   /** Everybody breathes in. Nobody breathes out. */
   hush: recipe({
-    group: "PEOPLE", takes: 2, db: -29, room: 0.3, shaft: 0.1,
+    group: "PEOPLE", takes: 2, db: -28, room: 0.3, shaft: 0.1,
     make: (dice) => both(0.55, dice, (t) => crowdGasp(t, 0, 4, 0.5, 0.4)),
   }),
 
   /** All the hands at once. */
   push: recipe({
-    group: "PEOPLE", takes: 2, db: -15, room: 0.35, shaft: 0.35,
+    group: "PEOPLE", takes: 2, db: -14, room: 0.35, shaft: 0.35,
     make: (dice) => {
       const mid = new Tape(1.3, dice);
       mid.thump(0.01, 0.42, 1.2, 138, 44);
@@ -641,12 +652,12 @@ export const TAKES = {
 
   /** The long way down. It takes as long as it takes, and then something lands. */
   longFall: recipe({
-    group: "PEOPLE", takes: 3, db: -18, room: 0.05, shaft: 0.95,
+    group: "PEOPLE", takes: 3, db: -20.5, room: 0.05, shaft: 0.95,
     make: (dice) => one(2.7, dice, (t) => {
       yell(t, 0.01, 1.62, 1, dice.in(350, 540), [[0, 0], [0.04, 1], [0.25, 0.95], [0.5, 0.5], [0.75, 0.2], [1, 0]]);
       t.noise(0, 1.5, 0.8, { f: [[0, 700], [0.15, 1150], [1, 260]], q: 0.8, amp: [[0, 0], [0.1, 1], [0.5, 0.4], [1, 0]], flap: [[[0, 16], [1, 30]], 0.8] });
       t.muffle([[0, 3400], [0.1, 2600], [0.3, 1100], [0.6, 420], [1, 420]]);
-      t.add(farThud(dice), 1.7, 1.15);
+      t.add(farThud(dice), 1.7, 0.7);
     }),
   }),
 
@@ -657,14 +668,15 @@ export const TAKES = {
       t.thump(0.004, 0.32, 0.8, 132, 46);
       t.hit(0.004, 0.9, resize(LOCK, dice.in(0.74, 0.8), 0.55), 0.5);
       t.hit(0.004, 1, SLATE, 0.6);
-      t.burst(0.004, 0.09, 1.1, 1700, 300);
+      t.hit(0.004, 0.7, resize(SLATE, 1.9, 1.1), 0.35);
+      t.burst(0.004, 0.09, 1.6, 2200, 350);
       t.hit(0.075, 0.24, resize(LOCK, 1.05, 0.4), 1);
     }),
   }),
 
   /** They were a glutton. Steel closes: a hard, open fifth. */
   caught: recipe({
-    group: "WORLD", takes: 1, db: -15, room: 0.35, shaft: 0.5,
+    group: "WORLD", takes: 1, db: -16.5, room: 0.35, shaft: 0.5,
     make: (dice) => one(3.4, dice, (t) => {
       t.thump(0.004, 0.5, 0.9, 146, 44);
       t.hit(0.004, 1, resize(LOCK, 0.7, 0.8), 0.8);
@@ -674,22 +686,40 @@ export const TAKES = {
       t.hit(0.28, 0.8, pipe(A3 * 2, 2.6), 0.5);
       t.hit(0.28, 0.35, pipe(A3, 2.2), 0.6);
       t.hit(0.28, 0.4, resize(LOCK, 0.9, 0.5), 1);
-      t.sing(0.24, 2.8, 0.9, { f0: D2, amp: [[0, 0], [0.08, 1], [0.4, 0.5], [1, 0]], partials: 12, tilt: 0.6, wander: 0.4, beat: 0.002 });
+      t.sing(0.24, 2.8, 0.9, { f0: D2, amp: [[0, 0], [0.08, 1], [0.4, 0.5], [1, 0]], partials: 16, damp: 0.3, tilt: 0.45, wander: 0.4, beat: 0.002 });
     }),
   }),
 
   /** They were not. The same steel, and it does not fit. */
   wrong: recipe({
-    group: "WORLD", takes: 1, db: -16, room: 0.3, shaft: 0.6,
+    group: "WORLD", takes: 1, db: -17.5, room: 0.3, shaft: 0.6,
     make: (dice) => one(3.6, dice, (t) => {
       t.thump(0.004, 0.6, 0.9, 118, 34);
       t.hit(0.004, 0.7, BLOCK, 1);
       t.hit(0.004, 0.55, resize(LOCK, 0.6, 0.7), 1.6);
       t.hit(0.004, 0.45, pipe(D3 * 2, 2), 0.8);
-      t.hit(0.34, 0.62, pipe(EB3 * 2, 2.4), 0.9);
-      t.hit(0.34, 0.5, pipe(D3 * 1.994, 2.4), 0.9);
-      t.sing(0.3, 3.1, 1, { f0: [[0, D2 * 1.06], [0.3, D2 * 1.045], [1, D2 * 0.9]], amp: [[0, 0], [0.12, 1], [0.5, 0.6], [1, 0]], partials: 11, tilt: 0.6, stretch: 0.0016, wander: 0.7, beat: 0.012 });
+      t.hit(0.34, 0.8, pipe(EB3 * 2, 2.4), 0.9);
+      t.hit(0.34, 0.66, pipe(D3 * 1.994, 2.4), 0.9);
+      t.sing(0.3, 3.1, 1, { f0: [[0, D2 * 1.06], [0.3, D2 * 1.045], [1, D2 * 0.9]], amp: [[0, 0], [0.12, 1], [0.5, 0.6], [1, 0]], partials: 16, damp: 0.24, tilt: 0.45, stretch: 0.0016, wander: 0.7, beat: 0.012 });
       t.breath(0.62, 0.8, 0.3, false, { head: 0.95 });
+    }),
+  }),
+
+  /** They were the bait, and you bit: a reel runs out, and far below somebody is already whistling. */
+  hooked: recipe({
+    group: "WORLD", takes: 1, db: -20.5, room: 0.2, shaft: 0.7,
+    make: (dice) => one(2.6, dice, (t) => {
+      t.hit(0.004, 0.8, resize(KNUCKLE, 0.8, 1.5), 0.8);
+      t.hit(0.004, 0.5, SLATE, 1);
+      let at = 0.13;
+      while (at < 1.15) {
+        const u = (at - 0.13) / 1.02;
+        t.hit(at, 0.3 * (1 - 0.5 * u) * dice.in(0.7, 1), resize(LINK, 0.95 - 0.2 * u, 0.8), 0.3);
+        at += 1 / (62 - 48 * u ** 1.6);
+      }
+      t.ping(1.24, 0.3, 660, 0.7);
+      t.whistle(1.62, 0.17, 0.16, [[0, 820], [0.2, 880], [1, 872]], [[0, 0], [0.15, 1], [0.8, 0.9], [1, 0]]);
+      t.whistle(1.84, 0.4, 0.18, [[0, 1090], [0.15, 1175], [0.7, 1175], [1, 1120]], [[0, 0], [0.12, 1], [0.7, 0.8], [1, 0]]);
     }),
   }),
 
@@ -726,7 +756,7 @@ export const TAKES = {
 
   /** That was the last one. */
   liftFalls: recipe({
-    group: "WORLD", takes: 1, db: -12, room: 0.15, shaft: 0.7,
+    group: "WORLD", takes: 1, db: -11.5, room: 0.15, shaft: 0.7,
     make: (dice) => {
       const mid = new Tape(4.4, dice);
       mid.thump(0, 0.7, 0.8, 90, 36);
@@ -747,7 +777,7 @@ export const TAKES = {
 
   /** The motor pulls, and for once it sounds like getting somewhere. */
   climb: recipe({
-    group: "WORLD", takes: 1, db: -21, room: 0.2, shaft: 0.45,
+    group: "WORLD", takes: 1, db: -23.5, room: 0.2, shaft: 0.45,
     make: (dice) => both(3.1, dice, (t) => {
       t.hit(0.004, 0.5, resize(LOCK, 0.62, 0.5), 2);
       t.sing(0, 2.9, 1.5, { f0: [[0, 31], [0.12, 46], [0.7, 61], [0.84, 60], [1, 34]], amp: [[0, 0], [0.08, 1], [0.8, 1], [1, 0]], partials: 18, tilt: 0.62, wander: 0.35, beat: 0.006 });
@@ -760,7 +790,7 @@ export const TAKES = {
 
   /** Five heaves, and each one costs somebody something. */
   climbHeavy: recipe({
-    group: "WORLD", takes: 1, db: -19, room: 0.25, shaft: 0.5,
+    group: "WORLD", takes: 1, db: -22, room: 0.25, shaft: 0.5,
     make: (dice) => both(3.3, dice, (t) => {
       const gap = 0.52;
       const f0 = (k: number) => [[k, 27], [k + 0.05, 43 + k * 5], [k + 0.13, 38], [k + 0.19, 25]] as const;
@@ -779,7 +809,7 @@ export const TAKES = {
 
   /** Lights out. Something comes through the vents. */
   gas: recipe({
-    group: "WORLD", takes: 1, db: -26, room: 0.15, shaft: 0.35,
+    group: "WORLD", takes: 1, db: -26.5, room: 0.15, shaft: 0.35,
     make: (dice) => both(2.6, dice, (t) => {
       t.rub(0, 0.3, 0.4, { rate: [[0, 210], [1, 340]], load: [[0, 0], [0.5, 1], [1, 0]], rough: 0.15, body: resize(CABLE, 1.2, 0.4) });
       t.noise(0.18, 2.2, 0.8, { f: [[0, 1500], [0.4, 1150], [1, 520]], q: 0.5, amp: [[0, 0], [0.3, 1], [0.6, 0.8], [1, 0]], flap: [9, 0.35] });
@@ -794,7 +824,7 @@ export const TAKES = {
 
   /** Tubes flicker on, one after another, and a horn that has been doing this for years. */
   morning: recipe({
-    group: "WORLD", takes: 2, db: -25, room: 0.2, shaft: 0.6,
+    group: "WORLD", takes: 2, db: -28, room: 0.2, shaft: 0.6,
     make: (dice) => {
       const horn = new Tape(3.4, dice);
       for (const [at, f, len] of [[0.5, A3, 0.5], [1.05, F3, 1.15]] as const) {
@@ -814,11 +844,12 @@ export const TAKES = {
 
   /** DAY 3. A wall comes down in front of you. */
   dayCard: recipe({
-    group: "WORLD", takes: 2, db: -18, room: 0.3, shaft: 0.6,
+    group: "WORLD", takes: 2, db: -19, room: 0.3, shaft: 0.6,
     make: (dice) => one(2.6, dice, (t) => {
       t.thump(0.004, 0.75, 0.9, 104, 35);
       t.hit(0.004, 1.3, BLOCK, 0.7);
-      t.burst(0.004, 0.14, 1.3, 1400, 200);
+      t.hit(0.004, 0.8, resize(SLATE, 1.7, 1.2), 0.4);
+      t.burst(0.004, 0.14, 1.8, 2100, 260);
       t.hit(0.03, 0.3, pipe(D3, 2.2), 0.9);
       t.hit(0.03, 0.34, pipe(D3 * 2, 1.8), 0.7);
       t.crumbs(0.03, 1.2, 34, 0.14, [450, 2000], [4, 13]);
@@ -827,7 +858,7 @@ export const TAKES = {
 
   /** Who could be in here: the motif, once, on a pipe. The last note does not come home. */
   roster: recipe({
-    group: "WORLD", takes: 1, db: -20, room: 0.25, shaft: 0.7,
+    group: "WORLD", takes: 1, db: -24.5, room: 0.25, shaft: 0.7,
     make: (dice) => one(5, dice, (t) => {
       t.hit(0.004, 0.6, BLOCK, 1.2);
       t.thump(0.004, 0.5, 0.6, 92, 40);
@@ -836,25 +867,26 @@ export const TAKES = {
         t.hit(at, g * 0.5, pipe(f, 2.3), 0.9);
         t.hit(at, g * 0.16, resize(LOCK, 1.3, 0.12), 0.7);
       }
-      t.sing(1.24, 3.4, 0.45, { f0: D2, amp: [[0, 0], [0.2, 1], [1, 0]], partials: 8, tilt: 0.9, wander: 0.6, beat: 0.003 });
+      t.sing(1.24, 3.4, 0.45, { f0: D2, amp: [[0, 0], [0.2, 1], [1, 0]], partials: 10, damp: 0.25, tilt: 0.7, wander: 0.6, beat: 0.003 });
     }),
   }),
 
   /** One card, face up. It sounds the same whatever is on it. */
   card: recipe({
-    group: "WORLD", takes: 2, db: -21, room: 0.3, shaft: 0.35,
+    group: "WORLD", takes: 2, db: -22.5, room: 0.3, shaft: 0.35,
     make: (dice) => one(1.5, dice, (t) => {
       t.noise(0, 0.11, 0.3, { f: [[0, 700], [0.8, 1700], [1, 1000]], q: 0.8, amp: [[0, 0], [0.8, 1], [1, 0]] });
       t.hit(0.1, 0.8, resize(SLATE, 0.95, 1.2), 0.7);
       t.thump(0.1, 0.34, 0.8, 112, 45);
-      t.burst(0.1, 0.08, 1, 1500, 300);
+      t.hit(0.1, 0.55, resize(SLATE, 1.8, 1.1), 0.4);
+      t.burst(0.1, 0.08, 1.5, 2000, 350);
       t.hit(0.1, 0.2, pipe(D3 * 2, 1.2), 0.8);
     }),
   }),
 
   /** Somebody did not wake up. Their plate rolls, and nobody stops it. */
   starved: recipe({
-    group: "WORLD", takes: 2, db: -22, room: 0.4, shaft: 0.4,
+    group: "WORLD", takes: 2, db: -24.5, room: 0.4, shaft: 0.4,
     make: (dice) => one(4.6, dice, (t) => {
       const tin = resize(PLATE, dice.in(0.8, 0.86), 0.8);
       t.hit(0.01, 0.9, resize(tin, 1, 2), 0.5);
@@ -878,7 +910,7 @@ export const TAKES = {
 
   /** Lights gone for the whole day. */
   blackout: recipe({
-    group: "WORLD", takes: 1, db: -20, room: 0.3, shaft: 0.6,
+    group: "WORLD", takes: 1, db: -22.5, room: 0.3, shaft: 0.6,
     make: (dice) => one(2.6, dice, (t) => {
       t.hit(0.006, 1, resize(LOCK, 0.74, 0.6), 0.9);
       t.thump(0.006, 0.4, 0.9, 120, 42);
@@ -891,7 +923,7 @@ export const TAKES = {
 
   /** Paper. */
   note: recipe({
-    group: "HANDS", takes: 4, db: -31, room: 0.15, shaft: 0,
+    group: "HANDS", takes: 4, db: -31.5, room: 0.15, shaft: 0,
     make: (dice) => one(0.75, dice, (t) => {
       let at = 0;
       for (let i = 0; i < 4; i++) {
@@ -900,13 +932,14 @@ export const TAKES = {
         t.crumbs(at, len * 1.4, 16, 0.32, [700, 2100], [1.5, 4], 1);
         at += len + dice.in(0.01, 0.07);
       }
+      t.thin(240);
       t.noise(at, 0.1, 0.12, { f: [[0, 700], [1, 1100]], q: 0.8, amp: [[0, 0], [0.5, 1], [1, 0]] });
     }),
   }),
 
   /** Something in your pocket that was not there before. */
   stone: recipe({
-    group: "HANDS", takes: 2, db: -24, room: 0.25, shaft: 0.12,
+    group: "HANDS", takes: 2, db: -23.5, room: 0.25, shaft: 0.12,
     make: (dice) => one(1.5, dice, (t) => {
       t.noise(0, 0.3, 0.4, { f: [[0, 520], [0.5, 900], [1, 600]], q: 0.7, amp: [[0, 0], [0.4, 1], [1, 0.2]], flap: [28, 0.85] });
       const pebble = resize(PEBBLE, dice.in(0.72, 0.82), 1.6);
@@ -922,12 +955,12 @@ export const TAKES = {
 
   /** Your own heart, when there is not much left in it. */
   heart: recipe({
-    group: "HANDS", takes: 2, db: -27, room: 0.05, shaft: 0,
+    group: "HANDS", takes: 2, db: -29, room: 0.05, shaft: 0,
     make: (dice) => one(0.62, dice, (t) => {
-      t.thump(0.004, 0.17, 0.8, 104, 46);
+      t.thump(0.004, 0.17, 0.5, 104, 46);
       t.hit(0.004, 1, resize(FLESH, 1.7), 3);
       t.noise(0.004, 0.07, 0.7, { f: [[0, 560], [1, 200]], q: 0.9, amp: [[0, 0], [0.3, 1], [1, 0]] });
-      t.thump(0.2, 0.15, 0.7, 92, 42);
+      t.thump(0.2, 0.15, 0.4, 92, 42);
       t.hit(0.2, 0.62, resize(FLESH, 1.5), 3);
       t.noise(0.2, 0.06, 0.45, { f: [[0, 500], [1, 200]], q: 0.9, amp: [[0, 0], [0.3, 1], [1, 0]] });
     }),
@@ -936,7 +969,7 @@ export const TAKES = {
   /* ---- your own hands ---- */
 
   press: recipe({
-    group: "HANDS", takes: 4, db: -31, room: 0.08, shaft: 0,
+    group: "HANDS", takes: 4, db: -32.5, room: 0.08, shaft: 0,
     make: (dice) => one(0.12, dice, (t) => {
       t.hit(0.002, 1, resize(SWITCH, dice.in(0.92, 1.08)), 0.35);
       t.hit(0.002, 0.8, resize(KNUCKLE, 0.95, 0.7), 0.9);
@@ -945,7 +978,7 @@ export const TAKES = {
 
   /** A lever that goes all the way over. */
   ready: recipe({
-    group: "HANDS", takes: 2, db: -26, room: 0.25, shaft: 0.1,
+    group: "HANDS", takes: 2, db: -28.5, room: 0.25, shaft: 0.1,
     make: (dice) => one(0.6, dice, (t) => {
       t.hit(0.002, 0.45, resize(SWITCH, 1.1, 1.2), 0.4);
       t.rub(0.01, 0.07, 0.25, { rate: [[0, 180], [1, 320]], load: [[0, 0.4], [1, 1]], rough: 0.5, body: resize(LOCK, 1.2, 0.2) });
@@ -957,10 +990,10 @@ export const TAKES = {
 
   /** The same lever, and it is stuck. */
   refuse: recipe({
-    group: "HANDS", takes: 2, db: -26, room: 0.15, shaft: 0,
+    group: "HANDS", takes: 2, db: -28, room: 0.15, shaft: 0,
     make: (dice) => one(0.4, dice, (t) => {
       for (const [at, g] of [[0.003, 1], [0.095, 0.75]]) {
-        t.hit(at, g, resize(KNUCKLE, 0.92, 1), 1);
+        t.hit(at, g, resize(KNUCKLE, 1.2, 1.1), 0.7);
         t.hit(at, g * 0.7, resize(FLESH, 1.8, 0.6), 2.5);
         t.hit(at, g * 0.25, resize(LOCK, dice.in(0.86, 0.94), 0.12), 1.8);
       }
@@ -969,7 +1002,7 @@ export const TAKES = {
 
   /** The relay of the clock on the wall. */
   tick: recipe({
-    group: "HANDS", takes: 3, db: -32, room: 0.2, shaft: 0.06,
+    group: "HANDS", takes: 3, db: -34, room: 0.2, shaft: 0.06,
     make: (dice) => one(0.2, dice, (t) => {
       t.hit(0.002, 0.8, resize(SWITCH, dice.in(0.76, 0.84), 1.3), 0.5);
       t.hit(0.002, 0.4, resize(LOCK, 1.5, 0.08), 0.8);
@@ -977,17 +1010,17 @@ export const TAKES = {
   }),
 
   tickLast: recipe({
-    group: "HANDS", takes: 1, db: -26, room: 0.3, shaft: 0.2,
+    group: "HANDS", takes: 1, db: -27, room: 0.3, shaft: 0.2,
     make: (dice) => one(0.6, dice, (t) => {
       t.hit(0.002, 0.8, resize(SWITCH, 0.62, 1.5), 0.6);
       t.hit(0.002, 0.8, resize(LOCK, 1.05, 0.3), 0.6);
-      t.thump(0.002, 0.2, 0.6, 120, 60);
+      t.thump(0.002, 0.2, 0.4, 120, 60);
     }),
   }),
 
   /** The intercom opens and closes: somebody typed. */
   line: recipe({
-    group: "HANDS", takes: 4, db: -33, room: 0.12, shaft: 0.04,
+    group: "HANDS", takes: 4, db: -35, room: 0.12, shaft: 0.04,
     make: (dice) => one(0.24, dice, (t) => {
       t.hit(0.002, 0.5, resize(SWITCH, 1.1), 0.5);
       t.noise(0.006, dice.in(0.09, 0.15), 0.8, { f: [[0, 760], [0.4, dice.in(900, 1250)], [1, 700]], q: 1.4, amp: [[0, 0.4], [0.2, 1], [0.8, 0.6], [1, 0]], flap: [75, 0.75] });
@@ -997,7 +1030,7 @@ export const TAKES = {
 
   /** A voice from another level. You hear that it is one, and nothing else. */
   shout: recipe({
-    group: "PEOPLE", takes: 5, db: -27, room: 0, shaft: 0.9,
+    group: "PEOPLE", takes: 5, db: -32, room: 0, shaft: 0.9,
     make: (dice) => one(1.1, dice, (t) => {
       const f = dice.in(140, 250);
       const head = dice.in(0.94, 1.12);
@@ -1016,7 +1049,7 @@ export const TAKES = {
 
   /** Lying down at the edge to look. */
   peek: recipe({
-    group: "PEOPLE", takes: 3, db: -32, room: 0.25, shaft: 0.12,
+    group: "PEOPLE", takes: 3, db: -34.5, room: 0.25, shaft: 0.12,
     make: (dice) => one(0.8, dice, (t) => {
       t.noise(0, 0.32, 0.6, { f: [[0, 480], [0.5, 820], [1, 520]], q: 0.7, amp: [[0, 0], [0.4, 1], [1, 0]], flap: [24, 0.8] });
       t.hit(0.12, 0.35, resize(FLESH, 1.5, 0.6), 6);
@@ -1027,7 +1060,7 @@ export const TAKES = {
 
   /** Onto the slab, hand on the chain. */
   ride: recipe({
-    group: "PEOPLE", takes: 2, db: -24, room: 0.3, shaft: 0.2,
+    group: "PEOPLE", takes: 2, db: -26.5, room: 0.3, shaft: 0.2,
     make: (dice) => one(1, dice, (t) => {
       t.hit(0.02, 0.5, resize(FLESH, 1.3), 5);
       t.hit(0.02, 0.4, BLOCK, 5);
@@ -1038,7 +1071,7 @@ export const TAKES = {
 
   /** One drop, a long way from anything. */
   drip: recipe({
-    group: "BED", takes: 4, db: -39, room: 0.1, shaft: 0.9,
+    group: "BED", takes: 4, db: -43, room: 0.1, shaft: 0.9,
     make: (dice) => one(0.4, dice, (t) => {
       const f = dice.in(520, 1050);
       t.hit(0.002, 0.2, [[f * 2.1, 1, 0.01]], 0.2);
@@ -1049,7 +1082,7 @@ export const TAKES = {
 
   /** The winch wheel of the evening: one slow beat of the tension bed. */
   pulse: recipe({
-    group: "BED", takes: 3, db: -31, room: 0.1, shaft: 0.4,
+    group: "BED", takes: 3, db: -35, room: 0.1, shaft: 0.4,
     make: (dice) => one(0.8, dice, (t) => {
       t.thump(0.004, 0.3, 0.8, 88, 45);
       t.hit(0.004, 0.55, resize(GIRDER, 1.2, 0.45), 1.6);
@@ -1061,7 +1094,7 @@ export const TAKES = {
 
   /** The hatch opens. Air, light, and the last note finally goes up. */
   winInmates: recipe({
-    group: "WORLD", takes: 1, db: -16, room: 0.1, shaft: 0.5,
+    group: "WORLD", takes: 1, db: -17.5, room: 0.1, shaft: 0.5,
     make: (dice) => {
       const mid = new Tape(9.2, dice);
       mid.hit(0.02, 0.9, resize(LOCK, 0.6, 1), 1);
@@ -1084,14 +1117,14 @@ export const TAKES = {
 
   /** Knives and forks on a long table. They keep time with it. */
   winGluttons: recipe({
-    group: "WORLD", takes: 1, db: -16, room: 0.35, shaft: 0.35,
+    group: "WORLD", takes: 1, db: -16.5, room: 0.35, shaft: 0.35,
     make: (dice) => {
       const mid = new Tape(8.2, dice);
       const beat = 0.44;
       const low = [[0, A3 / 2], [2, F3 / 2], [4, D3 / 2], [7, EB3 / 2], [9, D3 / 4]] as const;
       low.forEach(([b, f], i) => {
         const len = i === 4 ? 3.4 : beat * 2.1;
-        mid.sing(0.3 + b * beat, len, 1.5, { f0: [[0, f * 0.97], [0.12, f], [1, f * 0.99]], amp: [[0, 0], [0.12, 1], [0.7, 0.8], [1, 0]], partials: 14, tilt: 0.42, stretch: 0.0004, wander: 0.35, beat: 0.005 });
+        mid.sing(0.3 + b * beat, len, 1.5, { f0: [[0, f * 0.97], [0.12, f], [1, f * 0.99]], amp: [[0, 0], [0.12, 1], [0.7, 0.8], [1, 0]], partials: 18, damp: 0.12, tilt: 0.36, stretch: 0.0004, wander: 0.35, beat: 0.005 });
       });
       mid.muffle(1500);
       for (const b of [0, 2, 4, 7, 9]) {
@@ -1115,7 +1148,7 @@ export const TAKES = {
 
   /** Down there, fed and very pleased: a burp, and a little tune on the way out. */
   winBait: recipe({
-    group: "PEOPLE", takes: 1, db: -19, room: 0.02, shaft: 0.7,
+    group: "PEOPLE", takes: 1, db: -24.5, room: 0.02, shaft: 0.7,
     make: (dice) => one(8.2, dice, (t) => {
       t.voice(0.9, 0.85, 1, {
         f0: [[0, 88], [0.2, 118], [0.6, 82], [1, 54]], amp: [[0, 0], [0.06, 0.9], [0.4, 1], [0.8, 0.6], [1, 0]],
@@ -1235,4 +1268,11 @@ function farThud(dice: Dice): Tape {
   return t.muffle(430);
 }
 
-export const SAMPLE_RATE = SR;
+/** One take of one sound, at its place in the mix. Pure maths, so a worker can do it. */
+export function renderTake(name: SoundName, take: number): Take {
+  const r: Recipe = TAKES[name];
+  // A name gives its own accidents, so no two sounds share a crack in the same spot
+  let seed = 2166136261;
+  for (let i = 0; i < name.length; i++) seed = Math.imul(seed ^ name.charCodeAt(i), 16777619);
+  return level(r.make(new Dice(seed + take * 7919), take), r.db);
+}

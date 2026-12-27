@@ -18,7 +18,10 @@ const STEP_BACK: Record<Talk, Record<Group | "WET", number>> = {
 };
 
 /** What the browser's compressor adds on its own at these settings; measured, taken back out. */
-const MAKEUP = -4.95;
+const MAKEUP = -3.86;
+
+/** Into the limiter, so that a whole evening lands around -20 LUFS. */
+const LIFT = 2.5;
 
 export interface Placed {
   /** Context time. */
@@ -38,6 +41,7 @@ export interface Placed {
 }
 
 export interface Voice {
+  readonly from: number;
   readonly endsAt: number;
   readonly weight: number;
   stop: (fadeSec?: number) => void;
@@ -58,6 +62,8 @@ export class Mix {
   readonly master: GainNode;
   private live = new Set<Voice>();
   private ducked = { until: 0, depth: 1 };
+  /** Seconds ahead of the clock. Zero in the game; the tools use it to write a whole night at once. */
+  shift = 0;
 
   constructor(readonly ctx: BaseAudioContext, out: AudioNode = ctx.destination) {
     const gain = (v = 1): GainNode => {
@@ -65,14 +71,18 @@ export class Mix {
       g.gain.value = v;
       return g;
     };
-    const sum = gain();
+    const sum = gain(db(LIFT));
     this.groups = { WORLD: gain(), PEOPLE: gain(), HANDS: gain(), BED: gain() };
     this.under = gain();
     this.groups.BED.connect(this.under).connect(sum);
     for (const g of [this.groups.WORLD, this.groups.PEOPLE, this.groups.HANDS]) g.connect(sum);
 
     this.wet = gain();
-    this.wet.connect(sum);
+    // Echoes of the very low end are only mud
+    const mud = ctx.createBiquadFilter();
+    mud.type = "highpass";
+    mud.frequency.value = 115;
+    this.wet.connect(mud).connect(sum);
     this.room = ctx.createConvolver();
     this.room.buffer = cellWalls(ctx);
     this.room.connect(this.wet);
@@ -117,13 +127,18 @@ export class Mix {
     sum.connect(rumble).connect(this.words).connect(edge).connect(limiter).connect(back).connect(guard).connect(this.master).connect(out);
   }
 
+  get now(): number {
+    return this.ctx.currentTime + this.shift;
+  }
+
+  /** How many one-shots are sounding. */
   get playing(): number {
     return this.live.size;
   }
 
   play(buffer: AudioBuffer, group: Group, p: Placed): Voice {
     const { ctx } = this;
-    if (!p.loop) this.makeRoom(p.gain);
+    if (!p.loop) this.makeRoom(p.at, p.gain);
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = Boolean(p.loop);
@@ -159,6 +174,12 @@ export class Mix {
       const pan = ctx.createStereoPanner();
       pan.pan.value = p.pan;
       chain(pan);
+      // A mono take in the middle feeds both ears in full; moved aside it must not get quieter
+      if (buffer.numberOfChannels === 1) {
+        const even = ctx.createGain();
+        even.gain.value = Math.SQRT2;
+        chain(even);
+      }
     }
     tail.connect(this.groups[group]);
 
@@ -166,15 +187,16 @@ export class Mix {
     src.start(p.at, offset);
     let done = false;
     const voice: Voice = {
+      from: p.at,
       endsAt: p.loop ? Infinity : p.at + (buffer.duration - offset) / p.rate,
       weight: p.gain,
       gain: (to, sec) => {
-        if (!done) level.gain.setTargetAtTime(to, ctx.currentTime, Math.max(0.005, sec / 3));
+        if (!done) level.gain.setTargetAtTime(to, this.now, Math.max(0.005, sec / 3));
       },
       stop: (fade = 0.05) => {
         if (done) return;
         done = true;
-        const now = ctx.currentTime;
+        const { now } = this;
         level.gain.cancelScheduledValues(now);
         level.gain.setTargetAtTime(0, now, Math.max(0.004, fade / 4));
         try {
@@ -194,14 +216,13 @@ export class Mix {
   }
 
   /** The quietest one goes first. */
-  private makeRoom(weight: number): void {
-    if (this.live.size < MOST_VOICES) return;
-    let least: Voice | null = null;
-    for (const v of this.live) if (!least || v.weight < least.weight || (v.weight === least.weight && v.endsAt < least.endsAt)) least = v;
-    if (least && least.weight <= Math.max(weight, 0.01) * 4) {
-      this.live.delete(least);
-      least.stop(0.03);
-    }
+  private makeRoom(at: number, weight: number): void {
+    const now = [...this.live].filter((v) => v.from <= at && v.endsAt > at);
+    if (now.length < MOST_VOICES) return;
+    const least = now.reduce((a, b) => (b.weight < a.weight || (b.weight === a.weight && b.endsAt < a.endsAt) ? b : a));
+    if (least.weight > weight * 4) return;
+    this.live.delete(least);
+    least.stop(0.03);
   }
 
   /** Pushes the bed down by `depth` dB for a while. The deeper of two wins, and the longer one. */
@@ -217,7 +238,7 @@ export class Mix {
   }
 
   talk(t: Talk): void {
-    const now = this.ctx.currentTime;
+    const { now } = this;
     // Quick to step aside, slow to come back, or it pumps with every syllable
     const tc = t === "SPEAKING" ? 0.05 : 0.45;
     const step = STEP_BACK[t];
@@ -227,7 +248,7 @@ export class Mix {
   }
 
   mute(on: boolean): void {
-    this.master.gain.setTargetAtTime(on ? 0 : 1, this.ctx.currentTime, 0.012);
+    this.master.gain.setTargetAtTime(on ? 0 : 1, this.now, 0.012);
   }
 }
 
