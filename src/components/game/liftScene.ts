@@ -1,6 +1,6 @@
 import { RECKON } from "@/game/rules";
 import type { Load, PitView, PlayerView } from "@/game/types";
-import { drawActor, newActor, newRig, type Act, type Actor, type Rig } from "./body";
+import { drawActor, exitSpin, newActor, newRig, type Act, type Actor, type Rig } from "./body";
 import {
   clamp01, facingToward, freeRect, getPerspectiveScale, glide, lerp, liftProjection, ramp, reducedMotion, worldToScreen,
   type CameraState, type RoomProjection,
@@ -300,6 +300,8 @@ export function newLiftShow() {
       body.x = lerp(from.x, E0.x, back);
       body.y = lerp(lerp(from.y, E0.y, back), E1.y, push);
       body.facing = "UP";
+      const exit = body.look.exit;
+      const calm = exit === "SALUTE" || exit === "FOLDED";
       if (hooked) {
         // No begging. They walk to the edge by themselves and open their arms
         body.walk = t * 0.009;
@@ -308,14 +310,17 @@ export function newLiftShow() {
         body.act = body.walking || t < 200 ? "IDLE" : "GLEE";
         body.tilt = -0.06 * push * (E0.x < 0 ? -1 : 1);
       } else if (t < T.PUSH_AT) {
-        body.act = t < 260 ? "PLEAD" : "FLINCH";
+        // Two of them have made their peace with it; the rest have not
+        body.act = calm ? "EXIT" : t < 260 ? "PLEAD" : "FLINCH";
         body.k = 0.2;
         body.walk = t * 0.011;
         body.walking = back > 0.05 && back < 0.95;
         body.facing = "DOWN";
-        if (body.walking) body.act = "PLEAD";
+        if (calm) body.k = 0;
+        else if (body.walking) body.act = "PLEAD";
       } else {
-        body.act = "TEETER";
+        body.act = calm ? "EXIT" : "TEETER";
+        body.k = 0;
         body.facing = "DOWN";
         body.tilt = Math.sin(push * Math.PI * 1.5) * 0.2;
       }
@@ -323,13 +328,16 @@ export function newLiftShow() {
       const drop = since - T.FALL_AT;
       if (drop > 0) {
         const b = body;
-        const fall = Math.max(0, drop - 90);
-        b.act = hooked ? "GLEE" : "FALL";
+        // Whoever runs gets a moment of thin air for it
+        const fall = Math.max(0, drop - (exit === "RUN" && !hooked ? 430 : 90));
+        b.act = hooked ? "GLEE" : "EXIT";
+        b.k = drop / 1000;
         if (!hooked) b.rig = fallRig;
         b.y = E1.y + ramp(drop, 0, 260) * 16;
         b.z = Math.sin(Math.min(1, drop / 420) * Math.PI) * 30;
         b.tilt = 0;
-        b.spin = (drop / 1000) * (hooked ? 0.35 : 4.6) * (E0.x < 0 ? -1 : 1);
+        const way = E0.x < 0 ? -1 : 1;
+        b.spin = hooked ? way * 0.35 * b.k : exitSpin(exit, b.k, way);
         b.alpha = 1 - ramp(drop, 1500, 1850);
         body = null;
         if (drop < 1850) {

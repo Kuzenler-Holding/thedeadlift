@@ -10,7 +10,15 @@ export type InmateHairStyle =
   | "BALD"
   | "MOHAWK"
   | "SWEPT"
-  | "BEANIE";
+  | "BEANIE"
+  | "DREADS"
+  | "CURLS"
+  | "HOOD"
+  | "HEADSCARF"
+  | "PONYTAIL"
+  | "HORSESHOE"
+  | "CAP"
+  | "BANDAGE";
 
 export type InmateFacialHair =
   | "NONE"
@@ -24,7 +32,11 @@ export type InmateOutfitStyle =
   | "SLEEVELESS_VEST"
   | "ROLLED_SLEEVES"
   | "HENLEY"
-  | "HEAVY_COAT";
+  | "HEAVY_COAT"
+  | "OVERALLS"
+  | "BLANKET"
+  | "STRIPES"
+  | "ROBE";
 
 export type InmateAccessory =
   | "NONE"
@@ -32,11 +44,15 @@ export type InmateAccessory =
   | "EYE_PATCH"
   | "CHEEK_SCAR"
   | "NECK_BANDANA"
-  | "CHEST_PATCH";
+  | "CHEST_PATCH"
+  | "PLASTER"
+  | "TOWEL";
+
+/** How somebody goes over the edge. It hangs on the body they picked, so it never tells what they were. */
+export type InmateExit = "FLAIL" | "SALUTE" | "DIVE" | "BOMB" | "REACH" | "FOLDED" | "SWIM" | "RUN";
 
 export interface InmateAppearance {
   id: string;
-  label: string;
   skinColor: string;
   skinShadow: string;
   hairColor: string;
@@ -46,22 +62,24 @@ export interface InmateAppearance {
   trimColor: string;
   pantsColor: string;
   outfitStyle: InmateOutfitStyle;
+  /** Beanie, cap or headscarf. */
+  hatColor?: string;
   accessory: InmateAccessory;
   build: InmateBuild;
   age: InmateAge;
   heightScale: number;
   taperedTorso: boolean;
+  exit: InmateExit;
 }
 
 /**
- * 12 hand-crafted, diverse, gritty concrete-pit inmate archetypes
+ * Hand-crafted, diverse, gritty concrete-pit inmates, as many as RULES.LOOKS says,
  * spanning ethnicities, ages, genders, builds, and weathered prison styles.
  * Strictly muted L4D2 grindhouse palette (zero neon/cyan/purple).
  */
 export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
   {
     id: "OKAFOR",
-    label: "BROAD · AFRO · VEST",
     skinColor: "#4f3628",
     skinShadow: "#352218",
     hairColor: "#171614",
@@ -76,10 +94,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "VETERAN",
     heightScale: 1.06,
     taperedTorso: false,
+    exit: "SALUTE",
   },
   {
     id: "SATO",
-    label: "SLIM · HIGH BUN · GLASSES",
     skinColor: "#b89a7e",
     skinShadow: "#8d7158",
     hairColor: "#1a1917",
@@ -94,10 +112,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "ADULT",
     heightScale: 0.96,
     taperedTorso: true,
+    exit: "REACH",
   },
   {
     id: "VARGAS",
-    label: "BRAIDS · BANDANA · JACKET",
     skinColor: "#9c7557",
     skinShadow: "#73523a",
     hairColor: "#211b17",
@@ -112,10 +130,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "YOUNG",
     heightScale: 0.98,
     taperedTorso: true,
+    exit: "DIVE",
   },
   {
     id: "KOWALSKI",
-    label: "ELDER · MUSTACHE · COAT",
     skinColor: "#beaa96",
     skinShadow: "#917d6a",
     hairColor: "#9a988f",
@@ -130,10 +148,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "ELDER",
     heightScale: 1.02,
     taperedTorso: false,
+    exit: "FOLDED",
   },
   {
     id: "HARKER",
-    label: "ELDER · SILVER BOB · SCAR",
     skinColor: "#b49c87",
     skinShadow: "#866f5c",
     hairColor: "#a8a59c",
@@ -148,10 +166,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "ELDER",
     heightScale: 0.94,
     taperedTorso: true,
+    exit: "FLAIL",
   },
   {
     id: "MORROW",
-    label: "SWEPT · FULL BEARD · HENLEY",
     skinColor: "#7c573f",
     skinShadow: "#573a28",
     hairColor: "#191714",
@@ -166,10 +184,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "ADULT",
     heightScale: 1.03,
     taperedTorso: false,
+    exit: "SWIM",
   },
   {
     id: "CORTES",
-    label: "SLIM · LONG HAIR · VEST",
     skinColor: "#a68162",
     skinShadow: "#7c5b41",
     hairColor: "#261d17",
@@ -184,10 +202,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "YOUNG",
     heightScale: 0.97,
     taperedTorso: true,
+    exit: "RUN",
   },
   {
     id: "DMITRI",
-    label: "BROAD · BEANIE · BEARD",
     skinColor: "#baa28c",
     skinShadow: "#8c7560",
     hairColor: "#52463a",
@@ -202,10 +220,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "VETERAN",
     heightScale: 1.06,
     taperedTorso: false,
+    exit: "BOMB",
   },
   {
     id: "NILES",
-    label: "BALD · EYE PATCH · VETERAN",
     skinColor: "#614231",
     skinShadow: "#432b1e",
     hairColor: "#292622",
@@ -220,10 +238,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "VETERAN",
     heightScale: 1.01,
     taperedTorso: false,
+    exit: "FOLDED",
   },
   {
     id: "RUIZ",
-    label: "YOUNG · MOHAWK · ROLLED",
     skinColor: "#8f694c",
     skinShadow: "#674933",
     hairColor: "#1a1816",
@@ -238,10 +256,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "YOUNG",
     heightScale: 1.0,
     taperedTorso: false,
+    exit: "DIVE",
   },
   {
     id: "BRENNER",
-    label: "COMPACT · BUZZ · GLASSES",
     skinColor: "#c2ab96",
     skinShadow: "#96806c",
     hairColor: "#4d3e30",
@@ -256,10 +274,10 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "YOUNG",
     heightScale: 0.95,
     taperedTorso: false,
+    exit: "RUN",
   },
   {
     id: "AMARA",
-    label: "BRAIDS · ELDER · HENLEY",
     skinColor: "#573b2c",
     skinShadow: "#3b261b",
     hairColor: "#7e7b73",
@@ -274,6 +292,153 @@ export const INMATE_ARCHETYPES: readonly InmateAppearance[] = [
     age: "ELDER",
     heightScale: 0.99,
     taperedTorso: true,
+    exit: "REACH",
+  },
+  {
+    id: "PETRA",
+    skinColor: "#ad9079",
+    skinShadow: "#816853",
+    hairColor: "#6d685e",
+    hairStyle: "HEADSCARF",
+    facialHair: "NONE",
+    jacketColor: "#6e6a5c",
+    trimColor: "#3f3c33",
+    pantsColor: "#2a2722",
+    outfitStyle: "BLANKET",
+    hatColor: "#83392a",
+    accessory: "NONE",
+    build: "COMPACT",
+    age: "ELDER",
+    heightScale: 0.93,
+    taperedTorso: false,
+    exit: "REACH",
+  },
+  {
+    id: "JONAS",
+    skinColor: "#5b3f2f",
+    skinShadow: "#3e291d",
+    hairColor: "#1d1915",
+    hairStyle: "DREADS",
+    facialHair: "STUBBLE",
+    jacketColor: "#b3ab94",
+    trimColor: "#3b3a33",
+    pantsColor: "#2c2b26",
+    outfitStyle: "STRIPES",
+    accessory: "NONE",
+    build: "SLIM",
+    age: "ADULT",
+    heightScale: 1.08,
+    taperedTorso: false,
+    exit: "SWIM",
+  },
+  {
+    id: "MILO",
+    skinColor: "#b3957c",
+    skinShadow: "#876d57",
+    hairColor: "#2c241d",
+    hairStyle: "HOOD",
+    facialHair: "STUBBLE",
+    jacketColor: "#3f4a3a",
+    trimColor: "#262d23",
+    pantsColor: "#26251f",
+    outfitStyle: "HENLEY",
+    accessory: "NONE",
+    build: "AVERAGE",
+    age: "YOUNG",
+    heightScale: 0.98,
+    taperedTorso: false,
+    exit: "FLAIL",
+  },
+  {
+    id: "ROSA",
+    skinColor: "#94694c",
+    skinShadow: "#6a4833",
+    hairColor: "#2a1b14",
+    hairStyle: "CURLS",
+    facialHair: "NONE",
+    jacketColor: "#a5852f",
+    trimColor: "#4b4a3c",
+    pantsColor: "#4b4a3c",
+    outfitStyle: "OVERALLS",
+    accessory: "NONE",
+    build: "BROAD",
+    age: "ADULT",
+    heightScale: 0.97,
+    taperedTorso: false,
+    exit: "BOMB",
+  },
+  {
+    id: "GRIGOR",
+    skinColor: "#c0a48e",
+    skinShadow: "#927560",
+    hairColor: "#8f8a7e",
+    hairStyle: "HORSESHOE",
+    facialHair: "MUSTACHE",
+    jacketColor: "#7b2f27",
+    trimColor: "#c3baa2",
+    pantsColor: "#35302a",
+    outfitStyle: "ROBE",
+    accessory: "NONE",
+    build: "BROAD",
+    age: "ELDER",
+    heightScale: 1.0,
+    taperedTorso: false,
+    exit: "FOLDED",
+  },
+  {
+    id: "TESS",
+    skinColor: "#c1a78f",
+    skinShadow: "#957a64",
+    hairColor: "#7a4526",
+    hairStyle: "PONYTAIL",
+    facialHair: "NONE",
+    jacketColor: "#8b8f7c",
+    trimColor: "#3d423a",
+    pantsColor: "#3d423a",
+    outfitStyle: "OVERALLS",
+    accessory: "PLASTER",
+    build: "SLIM",
+    age: "YOUNG",
+    heightScale: 0.95,
+    taperedTorso: true,
+    exit: "RUN",
+  },
+  {
+    id: "BOONE",
+    skinColor: "#b8977b",
+    skinShadow: "#8a6c54",
+    hairColor: "#6a4a30",
+    hairStyle: "CAP",
+    facialHair: "FULL_BEARD",
+    jacketColor: "#59402e",
+    trimColor: "#33241a",
+    pantsColor: "#22231f",
+    outfitStyle: "WORK_JACKET",
+    hatColor: "#5f6646",
+    accessory: "NONE",
+    build: "BROAD",
+    age: "VETERAN",
+    heightScale: 1.07,
+    taperedTorso: false,
+    exit: "SALUTE",
+  },
+  {
+    id: "IDRIS",
+    skinColor: "#6d4a36",
+    skinShadow: "#4b3123",
+    hairColor: "#1b1815",
+    hairStyle: "BANDAGE",
+    facialHair: "GOATEE",
+    jacketColor: "#c0b69c",
+    trimColor: "#7c745f",
+    pantsColor: "#2b2a25",
+    outfitStyle: "SLEEVELESS_VEST",
+    accessory: "TOWEL",
+    build: "AVERAGE",
+    age: "ADULT",
+    heightScale: 1.04,
+    taperedTorso: false,
+    exit: "DIVE",
   },
 ] as const;
 
@@ -303,38 +468,4 @@ export function setSavedSelfAppearanceIndex(index: number): void {
   } catch {
     // ignore storage errors
   }
-}
-
-function hashString(input: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return Math.abs(h);
-}
-
-/**
- * Resolves a deterministic, diverse InmateAppearance for any player or bot.
- * Known bot callsigns map to their curated archetype; self honors saved lobby choice.
- */
-export function resolveInmateAppearance(
-  nickname: string,
-  isSelf: boolean,
-  explicitIndex?: number | null
-): InmateAppearance {
-  if (isSelf) {
-    const override =
-      explicitIndex !== undefined ? explicitIndex : getSavedSelfAppearanceIndex();
-    if (override !== null && override >= 0 && override < INMATE_ARCHETYPES.length) {
-      return INMATE_ARCHETYPES[override];
-    }
-  }
-
-  const key = nickname.trim().toUpperCase();
-  const exact = INMATE_ARCHETYPES.find((a) => a.id === key);
-  if (exact) return exact;
-
-  const idx = hashString(key || "INMATE") % INMATE_ARCHETYPES.length;
-  return INMATE_ARCHETYPES[idx];
 }

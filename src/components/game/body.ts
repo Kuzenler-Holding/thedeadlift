@@ -2,7 +2,7 @@ import type { PlayerFacing } from "@/types/game";
 import { clamp01, ease, lerp, ramp, worldToScreen, type RoomProjection } from "./cellPhysics";
 import { drawMorsel } from "./food";
 import type { Grip } from "./hang";
-import type { InmateAppearance } from "./inmateAppearance";
+import type { InmateAppearance, InmateExit } from "./inmateAppearance";
 
 /**
  * People. One skeleton, one arm solver: every pose is "put this hand there", so a hand always
@@ -19,7 +19,9 @@ export type Act =
   | "IDLE" | "EAT" | "PEEK" | "RIDE" | "FORGE" | "WEIGH"
   | "SHOVE" | "FLINCH" | "TEETER" | "VOMIT" | "FALL" | "HANG"
   | "CLIMB" | "HAUL" | "PLANT" | "PEBBLE" | "GLEE" | "BOW"
-  | "SWEAR" | "TALK" | "POINT" | "WAIT" | "PLEAD" | "BUCKLE" | "SHIELD" | "FEAST" | "WAKE" | "SIT" | "LEAN";
+  | "SWEAR" | "TALK" | "POINT" | "WAIT" | "PLEAD" | "BUCKLE" | "SHIELD" | "FEAST" | "WAKE" | "SIT" | "LEAN"
+  /** Over the edge in their own way (`look.exit`). `k` = seconds in the air, 0 = still standing. */
+  | "EXIT";
 
 /** Joints, eased from frame to frame so no pose ever pops. */
 export interface Rig {
@@ -89,9 +91,9 @@ export interface Actor {
 }
 
 const NOBODY: InmateAppearance = {
-  id: "", label: "", skinColor: "#0a0b09", skinShadow: "#050605", hairColor: "#070807", hairStyle: "BUZZ",
+  id: "", skinColor: "#0a0b09", skinShadow: "#050605", hairColor: "#070807", hairStyle: "BUZZ",
   facialHair: "NONE", jacketColor: "#080907", trimColor: "#050605", pantsColor: "#060706",
-  outfitStyle: "HENLEY", accessory: "NONE", build: "AVERAGE", age: "ADULT", heightScale: 1, taperedTorso: false,
+  outfitStyle: "HENLEY", accessory: "NONE", build: "AVERAGE", age: "ADULT", heightScale: 1, taperedTorso: false, exit: "FLAIL",
 };
 
 export function newActor(id: string, name: string, look: InmateAppearance, x: number, y: number): Actor {
@@ -125,6 +127,8 @@ const P = {
   stone: -1,
   /** Laughing with the eyes shut. */
   grin: false,
+  /** Legs in the air: how far apart, how hard they kick, knees up to the chest. */
+  legs: 6, kick: 7, tuck: 0,
 };
 const FIST = 0;
 const PALM = 1;
@@ -174,6 +178,9 @@ function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: numb
   P.stamp = 0;
   P.stone = -1;
   P.grin = false;
+  P.legs = 6;
+  P.kick = 7;
+  P.tuck = 0;
 
   const hip = -25 + P.crouch * 13;
   if (a.walking && !(a.act === "EAT" && (a.k > 0.3 || a.shadow))) {
@@ -339,16 +346,13 @@ function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: numb
       P.snap = 24;
       break;
     }
-    case "FALL": {
-      const a0 = t * 17;
-      put(0, -20 + Math.cos(a0) * 7, -56 + Math.sin(a0) * 17);
-      put(1, 20 + Math.cos(a0 * 1.13 + 2) * 7, -56 + Math.sin(a0 * 1.13 + 2) * 17);
-      P.h0 = P.h1 = PALM;
-      P.mouth = 1;
-      P.stamp = a0;
+    case "FALL":
+      leave("FLAIL", t, sw, hangY, breath);
       P.snap = 60;
       break;
-    }
+    case "EXIT":
+      leave(a.look.exit, t, sw, hangY, breath);
+      break;
     case "HANG": {
       // One hand slips, then the other. Past 1 nothing holds any more.
       const off = Math.max(0, k - 1);
@@ -566,6 +570,100 @@ function poseFor(a: Actor, facing: PlayerFacing, sw: number, t: number, ax: numb
   }
 }
 
+/** Knees stretched, for `P.tuck`. */
+const STRAIGHT = -0.4;
+
+/** Eight ways to leave a lift. */
+function leave(exit: InmateExit, t: number, sw: number, hangY: number, breath: number): void {
+  P.snap = 40;
+  P.mouth = 1;
+  switch (exit) {
+    case "SALUTE":
+      // At attention, all the way down
+      put(0, -sw - 0.8, hangY);
+      put(1, 10, -66);
+      P.h1 = PALM;
+      P.hunch -= 2;
+      P.legs = 2.6;
+      P.tuck = STRAIGHT;
+      P.kick = P.mouth = 0;
+      break;
+    case "DIVE":
+      put(0, -5, -92);
+      put(1, 5, -92);
+      P.h0 = P.h1 = PALM;
+      P.legs = 2.4;
+      P.tuck = STRAIGHT;
+      P.kick = P.mouth = P.eyes = 0;
+      break;
+    case "BOMB":
+      put(0, -9, -22);
+      put(1, 9, -20);
+      P.hunch += 9;
+      P.legs = 6.5;
+      P.kick = P.eyes = 0;
+      P.tuck = 1;
+      P.mouth = 0.3;
+      break;
+    case "REACH":
+      // Both hands for anybody who changes their mind
+      put(0, -15 + Math.sin(t * 13) * 2, -86);
+      put(1, 15 + Math.sin(t * 11) * 2, -88);
+      P.h0 = P.h1 = PALM;
+      P.headY = -2;
+      P.kick = 3;
+      P.stamp = t * 8;
+      break;
+    case "FOLDED":
+      put(0, 6, -41 + breath * 0.5);
+      put(1, -6, -38 + breath * 0.5);
+      P.legs = 3;
+      P.tuck = STRAIGHT;
+      P.kick = P.mouth = P.eyes = 0;
+      break;
+    case "SWIM": {
+      const a0 = t * 9;
+      put(0, -9 + Math.cos(a0) * 7, -58 - Math.sin(a0) * 27);
+      put(1, 9 + Math.cos(a0) * 7, -58 + Math.sin(a0) * 27);
+      P.h0 = P.h1 = PALM;
+      P.legs = 4;
+      P.kick = 5;
+      P.stamp = t * 17;
+      break;
+    }
+    case "RUN": {
+      const s = Math.sin(t * 22);
+      put(0, -sw - 1, -37 + s * 11);
+      put(1, sw + 1, -37 - s * 11);
+      P.legs = 3;
+      P.kick = 10;
+      P.stamp = t * 22;
+      break;
+    }
+    case "FLAIL": {
+      const a0 = t * 17;
+      put(0, -20 + Math.cos(a0) * 7, -56 + Math.sin(a0) * 17);
+      put(1, 20 + Math.cos(a0 * 1.13 + 2) * 7, -56 + Math.sin(a0 * 1.13 + 2) * 17);
+      P.h0 = P.h1 = PALM;
+      P.stamp = a0;
+      break;
+    }
+  }
+}
+
+/** Radians the body has turned after `s` seconds in the air, toward `way` (-1 or 1). */
+export function exitSpin(exit: InmateExit, s: number, way: number): number {
+  switch (exit) {
+    case "FLAIL": return way * 4.6 * s;
+    case "BOMB": return way * 8.5 * s;
+    case "DIVE": return way * Math.PI * ramp(s, 0.05, 0.75);
+    case "SWIM": return way * 1.35 * ramp(s, 0, 0.45);
+    case "FOLDED": return way * 0.55 * s;
+    case "SALUTE": return way * 0.1 * s;
+    default: return Math.sin(s * 5) * 0.12;
+  }
+}
+
 /**
  * Elbow of a two-bone arm (or knee of a leg). Of the two ways a joint can fold it takes the one
  * lying further toward (ox, oy); a hand out of reach stretches the arm a little, then stops.
@@ -697,7 +795,11 @@ function arm(
   const bare = app.outfitStyle === "SLEEVELESS_VEST";
   const rolled = app.outfitStyle === "ROLLED_SLEEVES";
   const sleeve = bare ? app.skinColor : app.jacketColor;
-  limb(c, sx, sy, ex, ey, hx, hy, bare ? 5.4 : 6.6, sleeve);
+  if (app.outfitStyle === "BLANKET") {
+    // The cloth hangs over the arm as far as the elbow
+    limb(c, sx, sy, ex, ey, hx, hy, 5.2, app.trimColor);
+    limb(c, sx, sy, (sx + ex) / 2, (sy + ey) / 2, ex, ey, 9.4, app.jacketColor);
+  } else limb(c, sx, sy, ex, ey, hx, hy, bare ? 5.4 : 6.6, sleeve);
   const dx = hx - ex;
   const dy = hy - ey;
   const d = Math.hypot(dx, dy) || 1;
@@ -706,6 +808,16 @@ function arm(
   if (!bare && pass === "PAINT" && !dark) {
     if (rolled) limb(c, ex + ux * 3, ey + uy * 3, ex + ux * 5, ey + uy * 5, hx, hy, 4.6, app.skinColor);
     else stitch(c, hx - ux * 4.4, hy - uy * 4.4, hx - ux * 2.6, hy - uy * 2.6, app.trimColor, 6.8);
+    if (app.outfitStyle === "STRIPES") {
+      for (const k of [0.4, 0.85]) {
+        const nx = -(ey - sy) / ARM;
+        const ny = (ex - sx) / ARM;
+        const px = sx + (ex - sx) * k;
+        const py = sy + (ey - sy) * k;
+        stitch(c, px - nx * 2.2, py - ny * 2.2, px + nx * 2.2, py + ny * 2.2, app.trimColor, 2.1);
+      }
+      stitch(c, ex + ux * 7 + uy * 2.2, ey + uy * 7 - ux * 2.2, ex + ux * 7 - uy * 2.2, ey + uy * 7 + ux * 2.2, app.trimColor, 2.1);
+    }
     // A crease of light along the sleeve
     stitch(c, sx, sy - 1.6, ex, ey - 1.6, "rgba(228,224,211,0.11)", 1.8);
   }
@@ -744,13 +856,14 @@ function pebble(c: Ctx, x: number, y: number, r: number): void {
   c.fill();
 }
 
-function torso(c: Ctx, app: InmateAppearance, facing: PlayerFacing, sw: number, top: number, hip: number, girth: number): void {
+function torsoPath(c: Ctx, app: InmateAppearance, facing: PlayerFacing, sw: number, top: number, hip: number, girth: number): void {
   const f = facing === "LEFT" ? -1 : facing === "RIGHT" ? 1 : 0;
   const w = f ? sw * 0.8 : sw;
-  const coat = app.outfitStyle === "HEAVY_COAT";
+  const robe = app.outfitStyle === "ROBE";
+  const coat = app.outfitStyle === "HEAVY_COAT" || robe;
   const waist = w * (app.taperedTorso ? 0.78 : 0.93) * Math.min(1.12, girth);
   const hem = waist + (coat ? 3.4 : 0.6);
-  const end = hip + (coat ? 9 : 4);
+  const end = hip + (robe ? 13 : coat ? 9 : 4);
   const belly = Math.max(0, girth - 1) * 30;
   const sunk = Math.max(0, 1 - girth) * 16;
   c.beginPath();
@@ -764,12 +877,72 @@ function torso(c: Ctx, app: InmateAppearance, facing: PlayerFacing, sw: number, 
   c.lineTo(-waist, hip);
   c.quadraticCurveTo(-w * 0.98 - (f > 0 ? 0 : belly) + (f > 0 ? 0 : sunk), (top + hip) / 2 + 5, -w, top + 8);
   c.closePath();
+}
+
+function torso(c: Ctx, app: InmateAppearance, facing: PlayerFacing, sw: number, top: number, hip: number, girth: number): void {
+  torsoPath(c, app, facing, sw, top, hip, girth);
+  const blanket = app.outfitStyle === "BLANKET";
+  finish(c, blanket ? app.trimColor : app.jacketColor, 1.3);
+  if (!blanket) return;
+  // An old army blanket with a hole for the head
+  const w = (facing === "LEFT" || facing === "RIGHT" ? sw * 0.8 : sw) * Math.max(1, girth);
+  const hem = top + 24;
+  c.beginPath();
+  c.moveTo(-6, top - 1.6);
+  c.quadraticCurveTo(-w - 2, top + 1, -w - 4.6, hem);
+  for (let i = 1; i <= 8; i++) c.lineTo(-w - 4.6 + ((w + 4.6) * i) / 4, hem + (i % 2 ? 3.4 : 0));
+  c.quadraticCurveTo(w + 2, top + 1, 6, top - 1.6);
+  c.closePath();
   finish(c, app.jacketColor, 1.3);
 }
 
 function clothes(c: Ctx, app: InmateAppearance, facing: PlayerFacing, sw: number, top: number, hip: number, a: Actor): void {
   const f = facing === "LEFT" ? -1 : facing === "RIGHT" ? 1 : 0;
   const mid = f * 5;
+  const wear = app.outfitStyle;
+  if (wear === "STRIPES" || wear === "OVERALLS") {
+    c.save();
+    torsoPath(c, app, facing, f ? sw / 0.8 : sw, top, hip, a.girth);
+    c.clip();
+    c.fillStyle = app.trimColor;
+    if (wear === "STRIPES") for (let y = top + 4; y < hip + 5; y += 5.4) c.fillRect(-sw * 1.6, y, sw * 3.2, 2.5);
+    else {
+      const bib = facing === "UP" ? 0.4 : 0.6;
+      c.fillRect(mid - sw * bib, top + 11.5, sw * bib * 2, 12);
+      c.fillRect(-sw * 1.6, hip - 6.5, sw * 3.2, 12);
+    }
+    c.restore();
+    if (wear === "OVERALLS") {
+      const cross = facing === "UP" ? -0.3 : 0.48;
+      for (const s of [-1, 1]) {
+        stitch(c, mid + s * sw * 0.52, top + 0.8, mid + s * sw * cross, top + 13, app.trimColor, 3.4);
+        if (facing !== "UP") dab(c, mid + s * sw * 0.46, top + 13, 1.2, 1.2, "#c8b98a");
+      }
+      if (facing !== "UP") stitch(c, mid - sw * 0.24, top + 17, mid + sw * 0.24, top + 17, "rgba(12,13,11,0.55)", 1.2);
+    }
+  } else if (wear === "BLANKET") {
+    const at = (y: number, color: string, w: number) => stitch(c, -sw - (y - 10) * 0.2, top + y, sw + (y - 10) * 0.2, top + y, color, w);
+    at(15, "#83392a", 2.4);
+    at(19.5, "rgba(222,216,196,0.4)", 1.3);
+  } else if (wear === "ROBE") {
+    if (facing !== "UP") {
+      c.beginPath();
+      c.moveTo(mid - 6.5, top - 0.4);
+      c.lineTo(mid, top + 18);
+      c.lineTo(mid + 6.5, top - 0.4);
+      c.closePath();
+      c.fillStyle = app.trimColor;
+      c.fill();
+      stitch(c, mid - 7, top, mid, top + 18, "rgba(20,8,6,0.55)", 2.2);
+      stitch(c, mid + 7, top, mid, top + 18, "rgba(20,8,6,0.55)", 2.2);
+      stitch(c, mid, top + 18, mid + 1, hip + 11, "rgba(12,13,11,0.55)", 1.2);
+    }
+    stitch(c, -sw * 0.86, hip - 3, sw * 0.86, hip - 3, "#431611", 3);
+    if (facing !== "UP") {
+      stitch(c, mid + 1, hip - 2, mid + 4, hip + 7, "#431611", 2);
+      stitch(c, mid, hip - 2, mid - 2.4, hip + 5, "#431611", 2);
+    }
+  }
   if (facing !== "UP") {
     if (app.outfitStyle === "HEAVY_COAT") {
       c.beginPath();
@@ -793,12 +966,12 @@ function clothes(c: Ctx, app: InmateAppearance, facing: PlayerFacing, sw: number
     } else if (app.outfitStyle === "SLEEVELESS_VEST") {
       stitch(c, mid - 5, top, mid - 3, top + 8, app.trimColor, 2);
       stitch(c, mid + 5, top, mid + 3, top + 8, app.trimColor, 2);
-    } else stitch(c, mid, top, mid, hip + 2, "rgba(12,13,11,0.35)", 1.1);
+    } else if (wear === "ROLLED_SLEEVES") stitch(c, mid, top, mid, hip + 2, "rgba(12,13,11,0.35)", 1.1);
     if (app.accessory === "CHEST_PATCH") {
       stitch(c, mid + sw * 0.2, top + 13, mid + sw * 0.2 + 7, top + 13, "#d8d4c5", 5);
       stitch(c, mid + sw * 0.2 + 1, top + 13, mid + sw * 0.2 + 6, top + 13, "#161814", 1.3);
     }
-  } else {
+  } else if (wear !== "BLANKET" && wear !== "OVERALLS") {
     // Stencilled number, worn off the back
     stitch(c, -5.5, top + 13, 5.5, top + 13, "rgba(222,216,196,0.34)", 7);
     stitch(c, -2.4, top + 11, -2.4, top + 15, app.jacketColor, 1.5);
@@ -812,6 +985,14 @@ function clothes(c: Ctx, app: InmateAppearance, facing: PlayerFacing, sw: number
     c.closePath();
     c.fillStyle = "#8a3524";
     c.fill();
+  }
+  if (app.accessory === "TOWEL") {
+    if (facing === "UP") stitch(c, -7, top + 1.4, 7, top + 1.4, "#d3ccb6", 5.4);
+    else
+      for (const s of [-1, 1]) {
+        stitch(c, mid + s * 6.2, top + 0.6, mid + s * 7, top + 16, "#d3ccb6", 5);
+        stitch(c, mid + s * 7 - 1.4, top + 13.6, mid + s * 7 + 1.4, top + 13.6, "#83392a", 1.4);
+      }
   }
   // The side away from the light, and an edge of light on the other
   const s = a.light >= 0 ? -1 : 1;
@@ -884,7 +1065,11 @@ function face(c: Ctx, app: InmateAppearance, fx: number, y: number, r: number): 
   } else if (app.facialHair === "MUSTACHE") {
     dab(c, fx - 2.2, y + 4.3, 3, 1.5, app.hairColor, 0.25);
     dab(c, fx + 2.2, y + 4.3, 3, 1.5, app.hairColor, -0.25);
-  } else if (app.facialHair === "GOATEE") dab(c, fx, y + 7.4, 3.2, 3, app.hairColor);
+  } else if (app.facialHair === "GOATEE") {
+    // Lip and chin, with a mouth between them
+    stitch(c, fx - 3, y + 4.2, fx + 3.2, y + 4.2, app.hairColor, 1.3);
+    dab(c, fx, y + 8.8, 2.7, 1.8, app.hairColor);
+  }
   else if (app.facialHair === "STUBBLE") {
     c.beginPath();
     c.arc(fx * 0.5, y + 1.4, r * 0.9, 0.12 * Math.PI, 0.88 * Math.PI);
@@ -905,15 +1090,20 @@ function face(c: Ctx, app: InmateAppearance, fx: number, y: number, r: number): 
     dab(c, fx + 3.5, eyeY, 3, 2.7, "#12120f");
   } else if (app.accessory === "CHEEK_SCAR") {
     stitch(c, fx + 2.4, eyeY + 2, fx + 5.8, eyeY + 6, "#7a2c24", 1.3);
+  } else if (app.accessory === "PLASTER") {
+    stitch(c, fx - 2.6, eyeY + 2.2, fx + 3.2, eyeY + 1.6, "#dccfae", 2.6);
+    stitch(c, fx + 0.3, eyeY + 1.6, fx + 0.4, eyeY + 2.2, "#8d7f60", 1.2);
   }
 }
 
-/** Ten silhouettes that must still differ at 13 pixels. */
+const COVERS_EARS = new Set<InmateAppearance["hairStyle"]>(["BOB", "AFRO", "CURLS", "DREADS", "HOOD", "HEADSCARF"]);
+
+/** Silhouettes that must still differ at 13 pixels. */
 function hair(c: Ctx, app: InmateAppearance, facing: PlayerFacing, y: number, r: number, front: boolean): void {
   const back = facing === "UP";
   const f = facing === "LEFT" ? -1 : facing === "RIGHT" ? 1 : 0;
   const col = app.hairColor;
-  const cap = (k: number, lift: number, from = 1, to = 2) => {
+  const cap = (k: number, lift: number, from = 1, to = 2, ink = 1) => {
     c.beginPath();
     if (back) c.arc(0, y - 1, r * k, 0, TAU);
     else {
@@ -922,9 +1112,18 @@ function hair(c: Ctx, app: InmateAppearance, facing: PlayerFacing, y: number, r:
       c.quadraticCurveTo(r * 0.5 + f * 2, y - lift - 4.6, f * 3, y - lift - 4);
       c.quadraticCurveTo(-r * 0.5 + f * 2, y - lift - 4.6, -f * 1.4 - r * k * 0.98, y - lift + 0.4);
     }
-    finish(c, col, 1);
+    finish(c, col, ink);
+  };
+  /** Cloth around the face, open at the chin. */
+  const frame = (out: number, open: number, from: number, cloth: string) => {
+    c.beginPath();
+    c.arc(-f * 1.2, y - 0.6, r * out, from * Math.PI, (3 - from) * Math.PI);
+    c.arc(f * 2.2, y + 0.9, r * open, (3 - from) * Math.PI, from * Math.PI, true);
+    c.closePath();
+    finish(c, cloth, 1);
   };
   if (!front) {
+    if (app.hairStyle === "HOOD" && !back) disc(c, -f * 1.4, y + 1.4, r * 1.3, r * 1.3, app.trimColor, 1);
     // Behind the shoulders
     if (app.hairStyle === "LONG" && !back) {
       c.beginPath();
@@ -995,6 +1194,111 @@ function hair(c: Ctx, app: InmateAppearance, facing: PlayerFacing, y: number, r:
     case "BUZZ":
       cap(1.0, 3, 1.04, 1.96);
       break;
+    case "DREADS":
+      if (back) for (let i = -2; i <= 2; i++) limb(c, i * 3.9, y, i * 4.2, y + 9, i * 4, y + 19 - Math.abs(i) * 2, 3.4, col);
+      else if (f) for (let i = 2; i >= 0; i--) limb(c, -f * (0.5 + i * 3.8), y - 3, -f * (1.6 + i * 4), y + 6, -f * (1.2 + i * 4), y + 16 - i, 3.4, col);
+      else
+        for (const s of [-1, 1])
+          for (let i = 1; i >= 0; i--) limb(c, s * (r - 1.6 + i * 2), y - 3, s * (r + i * 3), y + 6, s * (r - 0.8 + i * 3), y + 17 - i * 5, 3.3, col);
+      cap(1.1, 2.4, 0.94, 2.06);
+      break;
+    case "CURLS": {
+      const n = back ? 9 : 8;
+      for (const ink of [1.8, 0])
+        for (let i = 0; i < n; i++) {
+          const a = back ? (i / n) * TAU : (0.8 + (i / (n - 1)) * 1.4) * Math.PI;
+          const x = -f * 1.6 + Math.cos(a) * r * 1.1;
+          const v = y - 1.4 + Math.sin(a) * r * 1.12;
+          if (ink) disc(c, x, v, 4.9, 4.7, col, ink);
+          else dab(c, x, v, 4.7, 4.5, col);
+        }
+      if (back) disc(c, 0, y - 1, r * 1.1, r * 1.1, col, 0);
+      else cap(1.06, 2.2, 1, 2, 0);
+      break;
+    }
+    case "HOOD":
+      if (back) {
+        disc(c, 0, y, r * 1.3, r * 1.34, app.jacketColor, 1);
+        stitch(c, 0, y - r * 1.2, 0, y + r * 0.9, "rgba(12,13,11,0.4)", 1.1);
+        break;
+      }
+      cap(1.0, 3, 1.04, 1.96);
+      frame(1.34, 0.96, 0.7, app.jacketColor);
+      stitch(c, -4 + f * 2, y + r * 1.16, -4.6 + f * 2, y + r * 1.16 + 8, "#c8c3b4", 1.1);
+      stitch(c, 4 + f * 2, y + r * 1.16, 4.6 + f * 2, y + r * 1.16 + 6, "#c8c3b4", 1.1);
+      break;
+    case "HEADSCARF": {
+      const cloth = app.hatColor ?? app.trimColor;
+      if (back) {
+        c.beginPath();
+        c.arc(0, y - 0.6, r * 1.16, 0.9 * Math.PI, 2.1 * Math.PI);
+        c.lineTo(0, y + 20);
+        c.closePath();
+        finish(c, cloth, 1);
+      } else {
+        cap(1.0, 3, 1.04, 1.96);
+        frame(1.17, 0.9, 0.62, cloth);
+        limb(c, f * 2, y + r * 1.04, f * 2 - 2, y + r + 3.4, f * 2 - 3.4, y + r + 6.4, 2.6, cloth);
+        limb(c, f * 2, y + r * 1.04, f * 2 + 2, y + r + 3, f * 2 + 3.8, y + r + 5.4, 2.6, cloth);
+        disc(c, f * 2, y + r * 1.04, 2.5, 2.2, cloth, 1);
+      }
+      for (const [x, v] of [[-6.2, -7], [0, -10.2], [6.2, -7]]) dab(c, x - f, y + v, 0.9, 0.9, "rgba(228,224,211,0.7)");
+      break;
+    }
+    case "PONYTAIL":
+      if (back) {
+        cap(1.07, 2);
+        limb(c, 0, y - 6, 2, y + 5, 0.6, y + 17, 5, col);
+      } else {
+        const s = f ? -f : 1;
+        limb(c, s * (r - 3), y - 7.5, s * (r + 5), y - 3.4, s * (r + 4.2), y + 10, 4.6, col);
+        stitch(c, s * (r - 0.8), y - 9, s * (r + 1.6), y - 5, "#a5512f", 2);
+        cap(1.07, 2);
+      }
+      if (back) stitch(c, -2.4, y - 5, 2.6, y - 5, "#a5512f", 2);
+      break;
+    case "HORSESHOE":
+      if (back) {
+        c.beginPath();
+        c.arc(0, y, r * 1.07, -0.02 * Math.PI, 1.02 * Math.PI);
+        c.quadraticCurveTo(0, y - 3, r * 1.07, y);
+        c.closePath();
+        finish(c, col, 1);
+      } else if (f) disc(c, -f * r * 0.62, y + 0.4, 4.4, 5.2, col, 1);
+      else for (const s of [-1, 1]) disc(c, s * (r + 0.4), y - 1.4, 3, 4.4, col, 1);
+      dab(c, -2.8, y - 6, 3.6, 2, "rgba(240,234,214,0.34)", -0.35);
+      break;
+    case "CAP": {
+      const cloth = app.hatColor ?? app.trimColor;
+      if (!back && !f) for (const s of [-1, 1]) dab(c, s * (r - 0.9), y - 1.4, 1.5, 3, col);
+      c.beginPath();
+      c.moveTo(-r * 1.08, y - 2.8);
+      c.quadraticCurveTo(-r * 1.08, y - r * 1.38, 0, y - r * 1.42);
+      c.quadraticCurveTo(r * 1.08, y - r * 1.38, r * 1.08, y - 2.8);
+      c.closePath();
+      finish(c, cloth, 1);
+      stitch(c, 0, y - r * 1.36, f * 3, y - 4.6, "rgba(12,13,11,0.35)", 1);
+      if (back) {
+        dab(c, 0, y - 3.8, 3.8, 2.6, col);
+        stitch(c, -4, y - 2.6, 4, y - 2.6, "#c8b98a", 1.3);
+      } else disc(c, f * (r + 1.2), y - 3, f ? 8 : r * 1.02, f ? 2 : 2.9, "#454b33", 1, f * 0.1);
+      break;
+    }
+    case "BANDAGE": {
+      cap(1.0, 3, 1.04, 1.96);
+      const s = f || 1;
+      limb(c, -s * (r - 0.6), y - 3.4, -s * (r + 3), y, -s * (r + 2.4), y + 5, 2.4, "#c3baa0");
+      c.beginPath();
+      c.moveTo(-r * 1.05, y - 2);
+      c.quadraticCurveTo(0, y - 5.6, r * 1.05, y - 4.4);
+      c.lineTo(r * 0.92, y - 9.2);
+      c.quadraticCurveTo(0, y - 10.6, -r * 1.0, y - 7);
+      c.closePath();
+      finish(c, "#d0c8b0", 1);
+      stitch(c, -r * 0.94, y - 4.6, r * 0.92, y - 6.8, "rgba(70,60,44,0.4)", 0.9);
+      if (!back) dab(c, 4.4 - f * 2, y - 7, 2.7, 1.8, "#7a2c24", -0.1);
+      break;
+    }
     default:
       cap(1.09, 2.4, 0.95, 2.05);
       if (!back) {
@@ -1013,7 +1317,7 @@ function paintBody(c: Ctx, a: Actor, app: InmateAppearance, facing: PlayerFacing
   const f = facing === "LEFT" ? -1 : facing === "RIGHT" ? 1 : 0;
   const side = f !== 0;
   const hip = -25 + rig.crouch * 13;
-  const air = a.act === "FALL" || a.pit !== null;
+  const air = a.act === "FALL" || (a.act === "EXIT" && a.k > 0) || a.pit !== null;
 
   /* legs */
   const swing = a.walking ? Math.sin(a.walk) : 0;
@@ -1025,9 +1329,9 @@ function paintBody(c: Ctx, a: Actor, app: InmateAppearance, facing: PlayerFacing
       if (side) fx = s * swing * 9.5;
       fy = -Math.max(0, s * (side ? Math.cos(a.walk) : swing)) * (side ? 4 : 5);
     } else if (air) {
-      const kick = a.pit ? 3 + P.wide * 0.7 : 7;
-      fx = s * 6 + Math.cos(P.stamp + s * 1.4) * kick;
-      fy = -3 + Math.sin(P.stamp * 1.2 + s) * kick * 0.85;
+      const kick = a.pit ? 3 + P.wide * 0.7 : P.kick;
+      fx = s * P.legs + Math.cos(P.stamp + s * 1.4) * kick;
+      fy = -3 - P.tuck * 13 + Math.sin(P.stamp * 1.2 + s) * kick * 0.85;
     }
     solve(s * (side ? 2 : sw * 0.36), hip + 1, fx, fy - 3, 11.2, 1.2, side ? f : s, 0);
     limb(c, s * (side ? 2 : sw * 0.36), hip + 1, J.ex, J.ey, J.hx, J.hy, 7, app.pantsColor);
@@ -1078,7 +1382,7 @@ function paintBody(c: Ctx, a: Actor, app: InmateAppearance, facing: PlayerFacing
   if (pass === "PAINT" && !dark) clothes(c, app, facing, side ? sw * 0.8 : sw, top, hip, a);
   c.translate(headX, 0);
   // Ears, skull, jaw
-  if (!side && app.hairStyle !== "BOB" && app.hairStyle !== "AFRO") {
+  if (!side && !COVERS_EARS.has(app.hairStyle)) {
     disc(c, -r + 0.2, headY + 1, 2.2, 2.8, app.skinColor, 1);
     disc(c, r - 0.2, headY + 1, 2.2, 2.8, app.skinColor, 1);
   }

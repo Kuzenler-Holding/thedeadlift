@@ -9,6 +9,8 @@ export const RULES = {
   MAX_DAYS: 5,
   /** Levels the lift must climb to reach the surface. */
   SURFACE: 9,
+  /** Bodies to choose from (src/components/game/inmateAppearance.ts). */
+  LOOKS: 20,
   /** Light enough and nobody thrown. */
   CLIMB_LIGHT: 2,
   /** Too heavy and nobody thrown: it crawls, and everyone bleeds for it. */

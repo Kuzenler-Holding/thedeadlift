@@ -201,7 +201,12 @@ function You({ view, act, onTyping, layout }: { view: PitView; act: PitSession["
 
   const cycle = (by: number) => {
     pitAudio.playClick();
-    const next = (look + by + INMATE_ARCHETYPES.length) % INMATE_ARCHETYPES.length;
+    // Straight past whoever is taken: the pit would only push us back to where we were
+    const taken = new Set(view.players.filter((p) => !p.bot && p.id !== view.me.id).map((p) => p.look));
+    const n = INMATE_ARCHETYPES.length;
+    let next = look;
+    do next = (next + by + n) % n;
+    while (taken.has(next));
     setSavedSelfAppearanceIndex(next);
     act({ type: "LOOK", look: next });
   };

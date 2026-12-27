@@ -57,8 +57,6 @@ const NICKNAMES = [
   "GHOST", "PICKLE", "KNUCKLES", "TOOTH", "PEANUT", "DOC", "SPIDER", "TINY",
 ] as const;
 
-const LOOKS = 12;
-
 /** Message shown to the player who tried it. */
 export class RuleError extends Error {}
 
@@ -155,7 +153,7 @@ function newPlayer(id: string, name: string, session: string, look: number, bot:
   return {
     id, name, session, bot,
     away: false,
-    look: Math.max(0, Math.min(LOOKS - 1, Math.floor(look) || 0)),
+    look: Math.max(0, Math.min(RULES.LOOKS - 1, Math.floor(look) || 0)),
     role: "INMATE", job: "NONE", cover: null,
     alive: true,
     life: RULES.LIFE_START,
@@ -180,8 +178,8 @@ function newPlayer(id: string, name: string, session: string, look: number, bot:
 /** The wanted look, or the next one no human wears yet. */
 function freeLook(s: GameState, want: number): number {
   const taken = new Set(s.players.filter((p) => !p.bot).map((p) => p.look));
-  const first = Math.max(0, Math.min(LOOKS - 1, Math.floor(want) || 0));
-  for (let i = 0; i < LOOKS; i++) if (!taken.has((first + i) % LOOKS)) return (first + i) % LOOKS;
+  const first = Math.max(0, Math.min(RULES.LOOKS - 1, Math.floor(want) || 0));
+  for (let i = 0; i < RULES.LOOKS; i++) if (!taken.has((first + i) % RULES.LOOKS)) return (first + i) % RULES.LOOKS;
   return first;
 }
 
@@ -252,7 +250,7 @@ function syncBots(s: GameState): void {
   const usedLooks = new Set([...humans, ...bots].map((p) => p.look));
   while (bots.length < want) {
     const name = shuffle(s, BOT_NAMES.filter((n) => !usedNames.has(n)))[0] ?? `INMATE ${bots.length}`;
-    const look = shuffle(s, Array.from({ length: 12 }, (_, i) => i).filter((i) => !usedLooks.has(i)))[0] ?? 0;
+    const look = shuffle(s, Array.from({ length: RULES.LOOKS }, (_, i) => i).filter((i) => !usedLooks.has(i)))[0] ?? 0;
     const b = newPlayer(`p${++s.seq}`, name, "", look, true);
     b.brain = newBrain(s);
     usedNames.add(name);

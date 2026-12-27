@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   advance, alive, applyAction, byId, comeBack, createGame, joinGame, leaveGame, loadOf, nextWake, slabFloor, weigh, whereIs,
 } from "@/game/engine";
+import { INMATE_ARCHETYPES } from "@/components/game/inmateAppearance";
 import { INMATE_JOBS, RULES, gluttonCount, inHole, jobCount, rosterFor } from "@/game/rules";
 import { viewFor } from "@/game/view";
 import { startBots } from "../playOut";
@@ -23,6 +24,15 @@ describe("lobby", () => {
   });
   test("Turkish names survive", () => {
     expect(joinGame(lobby(1), { name: "Çağrı", session: "q", look: 0, now: 0 }).name).toBe("ÇAĞRI");
+  });
+});
+
+describe("looks", () => {
+  test("there is a body for every look the rules allow, and bots wear all of them", () => {
+    expect(INMATE_ARCHETYPES).toHaveLength(RULES.LOOKS);
+    expect(new Set(INMATE_ARCHETYPES.map((a) => a.id)).size).toBe(RULES.LOOKS);
+    const worn = new Set(Array.from({ length: 60 }, (_, seed) => startBots(8, seed + 1).players.map((p) => p.look)).flat());
+    expect(worn.size).toBeGreaterThan(RULES.LOOKS - 2);
   });
 });
 
@@ -503,7 +513,7 @@ describe("whole matches", () => {
     const s = lobby(1);
     const looks = [-5.5, NaN, 0, 0, 99].map((look, i) => joinGame(s, { name: `X${i}`, session: `x${i}`, look, now: 0 }).look);
     expect(new Set([0, ...looks]).size).toBe(6);
-    expect(looks.every((l) => Number.isInteger(l) && l >= 0 && l < 12)).toBe(true);
+    expect(looks.every((l) => Number.isInteger(l) && l >= 0 && l < RULES.LOOKS)).toBe(true);
   });
 });
 
