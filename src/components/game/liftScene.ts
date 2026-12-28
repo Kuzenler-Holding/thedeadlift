@@ -13,7 +13,8 @@ import {
 import { drawTags, type Box, type Tag } from "./overlay";
 import { glowAt, type Ctx } from "./paint";
 import type { Particles } from "./particles";
-import { HANG, cableSide, drawCandles, drawMasts, drawScale, hanging, type Strain } from "./tableArt";
+import { HANG, cableSide, hanging, type Strain } from "./rigging";
+import { drawCandles, drawScale } from "./tableArt";
 
 /** The evening: oaths, fingers, last words, the edge, and what the lift does about it. */
 
@@ -198,11 +199,8 @@ export function newLiftShow() {
       const rise = clamp01(t / T.LOCK_AT);
       const depth = 3200 * (1 - rise) ** 1.7;
       sunk(ctx, proj, depth, () => {
+        rolled(ctx, proj, (flat) => drawUnfolding(ctx, flat, dpr, view.platesToday, open));
         drawLiftCables(ctx, proj, cables, clock, "ALL", open, 2.4 * (1 + depth / 900));
-        rolled(ctx, proj, (flat) => {
-          drawUnfolding(ctx, flat, dpr, view.platesToday, open);
-          drawMasts(ctx, flat, open, cables.count - cables.snapped);
-        });
         const m = worldToScreen(0, 0, proj);
         glowAt(ctx, m.x, m.y, 300 * k, "WARM", 0.3);
       });
@@ -320,8 +318,6 @@ export function newLiftShow() {
         drawActor(ctx, proj, a, { time: clock, ring: a.isSelf ? "rgba(184,201,74,0.8)" : a.id === q.selectedId ? AMBER : null, rim: LIFT_LIGHT });
       };
       for (const a of list) if (a.y < -14) one(a);
-      const whole = extra && extra.dropped > 0 ? 0 : cables.count - cables.snapped;
-      rolled(ctx, proj, (flat) => drawMasts(ctx, flat, 1, whole));
       if (extra && extra.dropped > 0) drawLiftCables(ctx, proj, { ...cables, snapped: cables.count, breaking: null }, clock, "STUBS");
       else drawLiftCables(ctx, proj, cables, clock);
       for (const a of list) if (a.y >= -14) one(a);
@@ -636,10 +632,7 @@ export function newLiftShow() {
     drawDawn(ctx, q.w, q.h, f, proj);
     // It made it up here on whatever rope was left
     const lift: RoomProjection = { ...proj, cy: proj.cy + rise * 120 * base, tilt: hanging(q.view.snapped, q.view.cables) * 0.75 };
-    rolled(ctx, lift, (flat) => {
-      drawDeck(ctx, flat, q.dpr, q.view.platesToday);
-      drawMasts(ctx, flat, 1, q.view.cables - q.view.snapped);
-    });
+    rolled(ctx, lift, (flat) => drawDeck(ctx, flat, q.dpr, q.view.platesToday));
     drawLiftCables(ctx, lift, { count: q.view.cables, snapped: q.view.snapped, strain: 0, breaking: null }, q.clock);
     const list = q.actors;
     list.forEach((a, i) => {

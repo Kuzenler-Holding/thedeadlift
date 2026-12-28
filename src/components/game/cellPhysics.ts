@@ -93,14 +93,14 @@ export function rolled(ctx: CanvasRenderingContext2D, proj: RoomProjection, pain
   paint({ ...proj, tilt: 0 });
   ctx.restore();
 }
-/** Where a point of such a thing is on the screen. */
-export function bolted(wx: number, wy: number, proj: RoomProjection, wz: number): ScreenPoint {
-  const p = worldToScreen(wx, wy, { ...proj, tilt: 0 }, wz);
+
+/** Where a point of that level picture ends up on the screen. */
+export function roll<T extends { x: number; y: number }>(p: T, proj: RoomProjection): T {
   if (!proj.tilt) return p;
   const m = worldToScreen(0, 0, proj);
   const c = Math.cos(proj.tilt);
   const s = Math.sin(proj.tilt);
-  return { x: m.x + (p.x - m.x) * c - (p.y - m.y) * s, y: m.y + (p.x - m.x) * s + (p.y - m.y) * c, scale: p.scale };
+  return { ...p, x: m.x + (p.x - m.x) * c - (p.y - m.y) * s, y: m.y + (p.x - m.x) * s + (p.y - m.y) * c };
 }
 
 /** Screen -> floor point at height wz (iterates because the scale depends on wy). */

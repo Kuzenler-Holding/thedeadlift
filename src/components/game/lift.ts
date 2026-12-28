@@ -3,7 +3,8 @@ import { ROOM } from "@/game/rules";
 import { clamp01, ease, lerp, ramp, reducedMotion, seeded, worldToScreen, type RoomProjection } from "./cellPhysics";
 import { drawSlabDeck } from "./room";
 import { glowAt, makeCanvas, quad, seg, stencil, trace, weather, type Ctx, type Pt } from "./paint";
-import { COS, DECK_Z, SIN, cableSide, drawEmpties, drawStrand, frayed, hexRing, paintTop, rope, strandAt, type Strain } from "./tableArt";
+import { cableSide, drawIrons, drawStrand, frayed, rope, strandAt, type Strain } from "./rigging";
+import { COS, DECK_RX, DECK_RY, DECK_Z, SIN, drawEmpties, hexRing, paintTop } from "./tableArt";
 
 /**
  * The lift and the shaft it hangs in. Everything above and below the deck runs toward one point
@@ -21,9 +22,6 @@ const FL = { x: -470, y: 480 };
 const FR = { x: 470, y: 480 };
 /** World units between two painted numbers. */
 const LEVEL = 400;
-/** Corners of the table with its leaves out. The front edge lies at y = 180. */
-const DECK_RX = 300;
-const DECK_RY = 208;
 
 /** How big things look at height h (negative: below the deck). */
 const nearness = (h: number): number => EYE / Math.max(120, EYE - h);
@@ -405,7 +403,7 @@ export function drawUnfolding(ctx: Ctx, proj: RoomProjection, dpr: number, plate
   if (open > 0) for (const i of [4, 3, 5]) one(i);
   // It sinks level with its leaves as they come up
   const table: RoomProjection = { ...proj, cy: proj.cy + DECK_Z * open * proj.baseScale };
-  drawSlabDeck(ctx, table, dpr, "#5c5d54", null);
+  drawSlabDeck(ctx, table, dpr, "#5c5d54");
   drawEmpties(ctx, table, plates, DECK_Z + 1.5, dpr);
   if (open > 0) for (const i of [0, 2, 1]) one(i);
 }
@@ -447,15 +445,15 @@ export interface CableState {
   breaking: number | null;
 }
 
-/** `part`: when the deck has let go, its stubs fall with it and the rest stays above. */
+/** The ropes, and the irons of the deck they run through. `part`: when the deck has let go, its stubs fall with it and the rest stays above. */
 export function drawLiftCables(
   ctx: Ctx, proj: RoomProjection, c: CableState, time: number, part: "ALL" | "STUBS" | "ABOVE" = "ALL", open = 1, reach = 2.4
 ): void {
   const still = reducedMotion();
   const k = proj.baseScale;
   const v = voidPoint(proj);
-  // Up along the shaft: away from the point everything falls to
-  const up = (p: Pt): Pt => ({ x: v.x + (p.x - v.x) * reach, y: v.y + (p.y - v.y) * reach });
+  // Up along the shaft: away from the point everything falls to, and in a little, to the one winch they share
+  const up = (p: Pt): Pt => ({ x: v.x + (p.x - v.x) * reach * 0.84, y: v.y + (p.y - v.y) * reach });
   for (let i = c.count - 1; i >= 0; i--) {
     const side = cableSide(i);
     const here = strandAt(proj, i, side, open, up);
@@ -541,6 +539,9 @@ export function drawLiftCables(
       frayed(ctx, p, 1.57 + sway * 0.1, k, time);
     }
   }
+  if (part === "ABOVE") return;
+  const last = c.breaking !== null && c.snapped >= c.count ? c.count - 1 : c.snapped;
+  drawIrons(ctx, proj, open, (i) => (i < last ? 0 : i < c.snapped ? 2 : c.strain));
 }
 
 /* ---------------- accusations ---------------- */

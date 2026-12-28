@@ -34,4 +34,4 @@ Every screen is the live 2D cell or lift, full `100dvh`, with as little on top o
 - **Cell (day):** one timer on top, life bottom left, actions bottom middle, job key bottom right.
 - **Lift (night):** the table with two ropes under it. A snapped rope hangs it crooked for the rest of the match.
 - **Life:** one bar. There are no hunger, energy, trust, panic or sanity bars (`DEC-036`).
-- **Ropes:** two hemp ropes, each down one side, under the table and up the other. They belong to the table: where it is not, there are none.
+- **Ropes:** two hemp ropes, each down one side, under the table and up the other. They belong to the table: where it is not, there are none. An iron shoe on the left and right corner carries them (`rigging.ts`): through a collar, round a sheave, under the table. A wound knot above the collar is what jams when one rope is gone. In a cell they pass the floor through a slot on either side of the hole.

@@ -23,6 +23,7 @@ import { newLiftShow } from "./liftScene";
 import { drawBlackout, drawBubbles, drawEdgeVignette, drawGas, drawJobMark, drawTags, type Box, type Bubble, type Tag } from "./overlay";
 import { newParticles } from "./particles";
 import { BELOW_SCALE, RIM_RX, RIM_RY, SLAB_DROP, drawRoom, markRim, roomFor, type RoomSpec } from "./room";
+import { drawCables } from "./rigging";
 import { SLAB_TOP, hexRing } from "./tableArt";
 import { flick, newTin, stepTin, type Foot, type Tin, type TinNoise } from "./tin";
 import { newTable, type Hungry } from "./table";
@@ -1398,7 +1399,8 @@ export function createPitScreen(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
       return a;
     });
     for (const a of list.sort((x, y) => x.y - y.y)) drawActor(ctx, p, a, { time: clock, rim: "rgba(255,206,140,0.5)" });
-    drawSlab(ctx, slabProjection(p, 0, 0), feastTable, [], "#5c5d54", dpr, clock, view.snapped);
+    drawCables(ctx, slabProjection(p, 0, 0), 0, clock, 1, view.snapped);
+    drawSlab(ctx, slabProjection(p, 0, 0), feastTable, [], "#5c5d54", dpr, clock);
     // Everything that was meant for somebody else
     for (const [x, y, n] of [[-182, 96, 9], [-228, 60, 5], [188, 104, 11], [236, 66, 6], [140, 146, 4]] as const) {
       const s = worldToScreen(x, y, p);

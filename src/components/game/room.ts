@@ -4,7 +4,7 @@ import {
 } from "./cellPhysics";
 import { furnish } from "./furniture";
 import { makeCanvas, quad, seg, stencil, trace, weather, type Ctx, type Pt } from "./paint";
-import { COS, DECK_Z, SIN, drawMasts, drawScale, hexRing, paintTop } from "./tableArt";
+import { COS, DECK_Z, SIN, drawScale, hexRing, paintTop } from "./tableArt";
 
 /**
  * The cell. Concrete, scars and furniture are painted once per level into one picture and moved
@@ -17,6 +17,8 @@ const HH = 230;
 const WALL = 300;
 export const RIM_RX = ROOM.HOLE_RX + 4;
 export const RIM_RY = ROOM.HOLE_RY + 4;
+/** The ropes pass the floor in a slot at the left and right corner of the hole: how far out it reaches, how far back and in front. */
+export const SLOT = { out: 14, back: -10, front: 6 };
 /** How far the slab hangs above (or below) a cell before it lands. */
 export const SLAB_DROP = 330;
 /** The cell below, seen through the hole, is this much smaller. */
@@ -323,6 +325,7 @@ function collar(c: Ctx, proj: RoomProjection, rnd: () => number): void {
       );
     }
     seg(c, inner[i], inner[j], "rgba(226,226,204,0.34)", 1.6 * k);
+    if (i % 3 === 0) continue;
     const m = { x: (outer[i].x + inner[i].x) / 2, y: (outer[i].y + inner[i].y) / 2 };
     c.fillStyle = "#171914";
     c.beginPath();
@@ -332,6 +335,23 @@ function collar(c: Ctx, proj: RoomProjection, rnd: () => number): void {
     c.beginPath();
     c.arc(m.x - 0.6 * k, m.y - 0.8 * k, 2.5 * k, 0, TAU);
     c.fill();
+  }
+  // Guide plates, with the slot the ropes of the slab go through
+  for (const side of [-1, 1]) {
+    const P = (x: number, y: number) => worldToScreen(side * (RIM_RX + x), y, proj);
+    const { out, back, front } = SLOT;
+    const plate = [P(-10, back - 9), P(out + 3, back - 9), P(out + 9, back - 3), P(out + 9, front + 4), P(out + 3, front + 10), P(-7, front + 10), P(0, 0)];
+    quad(c, plate, "#4c4f44", "#10120f", 1.8 * k);
+    seg(c, plate[0], plate[1], "rgba(226,226,204,0.3)", 1.4 * k);
+    quad(c, [P(-10, back), P(out, back), P(out, front), P(-6, front), P(0, 0)], "#030403", "#10120f", 2.4 * k);
+    seg(c, P(-3, front + 1), P(out + 1, front + 1), "rgba(226,226,204,0.5)", 1.5 * k);
+    for (const y of [back - 3.5, front + 5]) {
+      const b = P(out + 3.5, y);
+      c.fillStyle = "#85806a";
+      c.beginPath();
+      c.arc(b.x, b.y, 1.9 * k, 0, TAU);
+      c.fill();
+    }
   }
 }
 
@@ -488,7 +508,7 @@ export function slabScale(z: number, lean: number): { s: number; dy: number } {
   return { s: 1 - (1 - BELOW_SCALE) * d * (0.25 + 0.75 * lean), dy: -z * 0.99 * (1 - lean) + BELOW_SHIFT * d * lean };
 }
 
-export function drawSlabDeck(ctx: Ctx, proj: RoomProjection, dpr: number, lock: string, ropes: number | null = 2): void {
+export function drawSlabDeck(ctx: Ctx, proj: RoomProjection, dpr: number, lock: string): void {
   const want = proj.baseScale;
   // Repainted only when the picture would look soft or wasteful
   if (!slabArt || slabArt.base < want * 0.72 || slabArt.base > want * 2.4) slabArt = paintSlab(want, Math.max(1.25, dpr));
@@ -503,7 +523,6 @@ export function drawSlabDeck(ctx: Ctx, proj: RoomProjection, dpr: number, lock: 
     ctx.fillStyle = lock;
     ctx.fillRect(p.x - 4.4 * s, p.y - 4.6 * s, 8.8 * s, 5.4 * s);
   }
-  if (ropes !== null) drawMasts(ctx, proj, 0, ropes);
 }
 
 /** How much of the overhead light still gets past a slab hanging at height z. */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { bolted, screenToWorld, worldToScreen, type RoomProjection } from "../../src/components/game/cellPhysics";
-import { HANG, hanging } from "../../src/components/game/tableArt";
+import { roll, screenToWorld, worldToScreen, type RoomProjection } from "../../src/components/game/cellPhysics";
+import { HANG, hanging, strandAt } from "../../src/components/game/rigging";
 
 const flat: RoomProjection = { cx: 700, cy: 460, baseScale: 1.4, camX: 12, camY: -8 };
 
@@ -20,8 +20,22 @@ describe("a lift with one rope", () => {
   });
   test("feet stay on what is bolted down, heads stay above the feet", () => {
     const foot = worldToScreen(150, 60, proj);
-    const plate = bolted(150, 60, proj, 0);
+    const plate = roll(worldToScreen(150, 60, flat), proj);
     expect([foot.x, foot.y].map(Math.round)).toEqual([plate.x, plate.y].map(Math.round));
     expect(worldToScreen(150, 60, proj, 84).x).toBeCloseTo(foot.x);
+  });
+  test("slides along the rope that is left until its knot jams, on the high side only", () => {
+    const up = (p: { x: number; y: number }) => ({ x: p.x, y: p.y - 900 });
+    for (const open of [0, 1]) {
+      // Rope 0 breaks on the right, so rope 1 is the one that holds
+      const slack = (on: RoomProjection, side: number) => {
+        const s = strandAt(on, 1, side, open, up);
+        return Math.hypot(s.knot.x - s.a.x, s.knot.y - s.a.y) / s.w;
+      };
+      expect(slack(proj, -1)).toBeLessThan(3);
+      expect(slack(flat, -1)).toBeGreaterThan(slack(proj, -1) + 1);
+      expect(slack(flat, 1)).toBeCloseTo(slack(flat, -1), 0);
+      expect(slack(proj, 1)).toBeGreaterThan(slack(flat, 1) + 1);
+    }
   });
 });

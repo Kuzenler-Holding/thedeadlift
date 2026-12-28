@@ -7,11 +7,12 @@ import { drawDrip } from "./furniture";
 import { drawHanging, drawLetGo } from "./hang";
 import { glowAt, quad, seg, trace, type Ctx } from "./paint";
 import { drawMotes } from "./particles";
+import { drawCables, drawIrons, hanging } from "./rigging";
 import {
-  BELOW_SCALE, BELOW_SHIFT, RIM_RX, RIM_RY, SLAB_DROP, drawBeam, drawPit, drawRoom, drawSlabDeck,
+  BELOW_SCALE, BELOW_SHIFT, RIM_RX, RIM_RY, SLAB_DROP, SLOT, drawBeam, drawPit, drawRoom, drawSlabDeck,
   lightPast, roomFor, slabScale, strokeRim, type RoomSpec,
 } from "./room";
-import { SLAB_TOP, drawCables, drawCandles, drawMasts, hanging, hexRing } from "./tableArt";
+import { SLAB_TOP, drawCandles, hexRing } from "./tableArt";
 import type { Table } from "./table";
 
 /** One cell with everything in it, and the cell under it when somebody leans over the edge. */
@@ -105,13 +106,14 @@ function steam(ctx: Ctx, x: number, y: number, r: number, time: number, n: numbe
 }
 
 /** The slab with its plates, candles and whoever rides it. `p` is already its own projection. */
-export function drawSlab(ctx: Ctx, p: RoomProjection, table: Table, riders: Actor[], lock: string, dpr: number, time: number, snapped = 0, power = 1): void {
+export function drawSlab(ctx: Ctx, p: RoomProjection, table: Table, riders: Actor[], lock: string, dpr: number, time: number, power = 1): void {
   const seen = 1 - table.veil;
   const full = (table.full() / Math.max(1, table.served.length)) * seen;
   const m = worldToScreen(0, 0, p, 10);
   glowAt(ctx, m.x, m.y, 300 * p.baseScale, "WARM", (0.1 + 0.26 * full) * power, 0.72);
+  rolled(ctx, p, (flat) => drawSlabDeck(ctx, flat, dpr, lock));
+  drawIrons(ctx, p);
   rolled(ctx, p, (flat) => {
-    drawSlabDeck(ctx, flat, dpr, lock, 2 - snapped);
     const r = table.layout.r;
     for (const s of table.served) {
       const q = worldToScreen(s.x, s.y, flat, SLAB_TOP);
@@ -176,7 +178,7 @@ function drawBelow(ctx: Ctx, f: CellFrame, b: BelowFrame): void {
   const riders = slab ? b.actors.filter((a) => a.riding) : [];
   for (const a of b.actors) if (a.y < 0 && !a.pit && !riders.includes(a)) one(a);
   for (const a of b.actors) if (a.pit) drawHanging(ctx, p, a, { time: f.time, rim: a.shadow ? SHADOW_LIGHT : RIM_LIGHT });
-  if (slab) drawSlab(ctx, slabProjection(p, b.slabZ ?? 0, 0, f.snapped, f.time), slab, riders, f.lock, f.dpr, f.time, f.snapped);
+  if (slab) drawSlab(ctx, slabProjection(p, b.slabZ ?? 0, 0, f.snapped, f.time), slab, riders, f.lock, f.dpr, f.time);
   for (const a of b.actors) if (a.y >= 0 && !a.pit && !riders.includes(a)) one(a);
   drawBeam(ctx, p, 0.7 * lit, f.time);
   drawMotes(ctx, p, f.time, lit);
@@ -212,7 +214,7 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
     ctx.save();
     trace(ctx, mouth);
     ctx.clip();
-    drawSlab(ctx, slabProjection(proj, z, lean, f.snapped, time), table, riders, f.lock, f.dpr, time, f.snapped);
+    drawSlab(ctx, slabProjection(proj, z, lean, f.snapped, time), table, riders, f.lock, f.dpr, time);
     const gone = ramp(-z, 50, SLAB_DROP * 0.9) * (1 - lean);
     if (gone > 0) {
       ctx.fillStyle = `rgba(4,5,4,${gone * 0.94})`;
@@ -240,18 +242,23 @@ export function drawCell(ctx: Ctx, f: CellFrame): void {
   strokeRim(ctx, proj, f.rim, 2.6 * k);
   for (const a of rest) if (a.pit) drawHanging(ctx, proj, a, { time, rim: RIM_LIGHT });
   if (hung && z !== null && z < 0) {
-    // Through the hole after the slab. The floor in front hides the rest, and the dark takes them before it stops
+    // Through the slots after the slab. The floor in front hides the rest, and the dark takes them before it stops
     const [r0, r1, r2, r3] = mouth;
+    const lip = worldToScreen(0, SLOT.front, proj).y;
+    const edge = 6 * k;
     ctx.save();
-    trace(ctx, [{ x: r3.x - 9999, y: -9999 }, { x: r3.x - 9999, y: r3.y }, r3, r2, r1, r0, { x: r0.x + 9999, y: r0.y }, { x: r0.x + 9999, y: -9999 }]);
+    trace(ctx, [
+      { x: r3.x - 9999, y: -9999 }, { x: r3.x - 9999, y: lip }, { x: r3.x + edge, y: lip }, r2, r1, { x: r0.x - edge, y: lip },
+      { x: r0.x + 9999, y: lip }, { x: r0.x + 9999, y: -9999 },
+    ]);
     ctx.clip();
-    rolled(ctx, hung, (flat) => drawMasts(ctx, flat, 0, 2 - f.snapped));
     drawCables(ctx, hung, hum, time, slack * (1 - ramp(-z, 45, 165)), f.snapped);
+    drawIrons(ctx, hung);
     ctx.restore();
   }
   if (up && table) {
     drawCables(ctx, up, hum, time, slack, f.snapped);
-    drawSlab(ctx, up, table, riders, f.lock, f.dpr, time, f.snapped);
+    drawSlab(ctx, up, table, riders, f.lock, f.dpr, time);
   }
   if (lean > 0.02) {
     // Everything but the hole drops back
@@ -325,7 +332,7 @@ export function drawRide(ctx: Ctx, w: number, h: number, proj: RoomProjection, t
   glowAt(ctx, c.x, c.y, 420 * proj.baseScale, "WARM", 0.34, 0.8);
   const p = ridingProjection(proj, snapped, time);
   drawCables(ctx, p, 1, time, 1, snapped);
-  drawSlab(ctx, p, table, riders, "#5c5d54", dpr, time, snapped);
+  drawSlab(ctx, p, table, riders, "#5c5d54", dpr, time);
 }
 
 /** Somebody going into the hole: arms, legs, and then only the dark. `t` ms since the lip. */

@@ -4,7 +4,8 @@ import type { PlayerFacing } from "@/types/game";
 import { newRig, type Act, type Actor, type Rig } from "./body";
 import { clamp01, facingToward, lerp, ramp } from "./cellPhysics";
 import { besides, newHold, poseHold, type Grip, type Hold } from "./hang";
-import { ROPES, SLAB_TOP } from "./tableArt";
+import { ROPES } from "./rigging";
+import { SLAB_TOP } from "./tableArt";
 import type { Table } from "./table";
 
 /** What a body carries from frame to frame, and how it decides what to do with itself. */
@@ -192,8 +193,15 @@ export function poseInCell(a: Actor, b: Body, m: CellMood): void {
     a.act = "RIDE";
     let best = ROPES[0];
     for (const c of ROPES) if (Math.hypot(c.x - a.x, c.y - a.y) < Math.hypot(best.x - a.x, best.y - a.y)) best = c;
-    a.aim = { x: best.x, y: best.y, z: 78 };
     a.facing = best.x > a.x ? "RIGHT" : "LEFT";
+    if (!a.walking) {
+      // Over to the rope, as far as the arm needs
+      const go = Math.max(0, 1 - 34 / (Math.hypot(best.x - a.x, best.y - a.y) || 1));
+      px = (best.x - a.x) * go;
+      py = (best.y - a.y) * go;
+    }
+    // At the height of the head, wherever on the table that head is
+    a.aim = { x: best.x, y: best.y, z: Math.max(46, Math.min(78, SLAB_TOP + 66 - (a.y + b.py) * 0.86)) };
   } else if (a.walking) {
     a.act = "IDLE";
   } else if (m.doing === "PEEK") {
